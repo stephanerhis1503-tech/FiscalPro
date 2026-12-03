@@ -16,6 +16,7 @@ from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
+from src.sped.gerador_xml_sessao import carregar_estado_teste
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -108,6 +109,9 @@ class JanelaGeradorSPEDXML(Toplevel):
         ).pack(side=LEFT, padx=(7, 0))
         ttk.Button(
             acoes, text="Importar cadastro EFD", command=self.importar_cadastro_efd,
+        ).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes, text="Retomar teste JSON", command=self.retomar_teste_json,
         ).pack(side=LEFT, padx=(7, 0))
         self.btn_credito_transf = ttk.Button(
             acoes, text="Crédito da transferência", command=self.confirmar_credito_transferencia,
@@ -440,6 +444,57 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.gerar_previa()
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
+
+    def retomar_teste_json(self) -> None:
+        nome = filedialog.askopenfilename(
+            parent=self, title="Retomar teste a partir de sessao ou previa JSON",
+            filetypes=[("Arquivos de teste JSON", "*.json")],
+        )
+        if not nome:
+            return
+        try:
+            estado = carregar_estado_teste(nome)
+            import re
+            cnpj_atual = re.sub(r"\D", "", self.cnpj_var.get())
+            competencia_atual = self.competencia_var.get().strip()
+            uf_atual = self.uf_var.get().strip().upper()
+            # Nao misturar dados ja vinculados a XMLs de outra empresa ou periodo.
+            bloqueado = bool(self.fontes or self.previa is not None)
+            if (
+                (cnpj_atual and cnpj_atual != estado.cnpj) or
+                (bloqueado and competencia_atual and competencia_atual != estado.competencia) or
+                (uf_atual and uf_atual != estado.uf)
+            ):
+                raise ValueError(
+                    "A sessao nao corresponde ao estabelecimento/competencia atual. "
+                    "Abra outra janela de teste para essa empresa."
+                )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("Nao foi possivel retomar o teste", str(exc), parent=self)
+            return
+        self.cnpj_var.set(estado.cnpj)
+        self.competencia_var.set(estado.competencia)
+        self.uf_var.set(estado.uf)
+        chave_periodo = (estado.cnpj, estado.competencia)
+        if estado.cadastro:
+            self.cadastro_por_periodo[chave_periodo] = estado.cadastro
+        self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
+        self.datas_entrada.update(estado.datas_entrada)
+        if self.previa is not None:
+            self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
+        self.status_var.set(
+            "Sessao retomada: cadastro/datas/valores informados recuperados. "
+            "XMLs devem ser conferidos novamente. TXT indisponivel."
+        )
+        messagebox.showinfo(
+            "Sessao de conferencia retomada",
+            f"Empresa: {estado.cnpj}, competencia: {estado.competencia}\n"
+            f"Datas confirmadas: {len(estado.datas_entrada)}\n"
+            f"Saldo anterior informado: {estado.confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
+            f"Creditos transferidos declarados: {len(estado.confirmacoes.creditos_transferencia_por_chave)}\n\n"
+            "Apenas dados declarados foram recuperados. Nao e SPED TXT.",
+            parent=self,
+        )
 
     def importar_cadastro_efd(self) -> None:
         nome = filedialog.askopenfilename(
