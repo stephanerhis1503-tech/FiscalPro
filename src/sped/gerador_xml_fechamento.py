@@ -152,10 +152,16 @@ def diagnosticar_pre_fechamento(
             incluir("CTE_SEM_DATA", "D100",
                     "Data de aquisicao/prestacao do CT-e nao confirmada",
                     "Conferir data aplicavel para o campo DT_A_P.", chave=doc.chave)
-        if doc.d100.get("VL_ICMS") == "REVISAR_CREDITO":
+        if doc.tratamento_credito == "NAO_CLASSIFICADO":
             incluir("CTE_CREDITO_NAO_CLASSIFICADO", "D100/D190",
-                    "ICMS destacado no CT-e nao foi classificado para credito",
-                    "Conferir direito a credito do frete e escriturar pelo enfoque do tomador.", chave=doc.chave)
+                    "Tratamento do ICMS do CT-e ainda nao classificado",
+                    "Confirmar se a prestacao gera ou nao credito na escrituracao do tomador.",
+                    chave=doc.chave)
+        elif doc.tratamento_credito == "CREDITO_A_CONFERIR":
+            incluir("CTE_CREDITO_EM_ANALISE", "D100/D190",
+                    "Possivel credito do ICMS do CT-e ainda sem comprovacao",
+                    "Conferir direito, base, valor do credito e tratamento fiscal antes da EFD.",
+                    chave=doc.chave)
     d.blocos_conferidos["D"] = "PREVIA_NAO_VALIDADA" if previa.transportes_d100 else "SEM_CTE_NA_PREVIA"
 
     conc = previa.conciliacao_cte
