@@ -32,6 +32,6 @@ jobs:
           python -m pip install -r requirements.txt pytest
       - name: Sintaxe e imports da interface
         run: |
-          python -m compileall -q src/sped/gerador_xml_inventario.py src/sped/gerador_xml_previa.py src/sped/gerador_xml_apuracao.py src/sped/gerador_xml_cte.py src/sped/gerador_xml_fechamento.py src/ui/janela_gerador_sped_xml.py src/ui/janela_principal.py
+          python -m compileall -q src/sped/gerador_xml_inventario.py src/sped/gerador_xml_previa.py src/sped/gerador_xml_apuracao.py src/sped/gerador_xml_cte.py src/sped/gerador_xml_fechamento.py src/sped/gerador_xml_cadastro.py src/ui/janela_gerador_sped_xml.py src/ui/janela_principal.py
       - name: Testes gerador XML e bloqueio de TXT
-        run: python -m pytest -q tests/test_gerador_sped_xml_inventario.py tests/test_gerador_sped_xml_previa.py tests/test_gerador_sped_xml_apuracao.py tests/test_gerador_sped_xml_cte.py tests/test_gerador_sped_xml_fechamento.py
+        run: python -m pytest -q tests/test_gerador_sped_xml_inventario.py tests/test_gerador_sped_xml_previa.py tests/test_gerador_sped_xml_apuracao.py tests/test_gerador_sped_xml_cte.py tests/test_gerador_sped_xml_fechamento.py tests/test_gerador_sped_xml_cadastro.py
