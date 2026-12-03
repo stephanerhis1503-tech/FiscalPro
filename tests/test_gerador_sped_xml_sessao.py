@@ -83,3 +83,24 @@ def test_retomada_rejeita_chave_invalida(tmp_path: Path):
     payload["datas_entrada"] = {"329": "09/11/2026"}
     with pytest.raises(ValueError):
         carregar_estado_teste(escrever(tmp_path, payload))
+
+
+def test_retomada_classificacoes_cte_declaradas(tmp_path: Path):
+    payload = base()
+    chave_cte = "35261103007331007405570011772244331890431970"
+    payload["classificacoes_credito_cte"] = {chave_cte: "SEM_CREDITO"}
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.classificacoes_credito_cte == {chave_cte: "SEM_CREDITO"}
+    assert estado.confirmacoes.saldo_credor_anterior_informado == "0.00"
+
+
+def test_retomada_classificacao_cte_de_previa_antiga(tmp_path: Path):
+    payload = base()
+    payload["tipo"] = "PREVIA_NAO_TRANSMITIR"
+    chave_cte = "35261103007331007405570011772244331890431970"
+    payload["transportes_d100"] = [
+        {"chave": chave_cte, "tratamento_credito": "SEM_CREDITO", "d100": {"IND_OPER": "0", "CHV_CTE": chave_cte, "DT_A_P": "27112026"}}
+    ]
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.classificacoes_credito_cte[chave_cte] == "SEM_CREDITO"
+    assert estado.datas_entrada[chave_cte] == "27/11/2026"
