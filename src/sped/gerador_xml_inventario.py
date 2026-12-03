@@ -118,14 +118,20 @@ def _parse_documento(dados: bytes, origem: str, cnpj: str, competencia: str) -> 
         data = datetime.fromisoformat(emissao[:10])
     except ValueError as exc:
         raise ValueError("Data de emissao invalida") from exc
-    if data.strftime("%m/%Y") != competencia:
-        raise ValueError(f"Documento de outra competencia ({data:%m/%Y})")
     if emitente == cnpj:
         direcao = "SAIDA"
     elif destinatario == cnpj:
         direcao = "ENTRADA"
     else:
         raise ValueError("CNPJ da empresa nao consta como emitente nem destinatario")
+
+    # Na entrada, a data de escrituracao pode ser posterior a emissao.
+    # Nao aceitar automaticamente em novembro uma nota de outubro: exigir
+    # confirmacao manual da data efetiva de entrada (DT_E_S do C100).
+    inicio_mes = datetime.strptime("01/" + competencia, "%d/%m/%Y")
+    pendencia_data_entrada = direcao == "ENTRADA" and data < inicio_mes
+    if data.strftime("%m/%Y") != competencia and not pendencia_data_entrada:
+        raise ValueError(f"Documento de outra competencia ({data:%m/%Y})")
 
     prot = raiz.find(".//protCTe/infProt") if transporte else raiz.find(".//protNFe/infProt")
     status = _campo(prot, "cStat")
@@ -135,6 +141,9 @@ def _parse_documento(dados: bytes, origem: str, cnpj: str, competencia: str) -> 
         situacao = "REVISAR_SEM_PROTOCOLO"
     else:
         situacao = "AUTORIZADA"
+    if pendencia_data_entrada:
+        # Documento candidato, nao lancamento confirmado no periodo.
+        situacao = "REVISAR_DATA_ENTRADA" if situacao == "AUTORIZADA" else situacao + "_DATA_ENTRADA"
     if not transporte and _campo(ide, "finNFe") == "4":
         situacao += "_DEVOLUCAO"
 
