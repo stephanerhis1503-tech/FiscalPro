@@ -14,6 +14,7 @@ import re
 
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar, UFS_BR
+from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
 
 
 @dataclass
@@ -22,6 +23,7 @@ class EstadoTesteXML:
     competencia: str
     uf: str
     datas_entrada: dict[str, str]
+    classificacoes_credito_cte: dict[str, str]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -80,6 +82,18 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         for chave, valor in chaves.items():
             confirmacoes.informar_credito_transferencia(str(chave), valor)
 
+    classificacoes_credito_cte: dict[str, str] = {}
+    tratamentos = payload.get("classificacoes_credito_cte") or {}
+    if not isinstance(tratamentos, dict):
+        raise ValueError("Classificacoes CT-e devem ser por chave")
+    for chave, classe in tratamentos.items():
+        if not re.fullmatch(r"\d{44}", str(chave)):
+            raise ValueError("Chave CT-e invalida na classificacao")
+        if classe not in TRATAMENTOS_CREDITO_CTE:
+            raise ValueError("Classificacao CT-e invalida")
+        if classe != "NAO_CLASSIFICADO":
+            classificacoes_credito_cte[str(chave)] = classe
+
     datas: dict[str, str] = {}
     informadas = payload.get("datas_entrada") or {}
     if not isinstance(informadas, dict):
@@ -105,6 +119,11 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
             if re.fullmatch(r"\d{44}", str(chave)) and data:
                 datas[str(chave)] = _data_do_sped(str(data))
         for item in transportes:
+            if isinstance(item, dict):
+                chave_cte = str(item.get("chave", ""))
+                tratamento = item.get("tratamento_credito", "NAO_CLASSIFICADO")
+                if re.fullmatch(r"\d{44}", chave_cte) and tratamento in TRATAMENTOS_CREDITO_CTE and tratamento != "NAO_CLASSIFICADO":
+                    classificacoes_credito_cte[chave_cte] = tratamento
             reg = item.get("d100", {}) if isinstance(item, dict) else {}
             if not isinstance(reg, dict) or reg.get("IND_OPER") != "0":
                 continue
@@ -118,6 +137,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
 
     return EstadoTesteXML(
         cnpj=cnpj, competencia=competencia, uf=uf,
-        datas_entrada=datas, confirmacoes=confirmacoes, cadastro=cadastro,
+        datas_entrada=datas, classificacoes_credito_cte=classificacoes_credito_cte,
+        confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
