@@ -1,0 +1,123 @@
+"""Retomar conferencias de um gerador SPED XML sem perder zeros explicitos.
+
+Importa apenas cadastro, datas de aquisicao e valores declarados. Nao
+confia em totais de uma previa anterior e sempre relê os XMLs selecionados.
+Nao modifica EFD, TXT, credenciais, banco de dados ou os proprios XMLs.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+import json
+import re
+
+from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML
+from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar, UFS_BR
+
+
+@dataclass
+class EstadoTesteXML:
+    cnpj: str
+    competencia: str
+    uf: str
+    datas_entrada: dict[str, str]
+    confirmacoes: ConfirmacoesICMSXML
+    cadastro: CadastroEFDPreliminar | None
+    formato_origem: str
+
+
+def _data_do_sped(texto: str) -> str:
+    """Aceita apenas datas fechadas, sem inferir datas de emissao."""
+    data = datetime.strptime(texto, "%d%m%Y" if re.fullmatch(r"\d{8}", texto) else "%d/%m/%Y")
+    return data.strftime("%d/%m/%Y")
+
+
+def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
+    caminho = Path(arquivo)
+    if caminho.stat().st_size > 12 * 1024 * 1024:
+        raise ValueError("Arquivo de retomada muito grande (limite 12 MB)")
+    payload = json.loads(caminho.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("Arquivo JSON invalido: esperado objeto")
+    tipo = payload.get("tipo")
+    if tipo not in {"SESSAO_GERADOR_SPED_XML", "PREVIA_NAO_TRANSMITIR"}:
+        raise ValueError("Selecione um arquivo de sessao ou uma previa do gerador XML")
+    cnpj = re.sub(r"\D", "", str(payload.get("cnpj", "")))
+    competencia = str(payload.get("competencia", "")).strip()
+    uf = str(payload.get("uf", "")).strip().upper()
+    if not re.fullmatch(r"\d{14}", cnpj):
+        raise ValueError("CNPJ invalido na sessao")
+    if not re.fullmatch(r"(0[1-9]|1[0-2])/\d{4}", competencia):
+        raise ValueError("Competencia invalida na sessao")
+    if uf not in UFS_BR:
+        raise ValueError("UF invalida na sessao")
+
+    cadastro = None
+    dados_cadastro = payload.get("cadastro_preliminar")
+    if dados_cadastro:
+        if not isinstance(dados_cadastro, dict):
+            raise ValueError("Cadastro preliminar invalido")
+        cadastro = CadastroEFDPreliminar.de_dict(dados_cadastro)
+        if (cadastro.cnpj_empresa, cadastro.competencia, cadastro.uf) != (cnpj, competencia, uf):
+            raise ValueError("Cadastro pertence a outra empresa, competencia ou UF")
+
+    confirmacoes = ConfirmacoesICMSXML(cnpj, competencia)
+    dados_confirmados = payload.get("confirmacoes_apuracao") or {}
+    if not isinstance(dados_confirmados, dict):
+        raise ValueError("Confirmacoes de ICMS invalidas")
+    if dados_confirmados:
+        if re.sub(r"\D", "", str(dados_confirmados.get("cnpj_empresa", cnpj))) != cnpj:
+            raise ValueError("Confirmacao de ICMS pertence a outro estabelecimento")
+        if str(dados_confirmados.get("competencia", competencia)) != competencia:
+            raise ValueError("Confirmacao de ICMS pertence a outra competencia")
+        saldo = dados_confirmados.get("saldo_credor_anterior_informado")
+        if saldo is not None:
+            confirmacoes.informar_saldo_credor_anterior(saldo)
+        chaves = dados_confirmados.get("creditos_transferencia_por_chave") or {}
+        if not isinstance(chaves, dict):
+            raise ValueError("Creditos de transferencia precisam ser por chave NF-e")
+        for chave, valor in chaves.items():
+            confirmacoes.informar_credito_transferencia(str(chave), valor)
+
+    datas: dict[str, str] = {}
+    informadas = payload.get("datas_entrada") or {}
+    if not isinstance(informadas, dict):
+        raise ValueError("Datas de entrada invalidas")
+    for chave, valor in informadas.items():
+        if not re.fullmatch(r"\d{44}", str(chave)):
+            raise ValueError("Chave de documento com data invalida")
+        datas[str(chave)] = _data_do_sped(str(valor))
+
+    if tipo == "PREVIA_NAO_TRANSMITIR":
+        # Dados dos documentos sao so prova de datas ja informadas; nunca
+        # importamos valores de impostos ou registros C/D da previa antiga.
+        documentos = payload.get("documentos") or []
+        transportes = payload.get("transportes_d100") or []
+        if not isinstance(documentos, list) or not isinstance(transportes, list):
+            raise ValueError("Documentos da previa invalidos")
+        for item in documentos:
+            reg = item.get("c100", {}) if isinstance(item, dict) else {}
+            if not isinstance(reg, dict) or reg.get("IND_OPER") != "0":
+                continue
+            chave = reg.get("CHV_NFE", "")
+            data = reg.get("DT_E_S", "")
+            if re.fullmatch(r"\d{44}", str(chave)) and data:
+                datas[str(chave)] = _data_do_sped(str(data))
+        for item in transportes:
+            reg = item.get("d100", {}) if isinstance(item, dict) else {}
+            if not isinstance(reg, dict) or reg.get("IND_OPER") != "0":
+                continue
+            chave = reg.get("CHV_CTE", "")
+            data = reg.get("DT_A_P", "")
+            if re.fullmatch(r"\d{44}", str(chave)) and data:
+                datas[str(chave)] = _data_do_sped(str(data))
+    for chave, data in datas.items():
+        if datetime.strptime(data, "%d/%m/%Y").strftime("%m/%Y") != competencia:
+            raise ValueError(f"Data informada para {chave} esta fora da competencia")
+
+    return EstadoTesteXML(
+        cnpj=cnpj, competencia=competencia, uf=uf,
+        datas_entrada=datas, confirmacoes=confirmacoes, cadastro=cadastro,
+        formato_origem=str(tipo),
+    )
