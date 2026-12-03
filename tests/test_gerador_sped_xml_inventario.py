@@ -56,3 +56,13 @@ def test_nao_importa_mes_incorreto(tmp_path: Path):
     resultado = inventariar_xmls([tmp_path], EMPRESA, "11/2026")
     assert not resultado.documentos
     assert any("outra competencia" in p for p in resultado.pendencias)
+
+
+def test_entrada_mes_anterior_fica_pendente_e_nao_e_descartada(tmp_path: Path):
+    anterior = xml_nfe().replace(b"2026-10-10", b"2026-10-20")
+    (tmp_path / "entrada_anterior.xml").write_bytes(anterior)
+    resultado = inventariar_xmls([tmp_path], EMPRESA, "11/2026")
+    assert len(resultado.documentos) == 1
+    assert resultado.documentos[0].direcao == "ENTRADA"
+    assert resultado.documentos[0].situacao == "REVISAR_DATA_ENTRADA"
+    assert any("REVISAR_DATA_ENTRADA" in p for p in resultado.pendencias)
