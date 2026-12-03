@@ -1,0 +1,169 @@
+"""Triagem do direito ao credito do ICMS de CT-e tomados (SP/RPA).
+
+Fontes orientativas: RICMS/SP art. 61 e Respostas a Consulta
+32506/2025 (publicada 22/06/2026) e 33354/2026 (15/05/2026).
+Nao classifica integralmente o direito, nao apropria valores nem gera TXT.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from decimal import Decimal, InvalidOperation
+from typing import Iterable
+
+from src.sped.gerador_xml_cte import PreviaCTe
+from src.sped.gerador_xml_inventario import DocumentoXML
+
+FONTE_SEFAZ_SP = "https://legislacao.fazenda.sp.gov.br/Paginas/RC32506_2025.aspx"
+
+
+def _dec(valor: str) -> Decimal:
+    try:
+        numero = Decimal(str(valor or "0"))
+        if not numero.is_finite() or numero < 0:
+            raise InvalidOperation
+        return numero
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"Valor fiscal invalido: {valor!r}") from exc
+
+
+def _moeda(valor: Decimal) -> str:
+    return str(valor.quantize(Decimal("0.01")))
+
+
+@dataclass
+class TriagemCreditoCTe:
+    chave: str
+    situacao: str
+    icms_destacado_xml: str
+    credito_potencial: str | None
+    credito_apropriado: None = None
+    nfe_vinculadas: list[str] = field(default_factory=list)
+    requisitos_atendidos_xml: list[str] = field(default_factory=list)
+    verificacoes_pendentes: list[str] = field(default_factory=list)
+    impedimentos_ou_alertas: list[str] = field(default_factory=list)
+    fonte_legal: str = FONTE_SEFAZ_SP
+
+    def como_dict(self) -> dict:
+        return asdict(self)
+
+
+def analisar_credito_cte(
+    cte: PreviaCTe,
+    doc_cte: DocumentoXML,
+    nfes_saida_previas: Iterable[object],
+    cnpj_estabelecimento: str,
+) -> TriagemCreditoCTe:
+    """Triagem conservadora: nenhum caminho altera E110 ou D100/D190.
+
+    A existencia de um imposto destacado nao prova efetiva contratacao/pagamento,
+    regularidade do transportador ou a manutencao do credito em casos de ST,
+    isencao, reducao de base ou operacoes nao tributadas.
+    """
+    icms = _dec(cte.icms_destacado_xml)
+    requisitos: list[str] = []
+    pendencias: list[str] = []
+    alertas: list[str] = []
+    nfe_relacionadas = list(cte.nfe_referenciadas)
+    resultado = TriagemCreditoCTe(
+        chave=cte.chave, situacao="REVISAR",
+        icms_destacado_xml=_moeda(icms), credito_potencial=None,
+        nfe_vinculadas=nfe_relacionadas,
+        requisitos_atendidos_xml=requisitos,
+        verificacoes_pendentes=pendencias,
+        impedimentos_ou_alertas=alertas,
+    )
+
+    if doc_cte.modelo != "57" or doc_cte.direcao != "ENTRADA":
+        alertas.append("Documento nao reconhecido como CT-e tomado pelo estabelecimento.")
+        return resultado
+    if doc_cte.tomador_cnpj != cnpj_estabelecimento:
+        alertas.append("CNPJ tomador nao corresponde ao estabelecimento da EFD.")
+        return resultado
+    requisitos.append("CNPJ da filial identificado como tomador no CT-e.")
+    if cte.d100.get("COD_SIT") != "00":
+        alertas.append("CT-e sem autorizacao confirmada na previa.")
+        return resultado
+    requisitos.append("CT-e autorizado na previa XML.")
+
+    if icms == 0:
+        resultado.situacao = "SEM_ICMS_DESTACADO"
+        alertas.append("CT-e sem ICMS destacado: nao estimar credito.")
+        return resultado
+
+    uf_ini, uf_fim = doc_cte.uf_inicio_prestacao, doc_cte.uf_fim_prestacao
+    if not uf_ini or not uf_fim:
+        pendencias.append("Conferir UF de inicio e fim da prestacao.")
+    else:
+        requisitos.append("UF de origem/destino da prestacao identificadas.")
+    if cte.d100.get("SERVICO_MESMO_MUNICIPIO") == "SIM":
+        resultado.situacao = "REVISAR_SERVICO_MUNICIPAL"
+        alertas.append("Inicio e fim no mesmo municipio: conferir ISS/ICMS; credito nao sugerido.")
+        return resultado
+
+    if not nfe_relacionadas:
+        alertas.append("CT-e sem NF-e vinculada para comprovar operacao de revenda.")
+        return resultado
+
+    notas = {
+        item.chave: item for item in nfes_saida_previas
+        if hasattr(item, "chave") and hasattr(item, "c100")
+    }
+    if any(chave not in notas for chave in nfe_relacionadas):
+        pendencias.append("Uma ou mais NF-e transportadas nao estao no lote de XMLs.")
+
+    grupos: list[dict] = []
+    for chave in nfe_relacionadas:
+        nota = notas.get(chave)
+        if nota is None:
+            continue
+        if nota.c100.get("IND_OPER") != "1" or nota.c100.get("COD_SIT") != "00":
+            alertas.append(f"NF-e {chave}: saida nao autorizada/nao reconhecida.")
+            continue
+        grupos.extend(nota.c190)
+    if not grupos:
+        alertas.append("Nao ha itens de venda autorizada para analisar tributacao de saida.")
+        return resultado
+
+    if not any(_dec(g.get("VL_ICMS", "0")) > 0 for g in grupos):
+        resultado.situacao = "REVISAR_SAIDA_SEM_ICMS"
+        alertas.append("NF-e relacionada sem ICMS de saida destacado: verificar vedacao/estorno.")
+        return resultado
+
+    if any(_dec(g.get("VL_ICMS", "0")) == 0 for g in grupos):
+        resultado.situacao = "REVISAR_TRIBUTACAO_MISTA"
+        alertas.append("Saida com grupos sem ICMS proprio: conferir ST, isencao e reducao.")
+        return resultado
+
+    if any(
+        not str(g.get("CFOP", "")).startswith(("5", "6", "7"))
+        for g in grupos
+    ):
+        alertas.append("CFOP de venda inesperado: rever natureza da operacao.")
+        return resultado
+
+    requisitos.append("NF-e de venda vinculada com ICMS proprio destacado.")
+    resultado.situacao = "POTENCIAL_CONDICIONADO"
+    resultado.credito_potencial = _moeda(icms)
+    pendencias.extend((
+        "Comprovar que a Rota contratou e suportou o pagamento do frete.",
+        "Confirmar regime/regularidade do prestador e validade do credito no CT-e.",
+        "Revisar ST, incentivos e eventuais vedacoes/estornos da mercadoria e do frete.",
+        "Conferir valores admitidos e autorizacao fiscal antes de escriturar D100/D190/E110.",
+    ))
+    if not cte.d100.get("DT_A_P"):
+        pendencias.append("Confirmar data de aquisicao/prestacao para o D100.")
+    return resultado
+
+
+def resumir_creditos_cte(analises: Iterable[TriagemCreditoCTe]) -> dict:
+    itens = list(analises)
+    potencial = sum((_dec(x.credito_potencial) for x in itens if x.credito_potencial), Decimal("0"))
+    destacado = sum((_dec(x.icms_destacado_xml) for x in itens), Decimal("0"))
+    return {
+        "qtd_cte_analisados": len(itens),
+        "qtd_credito_potencial_condicionado": sum(x.situacao == "POTENCIAL_CONDICIONADO" for x in itens),
+        "icms_destacado_xml": _moeda(destacado),
+        "credito_potencial_condicionado": _moeda(potencial),
+        "credito_apropriado": None,
+        "observacao": "Estimativa condicionada; nao lancar em E110 sem documentos e aprovacao fiscal.",
+    }
