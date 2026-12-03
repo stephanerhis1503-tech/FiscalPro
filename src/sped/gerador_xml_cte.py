@@ -25,6 +25,7 @@ class PreviaCTe:
     nfe_referenciadas: list[str] = field(default_factory=list)
     prestador_0150: dict[str, str] = field(default_factory=dict)
     icms_destacado_xml: str = "0.00"
+    tratamento_credito: str = "NAO_CLASSIFICADO"
     ibs_destacado_xml: str = "0.00"
     cbs_destacada_xml: str = "0.00"
     observacoes: list[str] = field(default_factory=list)
@@ -54,7 +55,14 @@ def _data_emissao(data: str) -> str:
     return datetime.fromisoformat(data[:10]).strftime("%d%m%Y")
 
 
-def criar_previa_cte(documento: DocumentoXML) -> PreviaCTe:
+TRATAMENTOS_CREDITO_CTE = frozenset({"NAO_CLASSIFICADO", "SEM_CREDITO", "CREDITO_A_CONFERIR"})
+
+
+def criar_previa_cte(
+    documento: DocumentoXML, tratamento_credito: str = "NAO_CLASSIFICADO",
+) -> PreviaCTe:
+    if tratamento_credito not in TRATAMENTOS_CREDITO_CTE:
+        raise ValueError("Classificacao do ICMS do CT-e invalida")
     if documento.modelo != "57":
         raise ValueError("Documento nao e CT-e modelo 57")
     raiz = _sem_namespace(ET.fromstring(_abrir_xml(documento.origem)))
@@ -119,12 +127,30 @@ def criar_previa_cte(documento: DocumentoXML) -> PreviaCTe:
         "BASE_ICMS_XML": base_doc,
         "ICMS_DESTACADO_XML": imposto_doc,
     }]
+    # Para aquisicoes sem direito a credito, os campos de imposto/base e
+    # aliquota nao devem ser preenchidos como credito do tomador.
+    # Destaque do XML permanece disponivel separadamente para auditoria.
+    if tratamento_credito == "SEM_CREDITO":
+        d100["VL_BC_ICMS"] = ""
+        d100["VL_ICMS"] = ""
+        d190[0]["ALIQ_ICMS"] = ""
+        d190[0]["VL_BC_ICMS"] = ""
+        d190[0]["VL_ICMS"] = ""
+
     avisos = [
         "Registro D100/D190 apenas candidato: confirmar CFOP de aquisicao conforme atividade.",
         "ICMS destacado no XML nao equivale a credito apropriavel; revisar direito a credito.",
         "DT_A_P nao informada: confirmar data da prestacao/aquisicao para EFD.",
         "CST do CT-e informado sem origem; conferir composicao do CST no D190.",
     ]
+    if tratamento_credito == "SEM_CREDITO":
+        avisos.append(
+            "Tomador informou SEM CREDITO; conferir suporte fiscal antes da EFD/PVA."
+        )
+    elif tratamento_credito == "CREDITO_A_CONFERIR":
+        avisos.append(
+            "Possivel credito em analise: nao apropriado nem calculado automaticamente."
+        )
     if documento.direcao != "ENTRADA":
         avisos.append("CT-e nao tomado pelo estabelecimento; conferir sentido da operacao.")
     if not ini or not fim:
@@ -142,6 +168,7 @@ def criar_previa_cte(documento: DocumentoXML) -> PreviaCTe:
         nfe_referenciadas=chaves_nfe,
         prestador_0150=prestador_0150,
         icms_destacado_xml=imposto_doc,
+        tratamento_credito=tratamento_credito,
         ibs_destacado_xml=_monetario(_campo(inf, "imp/IBSCBS/gIBSCBS/vIBS")),
         cbs_destacada_xml=_monetario(_campo(inf, "imp/IBSCBS/gIBSCBS/gCBS/vCBS")),
         observacoes=avisos,
