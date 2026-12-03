@@ -115,6 +115,7 @@ class PreviaSpedXML:
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
     confirmacoes_apuracao: dict[str, object] = field(default_factory=dict)
+    diagnostico_fechamento: dict[str, object] = field(default_factory=dict)
 
     @property
     def apto_gerar_txt(self) -> bool:
@@ -140,6 +141,7 @@ class PreviaSpedXML:
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
                 "confirmacoes_apuracao": self.confirmacoes_apuracao,
+                "diagnostico_fechamento": self.diagnostico_fechamento,
             }, indent=2, ensure_ascii=False), encoding="utf-8",
         )
         return arquivo
