@@ -13,6 +13,7 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
+from src.sped.gerador_xml_apuracao import conferir_apuracao_icms
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -246,9 +247,14 @@ class JanelaGeradorSPEDXML(Toplevel):
             )
         )
         pend = resultado.pendencias
+        memoria = conferir_apuracao_icms({}, set())
+        referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         texto = (
             f"PREVIA, NAO TRANSMITIR  |  {resultado.cnpj}  |  {resultado.competencia}  |  {resultado.uf}\n"
-            f"Apontamentos: {len(pend)}\n\n"
+            f"Apontamentos: {len(pend)}\n"
+            f"NF-e referenciadas fora do lote: {len(referencias)}\n"
+            f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
+            f"Campos E110 a confirmar/documentar: {', '.join(memoria.campos_pendentes)}\n\n"
             + "\n".join(f"{i}. {item}" for i, item in enumerate(pend, 1))
             + "\n\nBLOQUEIO DE TXT: apuracao, ajustes, creditos, saldos, perfil, "
             "completude dos documentos e PVA ainda nao concluidos."
