@@ -68,3 +68,15 @@ def test_previa_exporta_json_mas_nao_txt(tmp_path: Path):
     texto = destino.read_text(encoding="utf-8")
     assert '"tipo": "PREVIA_NAO_TRANSMITIR"' in texto
     assert '"apto_gerar_txt": false' in texto
+
+
+def test_referencia_nfe_ausente_do_lote_e_apontada(tmp_path: Path):
+    referencia = "35261168119724000273550020000001261457818710"
+    xml = nfe(CHAVE_SAIDA, CNPJ, "12345678909", "2026-11-25T10:00:00-03:00", "6106", "129.99", "15.60")
+    xml = xml.replace(b"</ide>", f"<NFref><refNFe>{referencia}</refNFe></NFref></ide>".encode())
+    (tmp_path / "saida.xml").write_bytes(xml)
+    res = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert res.resumo["quantidade_referencias_fora_lote"] == 1
+    assert res.resumo["nfe_referenciadas_fora_lote"] == [referencia]
+    assert res.documentos[0].referencias_nfe == [referencia]
+    assert any(referencia in p and "fora do lote" in p for p in res.pendencias)
