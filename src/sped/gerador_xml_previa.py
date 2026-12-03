@@ -1,0 +1,363 @@
+"""Previa fiscal assistida por XMLs para EFD ICMS/IPI, SEM gerar SPED TXT.
+
+Os campos sao candidatos de escrituracao na otica da filial, nao um arquivo
+validado. Nao calcula saldos, credito de transferencia nem imposto a pagar.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Iterable, Mapping
+from zipfile import ZipFile
+import json
+import xml.etree.ElementTree as ET
+
+from src.sped.gerador_xml_inventario import (
+    DocumentoXML, InventarioXML, inventariar_xmls, _sem_namespace, _campo,
+)
+
+CENTAVO = Decimal("0.01")
+
+
+def _valor(texto: str) -> Decimal:
+    try:
+        return Decimal(texto or "0")
+    except InvalidOperation as exc:
+        raise ValueError(f"Valor monetario invalido no XML: {texto!r}") from exc
+
+
+def _moeda(valor: Decimal) -> str:
+    return str(valor.quantize(CENTAVO))
+
+
+def _data_sped(data_iso: str) -> str:
+    return datetime.fromisoformat(data_iso[:10]).strftime("%d%m%Y")
+
+
+def _origem_bytes(origem: str) -> bytes:
+    """Abre o XML de origem sem extrair arquivos ZIP em disco."""
+    if "!" in origem:
+        zip_name, nome_interno = origem.split("!", 1)
+        if zip_name.lower().endswith(".zip"):
+            with ZipFile(zip_name) as pacote:
+                return pacote.read(nome_interno)
+    return Path(origem).read_bytes()
+
+
+def _parte(inf: ET.Element, nome: str) -> ET.Element | None:
+    return inf.find(nome)
+
+
+def _participante(no: ET.Element | None) -> dict[str, str]:
+    if no is None:
+        return {}
+    endereco = no.find("enderEmit")
+    if endereco is None:
+        endereco = no.find("enderDest")
+    cnpj = _campo(no, "CNPJ")
+    cpf = _campo(no, "CPF")
+    return {
+        "COD_PART": cnpj or cpf,
+        "NOME": _campo(no, "xNome"),
+        "COD_PAIS": _campo(endereco, "cPais"),
+        "CNPJ": cnpj,
+        "CPF": cpf,
+        "IE": _campo(no, "IE"),
+        "COD_MUN": _campo(endereco, "cMun"),
+        "UF_CONFERENCIA": _campo(endereco, "UF"),
+    }
+
+
+def _imposto_item(det: ET.Element) -> dict[str, str]:
+    icms = det.find("imposto/ICMS")
+    ic = next(iter(icms), None) if icms is not None else None
+    orig = _campo(ic, "orig")
+    cst = _campo(ic, "CST") or _campo(ic, "CSOSN")
+    cst_completo = (orig + cst) if orig and cst else ""
+    return {
+        "CST_ICMS": cst_completo,
+        "ALIQ_ICMS": _campo(ic, "pICMS") or "0",
+        "VL_BC_ICMS": _campo(ic, "vBC") or "0",
+        "VL_ICMS": _campo(ic, "vICMS") or "0",
+        "VL_BC_ICMS_ST": _campo(ic, "vBCST") or "0",
+        "VL_ICMS_ST": _campo(ic, "vICMSST") or "0",
+        "VL_IPI": _campo(det, "imposto/IPI/IPITrib/vIPI") or "0",
+    }
+
+
+@dataclass
+class DocumentoPrevia:
+    chave: str
+    origem: str
+    c100: dict[str, str]
+    c170: list[dict[str, str]] = field(default_factory=list)
+    c190: list[dict[str, str]] = field(default_factory=list)
+    alertas: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PreviaSpedXML:
+    cnpj: str
+    competencia: str
+    uf: str
+    inventario: InventarioXML
+    participantes_0150: list[dict[str, str]] = field(default_factory=list)
+    unidades_0190: list[dict[str, str]] = field(default_factory=list)
+    produtos_0200: list[dict[str, str]] = field(default_factory=list)
+    documentos: list[DocumentoPrevia] = field(default_factory=list)
+    resumo: dict[str, object] = field(default_factory=dict)
+    pendencias: list[str] = field(default_factory=list)
+
+    @property
+    def apto_gerar_txt(self) -> bool:
+        # Nao habilitar ate implementar todos os blocos, apuracao e PVA.
+        return False
+
+    def salvar_json(self, destino: str | Path) -> Path:
+        arquivo = Path(destino)
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        arquivo.write_text(
+            json.dumps({
+                "tipo": "PREVIA_NAO_TRANSMITIR",
+                "cnpj": self.cnpj,
+                "competencia": self.competencia,
+                "uf": self.uf,
+                "apto_gerar_txt": self.apto_gerar_txt,
+                "participantes_0150": self.participantes_0150,
+                "unidades_0190": self.unidades_0190,
+                "produtos_0200": self.produtos_0200,
+                "documentos": [asdict(d) for d in self.documentos],
+                "resumo": self.resumo,
+                "pendencias": self.pendencias,
+            }, indent=2, ensure_ascii=False), encoding="utf-8",
+        )
+        return arquivo
+
+
+def montar_previa_sped_xml(
+    caminhos: Iterable[str | Path],
+    cnpj_empresa: str,
+    competencia: str,
+    uf_estabelecimento: str,
+    datas_entrada_confirmadas: Mapping[str, str] | None = None,
+) -> PreviaSpedXML:
+    """Monta memoria preliminar C100/C170/C190 e cadastros para conferencia.
+
+    NF-e propria nao recebe C170 por padrao. Nas entradas de terceiros, o C170
+    e construido com codigos de item e CFOP sob a otica do destinatario.
+    """
+    inventario = inventariar_xmls(
+        caminhos, cnpj_empresa, competencia,
+        uf_estabelecimento=uf_estabelecimento,
+        datas_entrada_confirmadas=datas_entrada_confirmadas,
+    )
+    previa = PreviaSpedXML(
+        inventario.cnpj_empresa, competencia, inventario.uf_estabelecimento,
+        inventario, pendencias=list(inventario.pendencias),
+    )
+    participantes: dict[str, dict[str, str]] = {}
+    unidades: dict[str, dict[str, str]] = {}
+    produtos: dict[str, dict[str, str]] = {}
+    total_saidas = Decimal("0")
+    total_entradas = Decimal("0")
+    icms_saidas = Decimal("0")
+    icms_entradas_documentado = Decimal("0")
+    cfop_resumo: dict[str, dict[str, object]] = defaultdict(
+        lambda: {"quantidade_itens": 0, "valor_mercadorias": Decimal("0"), "icms_destacado": Decimal("0")}
+    )
+    transferencias = 0
+
+    for doc in inventario.documentos:
+        if doc.modelo != "55":
+            previa.pendencias.append(
+                f"{doc.chave}: modelo {doc.modelo} ainda sem detalhamento nesta previa; revisar"
+            )
+            continue
+        try:
+            raiz = _sem_namespace(ET.fromstring(_origem_bytes(doc.origem)))
+            inf = raiz.find(".//infNFe")
+            if inf is None:
+                raise ValueError("infNFe ausente")
+            ide = _parte(inf, "ide")
+            emissor = _parte(inf, "emit")
+            destinatario = _parte(inf, "dest")
+            participante = _participante(emissor if doc.direcao == "ENTRADA" else destinatario)
+            cod_part = participante.get("COD_PART", "")
+            if not cod_part:
+                previa.pendencias.append(f"{doc.chave}: participante sem CPF/CNPJ")
+            else:
+                participantes[cod_part] = participante
+
+            total = _parte(inf, "total/ICMSTot")
+            if total is None:
+                raise ValueError("ICMSTot ausente")
+            entrada = doc.direcao == "ENTRADA"
+            v_nf = _valor(_campo(total, "vNF"))
+            v_icms = _valor(_campo(total, "vICMS"))
+            if entrada:
+                total_entradas += v_nf
+                icms_entradas_documentado += v_icms
+            else:
+                total_saidas += v_nf
+                icms_saidas += v_icms
+
+            c100 = {
+                "REG": "C100", "IND_OPER": "0" if entrada else "1",
+                "IND_EMIT": "1" if entrada else "0",
+                "COD_PART": cod_part, "COD_MOD": doc.modelo,
+                "COD_SIT": "00" if doc.situacao == "AUTORIZADA" else "REVISAR",
+                "SER": doc.serie, "NUM_DOC": doc.numero, "CHV_NFE": doc.chave,
+                "DT_DOC": _data_sped(doc.emissao),
+                "DT_E_S": _data_sped(doc.data_entrada_efetiva) if entrada and doc.data_entrada_efetiva else (
+                    _data_sped(_campo(ide, "dhSaiEnt")) if not entrada and _campo(ide, "dhSaiEnt") else ""
+                ),
+                "VL_DOC": _moeda(v_nf),
+                "VL_DESC": _moeda(_valor(_campo(total, "vDesc"))),
+                "VL_MERC": _moeda(_valor(_campo(total, "vProd"))),
+                "VL_BC_ICMS": _moeda(_valor(_campo(total, "vBC"))),
+                "VL_ICMS": _moeda(v_icms),
+                "VL_BC_ICMS_ST": _moeda(_valor(_campo(total, "vBCST"))),
+                "VL_ICMS_ST": _moeda(_valor(_campo(total, "vST"))),
+                "VL_IPI": _moeda(_valor(_campo(total, "vIPI"))),
+                "VL_PIS": _moeda(_valor(_campo(total, "vPIS"))),
+                "VL_COFINS": _moeda(_valor(_campo(total, "vCOFINS"))),
+            }
+            registro = DocumentoPrevia(doc.chave, doc.origem, c100)
+            if entrada and not doc.data_entrada_efetiva:
+                registro.alertas.append("Data efetiva de entrada sem confirmacao; C100 incompleto")
+            if doc.situacao != "AUTORIZADA":
+                registro.alertas.append(f"Situacao do documento exige revisao: {doc.situacao}")
+            if not entrada and ide is not None and ide.findall("NFref"):
+                registro.alertas.append("NF-e referenciada: conferir documentos de deposito, retorno simbolico e eventuais ajustes")
+
+            agrupado: dict[tuple[str, str, str], dict[str, Decimal]] = defaultdict(
+                lambda: defaultdict(lambda: Decimal("0"))
+            )
+            itens_valor = Decimal("0")
+            itens_icms = Decimal("0")
+            for idx, det in enumerate(inf.findall("det"), 1):
+                prod = _parte(det, "prod")
+                imp = _imposto_item(det)
+                cod_prod = _campo(prod, "cProd")
+                cfop_origem = _campo(prod, "CFOP")
+                cfop = "2152" if entrada and doc.cfop_entrada_sugerido == "2152" and cfop_origem == "6152" else cfop_origem
+                cst = imp["CST_ICMS"]
+                aliquota = imp["ALIQ_ICMS"].rstrip("0").rstrip(".") or "0"
+                valor_merc = _valor(_campo(prod, "vProd"))
+                valor_desc = _valor(_campo(prod, "vDesc"))
+                valor_opr = (
+                    valor_merc - valor_desc + _valor(_campo(prod, "vFrete"))
+                    + _valor(_campo(prod, "vSeg")) + _valor(_campo(prod, "vOutro"))
+                    + _valor(_campo(prod, "vIPI")) + _valor(_campo(prod, "vST"))
+                )
+                valor_icms_item = _valor(imp["VL_ICMS"])
+                itens_valor += valor_merc
+                itens_icms += valor_icms_item
+                grupo = agrupado[(cst, cfop, aliquota)]
+                grupo["VL_OPR"] += valor_opr
+                grupo["VL_BC_ICMS"] += _valor(imp["VL_BC_ICMS"])
+                grupo["VL_ICMS"] += valor_icms_item
+                grupo["VL_BC_ICMS_ST"] += _valor(imp["VL_BC_ICMS_ST"])
+                grupo["VL_ICMS_ST"] += _valor(imp["VL_ICMS_ST"])
+                grupo["VL_IPI"] += _valor(imp["VL_IPI"])
+                cfop_resumo[cfop]["quantidade_itens"] += 1
+                cfop_resumo[cfop]["valor_mercadorias"] += valor_merc
+                cfop_resumo[cfop]["icms_destacado"] += valor_icms_item
+                if not cst or not cfop:
+                    registro.alertas.append(f"Item {idx}: sem CST ou CFOP")
+                if entrada:
+                    if not cod_prod:
+                        registro.alertas.append(f"Item {idx}: codigo do produto ausente")
+                    unidade = _campo(prod, "uCom")
+                    if unidade:
+                        unidades.setdefault(unidade, {"REG": "0190", "UNID": unidade, "DESCR": "REVISAR"})
+                    if cod_prod and cod_prod not in produtos:
+                        produtos[cod_prod] = {
+                            "REG": "0200", "COD_ITEM": cod_prod,
+                            "DESCR_ITEM": _campo(prod, "xProd"),
+                            "COD_BARRA": _campo(prod, "cEAN"),
+                            "UNID_INV": unidade,
+                            "TIPO_ITEM": "REVISAR",
+                            "COD_NCM": _campo(prod, "NCM"),
+                            "CEST": _campo(prod, "CEST"),
+                        }
+                    registro.c170.append({
+                        "REG": "C170", "NUM_ITEM": det.get("nItem", str(idx)),
+                        "COD_ITEM": cod_prod, "QTD": _campo(prod, "qCom"),
+                        "UNID": unidade, "VL_ITEM": _moeda(valor_merc),
+                        "VL_DESC": _moeda(valor_desc), "IND_MOV": "0",
+                        "CST_ICMS": cst, "CFOP": cfop,
+                        "ALIQ_ICMS": aliquota,
+                        "VL_BC_ICMS": _moeda(_valor(imp["VL_BC_ICMS"])),
+                        "VL_ICMS": _moeda(valor_icms_item),
+                        "VL_BC_ICMS_ST": _moeda(_valor(imp["VL_BC_ICMS_ST"])),
+                        "VL_ICMS_ST": _moeda(_valor(imp["VL_ICMS_ST"])),
+                        "VL_IPI": _moeda(_valor(imp["VL_IPI"])),
+                    })
+            for (cst, cfop, aliquota), g in sorted(agrupado.items()):
+                registro.c190.append({
+                    "REG": "C190", "CST_ICMS": cst, "CFOP": cfop,
+                    "ALIQ_ICMS": aliquota,
+                    **{campo: _moeda(g[campo]) for campo in (
+                        "VL_OPR", "VL_BC_ICMS", "VL_ICMS",
+                        "VL_BC_ICMS_ST", "VL_ICMS_ST", "VL_IPI",
+                    )},
+                })
+            if abs(itens_valor - _valor(_campo(total, "vProd"))) > CENTAVO:
+                registro.alertas.append("Total de mercadorias diverge da soma dos itens")
+            if abs(itens_icms - v_icms) > CENTAVO:
+                registro.alertas.append("ICMS total diverge da soma dos itens")
+            if entrada and any(cfop == "2152" for _, cfop, _ in agrupado):
+                transferencias += 1
+                registro.alertas.append(
+                    "Transferencia entre estabelecimentos: CFOP 2152 e creditos "
+                    "exigem revisao sob Convenio ICMS 109/2024; nao apropriar automaticamente"
+                )
+                if v_icms == 0:
+                    registro.alertas.append("ICMS zerado na NF: revisar transferencia obrigatoria de credito")
+            for alerta in registro.alertas:
+                previa.pendencias.append(f"{doc.chave}: {alerta}")
+            previa.documentos.append(registro)
+        except (ET.ParseError, OSError, ValueError, KeyError) as exc:
+            previa.pendencias.append(f"{doc.chave}: nao foi possivel montar previa: {exc}")
+
+    previa.participantes_0150 = sorted(participantes.values(), key=lambda r: r["COD_PART"])
+    previa.unidades_0190 = sorted(unidades.values(), key=lambda r: r["UNID"])
+    previa.produtos_0200 = sorted(produtos.values(), key=lambda r: r["COD_ITEM"])
+    previa.resumo = {
+        "documentos_saida": sum(d.c100["IND_OPER"] == "1" for d in previa.documentos),
+        "documentos_entrada": sum(d.c100["IND_OPER"] == "0" for d in previa.documentos),
+        "valor_saidas_xml": _moeda(total_saidas),
+        "valor_entradas_xml": _moeda(total_entradas),
+        "icms_destacado_saidas_xml": _moeda(icms_saidas),
+        "icms_destacado_entradas_xml": _moeda(icms_entradas_documentado),
+        "transferencias_entrada": transferencias,
+        "quantidades_por_registro_previa": {
+            "0150": len(previa.participantes_0150),
+            "0190": len(previa.unidades_0190),
+            "0200": len(previa.produtos_0200),
+            "C100": len(previa.documentos),
+            "C170": sum(len(d.c170) for d in previa.documentos),
+            "C190": sum(len(d.c190) for d in previa.documentos),
+        },
+        "cfops": {
+            k: {
+                "quantidade_itens": v["quantidade_itens"],
+                "valor_mercadorias": _moeda(v["valor_mercadorias"]),
+                "icms_destacado": _moeda(v["icms_destacado"]),
+            } for k, v in sorted(cfop_resumo.items())
+        },
+        "credito_aproveitavel": None,
+        "saldo_credor_anterior": None,
+        "icms_a_recolher": None,
+    }
+    previa.pendencias += [
+        "REGISTROS EM PREVIA: dados para C100/C170/C190, 0150/0190/0200 nao substituem a EFD completa.",
+        "Nao montar E110/E116 automaticamente: faltam saldos, ajustes, creditos e conferencias da apuracao.",
+        "Conferir notas simbolicas do operador logistico/marketplace e documentos nao incluidos no ZIP.",
+        "Conferir dados cadastrais, regime/perfil do estabelecimento, inventario e obrigacoes acessorias.",
+    ]
+    return previa
