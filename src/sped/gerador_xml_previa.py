@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 from src.sped.gerador_xml_inventario import (
     DocumentoXML, InventarioXML, inventariar_xmls, _sem_namespace, _campo,
 )
+from src.sped.gerador_xml_cte import PreviaCTe, criar_previa_cte, conciliar_ctes_nfes
 
 CENTAVO = Decimal("0.01")
 
@@ -109,6 +110,8 @@ class PreviaSpedXML:
     unidades_0190: list[dict[str, str]] = field(default_factory=list)
     produtos_0200: list[dict[str, str]] = field(default_factory=list)
     documentos: list[DocumentoPrevia] = field(default_factory=list)
+    transportes_d100: list[PreviaCTe] = field(default_factory=list)
+    conciliacao_cte: dict[str, object] = field(default_factory=dict)
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
     confirmacoes_apuracao: dict[str, object] = field(default_factory=dict)
@@ -132,6 +135,8 @@ class PreviaSpedXML:
                 "unidades_0190": self.unidades_0190,
                 "produtos_0200": self.produtos_0200,
                 "documentos": [asdict(d) for d in self.documentos],
+                "transportes_d100": [asdict(d) for d in self.transportes_d100],
+                "conciliacao_cte": self.conciliacao_cte,
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
                 "confirmacoes_apuracao": self.confirmacoes_apuracao,
@@ -174,6 +179,15 @@ def montar_previa_sped_xml(
     transferencias = 0
 
     for doc in inventario.documentos:
+        if doc.modelo == "57":
+            try:
+                transporte = criar_previa_cte(doc)
+                previa.transportes_d100.append(transporte)
+                for aviso in transporte.observacoes:
+                    previa.pendencias.append(f"{doc.chave}: {aviso}")
+            except (ET.ParseError, OSError, ValueError, KeyError) as exc:
+                previa.pendencias.append(f"{doc.chave}: falha na previa CT-e: {exc}")
+            continue
         if doc.modelo != "55":
             previa.pendencias.append(
                 f"{doc.chave}: modelo {doc.modelo} ainda sem detalhamento nesta previa; revisar"
@@ -350,6 +364,14 @@ def montar_previa_sped_xml(
             f"NF-e referenciada fora do lote: {chave}; verificar natureza/periodo e escritura"
         )
 
+    previa.conciliacao_cte = conciliar_ctes_nfes(inventario.documentos, previa.transportes_d100)
+    for chave in previa.conciliacao_cte["nfes_sem_cte_correspondente_no_lote"]:
+        if previa.transportes_d100:
+            previa.pendencias.append(
+                f"NF-e de saida {chave} sem CT-e correspondente no lote; confirmar frete/operador logistico"
+            )
+    for chave in previa.conciliacao_cte["nfes_referenciadas_no_cte_fora_lote"]:
+        previa.pendencias.append(f"CT-e referencia NF-e fora do lote: {chave}")
     previa.participantes_0150 = sorted(participantes.values(), key=lambda r: r["COD_PART"])
     previa.unidades_0190 = sorted(unidades.values(), key=lambda r: r["UNID"])
     previa.produtos_0200 = sorted(produtos.values(), key=lambda r: r["COD_ITEM"])
@@ -370,6 +392,8 @@ def montar_previa_sped_xml(
             "C100": len(previa.documentos),
             "C170": sum(len(d.c170) for d in previa.documentos),
             "C190": sum(len(d.c190) for d in previa.documentos),
+            "D100": len(previa.transportes_d100),
+            "D190": sum(len(d.d190) for d in previa.transportes_d100),
         },
         "cfops": {
             k: {
@@ -378,6 +402,7 @@ def montar_previa_sped_xml(
                 "icms_destacado": _moeda(v["icms_destacado"]),
             } for k, v in sorted(cfop_resumo.items())
         },
+        "transportes_cte": previa.conciliacao_cte,
         "credito_aproveitavel": None,
         "saldo_credor_anterior": None,
         "icms_a_recolher": None,
