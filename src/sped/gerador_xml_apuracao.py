@@ -5,9 +5,10 @@ declarados/documentados, o modulo nao apresenta ICMS a recolher como definitivo.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Mapping
+import re
 
 CAMPOS_E110 = (
     "VL_TOT_DEBITOS", "VL_AJ_DEBITOS", "VL_TOT_AJ_DEBITOS",
@@ -28,6 +29,59 @@ def _decimal_positivo(valor: str | int | Decimal, campo: str) -> Decimal:
     if numero.quantize(CENTAVO, rounding=ROUND_HALF_UP) != numero:
         raise ValueError(f"{campo}: informe ate duas casas decimais")
     return numero
+
+
+@dataclass(slots=True)
+class ConfirmacoesICMSXML:
+    """Declaracoes por estabelecimento/competencia, ainda sem prova documental.
+
+    Nao presumir que credito de transferencia zero zera os outros creditos
+    do periodo. O numero fornecido nao comprova ausencia de credito de origem.
+    """
+    cnpj_empresa: str
+    competencia: str
+    saldo_credor_anterior_informado: str | None = None
+    creditos_transferencia_por_chave: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"\d{14}", re.sub(r"\D", "", self.cnpj_empresa)):
+            raise ValueError("CNPJ de estabelecimento invalido")
+        self.cnpj_empresa = re.sub(r"\D", "", self.cnpj_empresa)
+        if not re.fullmatch(r"(0[1-9]|1[0-2])/\d{4}", self.competencia):
+            raise ValueError("Competencia no formato MM/AAAA")
+
+    def informar_saldo_credor_anterior(self, valor: str | int | Decimal) -> None:
+        self.saldo_credor_anterior_informado = f"{_decimal_positivo(valor, 'VL_SLD_CREDOR_ANT'):.2f}"
+
+    def informar_credito_transferencia(self, chave: str, valor: str | int | Decimal) -> None:
+        if not re.fullmatch(r"\d{44}", chave):
+            raise ValueError("Chave NF-e de transferencia deve ter 44 digitos")
+        self.creditos_transferencia_por_chave[chave] = f"{_decimal_positivo(valor, 'Credito de transferencia'):.2f}"
+
+    def remover_credito_transferencia(self, chave: str) -> None:
+        self.creditos_transferencia_por_chave.pop(chave, None)
+
+    def como_dict(self) -> dict:
+        return {
+            "cnpj_empresa": self.cnpj_empresa,
+            "competencia": self.competencia,
+            "origem": "DECLARADO_PELO_USUARIO",
+            "saldo_credor_anterior_informado": self.saldo_credor_anterior_informado,
+            "creditos_transferencia_por_chave": dict(sorted(self.creditos_transferencia_por_chave.items())),
+            "comprovacao_documental": "PENDENTE",
+            "observacao": (
+                "Credito zero na transferencia depende de conferir se houve "
+                "credito de ICMS apropriado na origem; nao equivale a zerar "
+                "VL_TOT_CREDITOS ou outros ajustes/creditos da competencia."
+            ),
+            "apto_gerar_efd": False,
+        }
+
+    def campos_e110_declarados(self) -> dict[str, str]:
+        """Somente saldo anterior; credito transferido nao compoe total por si."""
+        if self.saldo_credor_anterior_informado is None:
+            return {}
+        return {"VL_SLD_CREDOR_ANT": self.saldo_credor_anterior_informado}
 
 
 @dataclass(frozen=True)
