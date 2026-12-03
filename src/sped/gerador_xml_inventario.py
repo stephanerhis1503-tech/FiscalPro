@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -32,6 +32,7 @@ class DocumentoXML:
     cfops_documento: list[str] = field(default_factory=list)
     cfop_entrada_sugerido: str = ""
     competencia_entrada_confirmada: bool = False
+    data_entrada_efetiva: str = ""
 
 
 @dataclass
@@ -93,6 +94,7 @@ def _sem_namespace(raiz: ET.Element) -> ET.Element:
 def _parse_documento(
     dados: bytes, origem: str, cnpj: str, competencia: str,
     uf_estabelecimento: str = "", entradas_confirmadas: frozenset[str] = frozenset(),
+    datas_entrada_confirmadas: Mapping[str, str] | None = None,
 ) -> DocumentoXML | None:
     raiz = _sem_namespace(ET.fromstring(dados))
     inf = raiz.find(".//infNFe")
@@ -138,13 +140,29 @@ def _parse_documento(
     if uf_estabelecimento and uf_xml and uf_xml != uf_estabelecimento:
         raise ValueError(f"UF do estabelecimento divergente: XML={uf_xml}, esperada={uf_estabelecimento}")
 
-    # Na entrada, a data de escrituracao pode ser posterior a emissao.
-    # Nao aceitar automaticamente em novembro uma nota de outubro: exigir
-    # confirmacao manual da data efetiva de entrada (DT_E_S do C100).
+    # Na EFD, uma entrada pode ser escriturada no mes do recebimento,
+    # mesmo quando o documento foi emitido em periodo anterior.
+    # A data nao deve ser inferida a partir da emissao do XML.
+    data_entrada_efetiva = ""
+    if datas_entrada_confirmadas and chave in datas_entrada_confirmadas:
+        if direcao != "ENTRADA":
+            raise ValueError("Data de entrada informada para documento de saida")
+        try:
+            data_entrada = datetime.strptime(datas_entrada_confirmadas[chave], "%d/%m/%Y")
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Data de entrada deve estar no formato DD/MM/AAAA") from exc
+        if data_entrada.date() < data.date():
+            raise ValueError("Data de entrada anterior a emissao")
+        if data_entrada.strftime("%m/%Y") != competencia:
+            raise ValueError(f"Data de entrada fora da competencia {competencia}")
+        data_entrada_efetiva = data_entrada.strftime("%Y-%m-%d")
+
     inicio_mes = datetime.strptime("01/" + competencia, "%d/%m/%Y")
-    pendencia_data_entrada = direcao == "ENTRADA" and data < inicio_mes
-    if data.strftime("%m/%Y") != competencia and not pendencia_data_entrada:
-        raise ValueError(f"Documento de outra competencia ({data:%m/%Y})")
+    if data.strftime("%m/%Y") != competencia:
+        # Documento de entrada emitido antes do periodo exige revisao ou
+        # confirmacao da data; uma emissao posterior ao periodo nao cabe aqui.
+        if direcao != "ENTRADA" or data >= inicio_mes:
+            raise ValueError(f"Documento de outra competencia ({data:%m/%Y})")
 
     prot = raiz.find(".//protCTe/infProt") if transporte else raiz.find(".//protNFe/infProt")
     status = _campo(prot, "cStat")
@@ -154,8 +172,8 @@ def _parse_documento(
         situacao = "REVISAR_SEM_PROTOCOLO"
     else:
         situacao = "AUTORIZADA"
-    if pendencia_data_entrada:
-        # Confirma-se a competencia, mas sem o dia exato nao se monta DT_E_S.
+    if direcao == "ENTRADA" and not data_entrada_efetiva:
+        # A confirmacao apenas do mes nao permite preencher DT_E_S.
         pendencia = "REVISAR_DIA_ENTRADA" if chave in entradas_confirmadas else "REVISAR_DATA_ENTRADA"
         situacao = pendencia if situacao == "AUTORIZADA" else situacao + "_" + pendencia
     if not transporte and _campo(ide, "finNFe") == "4":
@@ -176,13 +194,15 @@ def _parse_documento(
         origem=origem, itens=len(inf.findall("det")),
         uf_estabelecimento=uf_xml, cfops_documento=cfops,
         cfop_entrada_sugerido=cfop_entrada,
-        competencia_entrada_confirmada=(chave in entradas_confirmadas),
+        competencia_entrada_confirmada=(chave in entradas_confirmadas or bool(data_entrada_efetiva)),
+        data_entrada_efetiva=data_entrada_efetiva,
     )
 
 
 def inventariar_xmls(
     caminhos: Iterable[str | Path], cnpj_empresa: str, competencia: str,
     uf_estabelecimento: str = "", entradas_confirmadas: Iterable[str] = (),
+    datas_entrada_confirmadas: Mapping[str, str] | None = None,
 ) -> InventarioXML:
     """Processa XMLs, diretorios recursivos e ZIPs sem descompactar em disco.
 
@@ -203,7 +223,10 @@ def inventariar_xmls(
 
     def consumir(nome: str, conteudo: bytes) -> None:
         try:
-            doc = _parse_documento(conteudo, nome, cnpj, competencia, uf, chaves_confirmadas)
+            doc = _parse_documento(
+                conteudo, nome, cnpj, competencia, uf,
+                chaves_confirmadas, datas_entrada_confirmadas,
+            )
             if doc is None:
                 resultado.ignorados.append(f"{nome}: nao e NF-e, NFC-e ou CT-e")
                 return
