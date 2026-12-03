@@ -2,7 +2,7 @@
 import pytest
 
 from src.sped.gerador_xml_apuracao import (
-    CAMPOS_E110, conferir_apuracao_icms,
+    CAMPOS_E110, ConfirmacoesICMSXML, conferir_apuracao_icms,
 )
 
 
@@ -72,3 +72,33 @@ def test_valores_invalidos_rejeitados(valor):
         conferir_apuracao_icms(
             {"VL_TOT_DEBITOS": valor}, {"VL_TOT_DEBITOS"}
         )
+
+def test_confirmacoes_rota_sem_saldo_credor_e_sem_credito_transferencia():
+    declaracao = ConfirmacoesICMSXML("68.119.724/0002-73", "11/2026")
+    declaracao.informar_saldo_credor_anterior("0.00")
+    chave = "31261068119724000192550020000003291349324050"
+    declaracao.informar_credito_transferencia(chave, "0.00")
+    assert declaracao.campos_e110_declarados() == {"VL_SLD_CREDOR_ANT": "0.00"}
+    saida = declaracao.como_dict()
+    assert saida["creditos_transferencia_por_chave"][chave] == "0.00"
+    assert saida["comprovacao_documental"] == "PENDENTE"
+    assert saida["apto_gerar_efd"] is False
+    resultado = conferir_apuracao_icms(
+        declaracao.campos_e110_declarados(), {"VL_SLD_CREDOR_ANT"}
+    )
+    assert "VL_TOT_CREDITOS" in resultado.campos_pendentes
+    assert resultado.icms_a_recolher is None
+
+
+def test_credito_transferencia_nao_zera_creditos_do_mes():
+    declaracao = ConfirmacoesICMSXML("68119724000273", "11/2026")
+    declaracao.informar_credito_transferencia(
+        "31261068119724000192550020000003291349324050", 0
+    )
+    assert "VL_TOT_CREDITOS" not in declaracao.campos_e110_declarados()
+
+
+def test_credito_transferencia_rejeita_chave_invalida():
+    declaracao = ConfirmacoesICMSXML("68119724000273", "11/2026")
+    with pytest.raises(ValueError):
+        declaracao.informar_credito_transferencia("329", 0)
