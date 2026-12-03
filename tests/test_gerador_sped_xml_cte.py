@@ -100,3 +100,22 @@ def test_nfe_sem_cte_no_lote_e_pendencia_quando_ha_cte(tmp_path: Path):
     res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
     assert res.conciliacao_cte["nfes_sem_cte_correspondente_no_lote"] == [outra]
     assert any(outra in p and "sem CT-e" in p for p in res.pendencias)
+
+
+def test_prestador_cte_entra_no_cadastro_0150(tmp_path: Path):
+    # CT-e sintetico com dados de transportadora sem dados privados do cliente.
+    xml = cte_xml().replace(
+        b"<emit><CNPJ>03007331007405</CNPJ><enderEmit><UF>SP</UF></enderEmit></emit>",
+        b"<emit><CNPJ>03007331007405</CNPJ><xNome>TRANSPORTADORA TESTE</xNome>"
+        b"<IE>123456789</IE><enderEmit><UF>SP</UF><cMun>3550308</cMun>"
+        b"<cPais>1058</cPais></enderEmit></emit>"
+    )
+    (tmp_path / "frete.xml").write_bytes(xml)
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    participantes = {
+        x["COD_PART"]: x for x in res.participantes_0150
+    }
+    assert "03007331007405" in participantes
+    assert participantes["03007331007405"]["NOME"] == "TRANSPORTADORA TESTE"
+    assert participantes["03007331007405"]["COD_MUN"] == "3550308"
+    assert res.transportes_d100[0].prestador_0150["COD_PART"] == "03007331007405"
