@@ -13,7 +13,7 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
-from src.sped.gerador_xml_apuracao import conferir_apuracao_icms
+from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -40,6 +40,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.fontes: list[str] = []
         self.datas_entrada: dict[str, str] = {}
         self.previa: PreviaSpedXML | None = None
+        self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
         self._criar_interface()
 
     def _criar_interface(self) -> None:
@@ -99,6 +100,14 @@ class JanelaGeradorSPEDXML(Toplevel):
             state="disabled",
         )
         self.btn_data.pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes, text="Confirmar saldo anterior", command=self.confirmar_saldo_anterior,
+        ).pack(side=LEFT, padx=(7, 0))
+        self.btn_credito_transf = ttk.Button(
+            acoes, text="Crédito da transferência", command=self.confirmar_credito_transferencia,
+            state="disabled",
+        )
+        self.btn_credito_transf.pack(side=LEFT, padx=(7, 0))
         self.btn_exportar = ttk.Button(
             acoes, text="Exportar previa JSON", command=self.exportar_json,
             state="disabled",
@@ -163,6 +172,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.previa = None
         self.btn_exportar.configure(state="disabled")
         self.btn_data.configure(state="disabled")
+        self.btn_credito_transf.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
 
@@ -224,6 +234,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             messagebox.showerror("Nao foi possivel gerar a previa", str(exc), parent=self)
             return
         self.previa = resultado
+        self._aplicar_confirmacoes_na_previa()
         self.tabela.delete(*self.tabela.get_children())
         for doc in resultado.inventario.documentos:
             emissao = doc.emissao[:10]
@@ -247,13 +258,17 @@ class JanelaGeradorSPEDXML(Toplevel):
             )
         )
         pend = resultado.pendencias
-        memoria = conferir_apuracao_icms({}, set())
+        confirmacoes = self._obter_confirmacoes()
+        declarados = confirmacoes.campos_e110_declarados()
+        memoria = conferir_apuracao_icms(declarados, set(declarados))
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         texto = (
             f"PREVIA, NAO TRANSMITIR  |  {resultado.cnpj}  |  {resultado.competencia}  |  {resultado.uf}\n"
             f"Apontamentos: {len(pend)}\n"
             f"NF-e referenciadas fora do lote: {len(referencias)}\n"
             f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
+            f"Saldo credor anterior declarado: {confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
+            f"Créditos de transferência declarados: {len(confirmacoes.creditos_transferencia_por_chave)} documento(s)\n"
             f"Campos E110 a confirmar/documentar: {', '.join(memoria.campos_pendentes)}\n\n"
             + "\n".join(f"{i}. {item}" for i, item in enumerate(pend, 1))
             + "\n\nBLOQUEIO DE TXT: apuracao, ajustes, creditos, saldos, perfil, "
@@ -270,10 +285,13 @@ class JanelaGeradorSPEDXML(Toplevel):
     def _atualizar_botao_data(self) -> None:
         if self.previa is None or not self.tabela.selection():
             self.btn_data.configure(state="disabled")
+            self.btn_credito_transf.configure(state="disabled")
             return
         chave = self.tabela.selection()[0]
         doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
-        self.btn_data.configure(state="normal" if doc is not None and doc.direcao == "ENTRADA" else "disabled")
+        entrada = doc is not None and doc.direcao == "ENTRADA"
+        self.btn_data.configure(state="normal" if entrada else "disabled")
+        self.btn_credito_transf.configure(state="normal" if entrada else "disabled")
 
     def confirmar_data_entrada(self) -> None:
         if self.previa is None or not self.tabela.selection():
@@ -310,6 +328,76 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
             self.tabela.see(chave)
+
+    def _obter_confirmacoes(self) -> ConfirmacoesICMSXML:
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        chave = (cnpj, competencia)
+        if chave not in self.confirmacoes_por_periodo:
+            self.confirmacoes_por_periodo[chave] = ConfirmacoesICMSXML(cnpj, competencia)
+        return self.confirmacoes_por_periodo[chave]
+
+    def _aplicar_confirmacoes_na_previa(self) -> None:
+        if self.previa is not None:
+            confirmacoes = self._obter_confirmacoes()
+            self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def confirmar_saldo_anterior(self) -> None:
+        try:
+            confirmacoes = self._obter_confirmacoes()
+        except ValueError as exc:
+            messagebox.showerror("Empresa/competencia invalida", str(exc), parent=self)
+            return
+        valor = simpledialog.askstring(
+            "Saldo credor de ICMS anterior",
+            "Informe o saldo credor anterior confirmado (ex.: 0,00).\\n"
+            "Nao preenche outros creditos nem encerra a apuracao.",
+            initialvalue=confirmacoes.saldo_credor_anterior_informado or "", parent=self,
+        )
+        if valor is None:
+            return
+        try:
+            confirmacoes.informar_saldo_credor_anterior(valor.replace(",", "."))
+        except ValueError as exc:
+            messagebox.showerror("Saldo invalido", str(exc), parent=self)
+            return
+        self._aplicar_confirmacoes_na_previa()
+        self.status_var.set("Saldo anterior declarado; falta conciliacao da apuracao.")
+        if self.previa is not None:
+            self.gerar_previa()
+
+    def confirmar_credito_transferencia(self) -> None:
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
+        if doc is None or doc.direcao != "ENTRADA":
+            return
+        try:
+            confirmacoes = self._obter_confirmacoes()
+        except ValueError as exc:
+            messagebox.showerror("Empresa/competencia invalida", str(exc), parent=self)
+            return
+        anterior = confirmacoes.creditos_transferencia_por_chave.get(chave, "")
+        valor = simpledialog.askstring(
+            "Credito de transferencia declarado",
+            f"NF-e {doc.numero}: valor de credito transferido confirmado.\\n"
+            "Informe 0,00 quando nao houver credito; depende de conferencia da origem.",
+            initialvalue=anterior, parent=self,
+        )
+        if valor is None:
+            return
+        try:
+            confirmacoes.informar_credito_transferencia(chave, valor.replace(",", "."))
+        except ValueError as exc:
+            messagebox.showerror("Valor invalido", str(exc), parent=self)
+            return
+        self._aplicar_confirmacoes_na_previa()
+        self.status_var.set("Credito da transferencia declarado; comprovacao fiscal pendente.")
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
 
     def exportar_json(self) -> None:
         if self.previa is None:
