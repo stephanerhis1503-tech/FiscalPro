@@ -443,8 +443,11 @@ class JanelaGeradorSPEDXML(Toplevel):
         cnpj_atual = re.sub(r"\D", "", self.cnpj_var.get())
         competencia_atual = self.competencia_var.get().strip()
         uf_atual = self.uf_var.get().strip().upper()
+        # Competencia inicial vem do relogio; permite substitui-la quando
+        # ainda nao existem fontes/previa nem CNPJ de outra empresa.
+        competencia_bloqueada = bool(self.fontes or self.previa is not None or cnpj_atual)
         if (cnpj_atual and cnpj_atual != cadastro.cnpj_empresa) or (
-            competencia_atual and competencia_atual != cadastro.competencia
+            competencia_bloqueada and competencia_atual and competencia_atual != cadastro.competencia
         ) or (uf_atual and uf_atual != cadastro.uf):
             messagebox.showerror(
                 "Estabelecimento ou competencia divergente",
