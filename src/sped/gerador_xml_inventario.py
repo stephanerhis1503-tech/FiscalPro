@@ -33,6 +33,10 @@ class DocumentoXML:
     cfop_entrada_sugerido: str = ""
     competencia_entrada_confirmada: bool = False
     data_entrada_efetiva: str = ""
+    tomador_cnpj: str = ""
+    tomador_papel: str = ""
+    uf_inicio_prestacao: str = ""
+    uf_fim_prestacao: str = ""
 
 
 @dataclass
@@ -131,7 +135,36 @@ def _parse_documento(
         data = datetime.fromisoformat(emissao[:10])
     except ValueError as exc:
         raise ValueError("Data de emissao invalida") from exc
-    if emitente == cnpj:
+    tomador_cnpj = ""
+    tomador_papel = ""
+    uf_inicio = ""
+    uf_fim = ""
+    if transporte:
+        # O destinatario da carga nao e necessariamente tomador do CT-e.
+        papeis = {"0": "rem", "1": "exped", "2": "receb", "3": "dest"}
+        tp_toma = _campo(ide, "toma3/toma")
+        if tp_toma in papeis:
+            tomador_papel = papeis[tp_toma]
+            parte_tomadora = _filho(inf, tomador_papel)
+            tomador_cnpj = _campo(parte_tomadora, "CNPJ") or _campo(parte_tomadora, "CPF")
+            enderecos = {"rem": "enderReme", "exped": "enderExped", "receb": "enderReceb", "dest": "enderDest"}
+            uf_xml = _campo(parte_tomadora, enderecos[tomador_papel] + "/UF")
+        elif _campo(ide, "toma4/toma") == "4":
+            tomador_papel = "toma4"
+            tomador_cnpj = _campo(ide, "toma4/CNPJ") or _campo(ide, "toma4/CPF")
+            uf_xml = _campo(ide, "toma4/enderToma/UF")
+        else:
+            raise ValueError("Tomador do CT-e ausente ou nao identificado (toma3/toma4)")
+        uf_inicio = _campo(ide, "UFIni")
+        uf_fim = _campo(ide, "UFFim")
+        if emitente == cnpj:
+            direcao = "SAIDA"
+            uf_xml = _campo(emit, "enderEmit/UF")
+        elif tomador_cnpj == cnpj:
+            direcao = "ENTRADA"
+        else:
+            raise ValueError("CNPJ da empresa nao e o prestador nem o tomador do CT-e")
+    elif emitente == cnpj:
         direcao = "SAIDA"
         uf_xml = _campo(emit, "enderEmit/UF")
     elif destinatario == cnpj:
@@ -182,7 +215,10 @@ def _parse_documento(
         situacao += "_DEVOLUCAO"
 
     total = _campo(inf, "vPrest/vTPrest") if transporte else _campo(inf, "total/ICMSTot/vNF")
-    cfops = sorted({valor for item in inf.findall("det") if (valor := _campo(item, "prod/CFOP"))})
+    cfops = (
+        [_campo(ide, "CFOP")] if transporte and _campo(ide, "CFOP")
+        else sorted({valor for item in inf.findall("det") if (valor := _campo(item, "prod/CFOP"))})
+    )
     # Sugestao somente para transferencia interestadual para comercializacao.
     # O CFOP original 6152 permanece no XML; na entrada da filial o usual e 2152.
     cfop_entrada = (
@@ -198,6 +234,8 @@ def _parse_documento(
         cfop_entrada_sugerido=cfop_entrada,
         competencia_entrada_confirmada=(chave in entradas_confirmadas or bool(data_entrada_efetiva)),
         data_entrada_efetiva=data_entrada_efetiva,
+        tomador_cnpj=tomador_cnpj, tomador_papel=tomador_papel,
+        uf_inicio_prestacao=uf_inicio, uf_fim_prestacao=uf_fim,
     )
 
 
