@@ -14,6 +14,7 @@ from tkinter import (
 
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms
+from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -266,6 +267,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         confirmacoes = self._obter_confirmacoes()
         declarados = confirmacoes.campos_e110_declarados()
         memoria = conferir_apuracao_icms(declarados, set(declarados))
+        fechamento = diagnosticar_pre_fechamento(resultado, apuracao_icms=memoria)
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         conciliacao_fretes = resultado.conciliacao_cte
         texto = (
@@ -277,13 +279,17 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"ICMS destacado no CT-e (NAO e credito automatico): R$ {conciliacao_fretes.get('icms_destacado_ctes_xml', '0.00')}\n"
             f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
             f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
+            f"Pre-fechamento EFD: {fechamento.qtd_bloqueios} bloqueio(s)\n"
             f"Saldo credor anterior declarado: {confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
             f"Créditos de transferência declarados: {len(confirmacoes.creditos_transferencia_por_chave)} documento(s)\n"
             f"Campos E110 a confirmar/documentar: {', '.join(memoria.campos_pendentes)}\n\n"
             + "\n".join(f"{i}. {item}" for i, item in enumerate(pend, 1))
+            + "\n\nPRE-FECHAMENTO POR REGISTRO:\n"
+            + "\n".join(f"[{p.registro}] {p.mensagem} - {p.proxima_acao}" for p in fechamento.pendencias)
             + "\n\nBLOQUEIO DE TXT: apuracao, ajustes, creditos, saldos, perfil, "
             "completude dos documentos e PVA ainda nao concluidos."
         )
+        resultado.diagnostico_fechamento = fechamento.como_dict()
         self._set_texto_pendencias(texto)
         self.btn_exportar.configure(state="normal")
         self.status_var.set(
