@@ -119,3 +119,62 @@ def test_prestador_cte_entra_no_cadastro_0150(tmp_path: Path):
     assert participantes["03007331007405"]["NOME"] == "TRANSPORTADORA TESTE"
     assert participantes["03007331007405"]["COD_MUN"] == "3550308"
     assert res.transportes_d100[0].prestador_0150["COD_PART"] == "03007331007405"
+
+
+def test_cte_sem_credito_preserva_destaque_xml_e_nao_apropria(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        creditos_cte_classificados={CHAVE_CTE: "SEM_CREDITO"},
+    )
+    doc = res.transportes_d100[0]
+    assert doc.tratamento_credito == "SEM_CREDITO"
+    assert doc.icms_destacado_xml == "3.13"
+    assert doc.d100["VL_ICMS"] == ""
+    assert doc.d100["VL_BC_ICMS"] == ""
+    assert doc.d190[0]["VL_ICMS"] == ""
+    assert doc.d190[0]["VL_BC_ICMS"] == ""
+    assert doc.d190[0]["ALIQ_ICMS"] == ""
+    assert doc.d190[0]["ICMS_DESTACADO_XML"] == "3.13"
+    assert res.apto_gerar_txt is False
+    from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
+    diagnostico = diagnosticar_pre_fechamento(res)
+    assert "CTE_CREDITO_NAO_CLASSIFICADO" not in {p.codigo for p in diagnostico.pendencias}
+    assert not diagnostico.pronto_para_txt
+
+
+def test_cte_credito_em_analise_permanece_bloqueado(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        creditos_cte_classificados={CHAVE_CTE: "CREDITO_A_CONFERIR"},
+    )
+    from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
+    diag = diagnosticar_pre_fechamento(res)
+    assert "CTE_CREDITO_EM_ANALISE" in {p.codigo for p in diag.pendencias}
+    assert res.transportes_d100[0].d100["VL_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_cte_data_aquisicao_confirmada_elimina_so_pendencia_data(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        datas_entrada_confirmadas={CHAVE_CTE: "27/11/2026"},
+    )
+    assert res.transportes_d100[0].d100["DT_A_P"] == "27112026"
+    from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
+    diag = diagnosticar_pre_fechamento(res)
+    codigos = {p.codigo for p in diag.pendencias}
+    assert "CTE_SEM_DATA" not in codigos
+    assert "CTE_CREDITO_NAO_CLASSIFICADO" in codigos
+
+
+def test_cte_classificacao_invalida_rejeitada_sem_apropriacao(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        creditos_cte_classificados={CHAVE_CTE: "CREDITO_AUTOMATICO"},
+    )
+    assert not res.transportes_d100
+    assert any("falha na previa CT-e" in p for p in res.pendencias)
+    assert not res.apto_gerar_txt
