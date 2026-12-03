@@ -28,12 +28,17 @@ class DocumentoXML:
     situacao: str
     origem: str
     itens: int = 0
+    uf_estabelecimento: str = ""
+    cfops_documento: list[str] = field(default_factory=list)
+    cfop_entrada_sugerido: str = ""
+    competencia_entrada_confirmada: bool = False
 
 
 @dataclass
 class InventarioXML:
     cnpj_empresa: str
     competencia: str
+    uf_estabelecimento: str = ""
     documentos: list[DocumentoXML] = field(default_factory=list)
     pendencias: list[str] = field(default_factory=list)
     duplicados: list[str] = field(default_factory=list)
@@ -52,6 +57,7 @@ class InventarioXML:
                 {
                     "cnpj_empresa": self.cnpj_empresa,
                     "competencia": self.competencia,
+                    "uf_estabelecimento": self.uf_estabelecimento,
                     "documentos": [asdict(d) for d in self.documentos],
                     "pendencias": self.pendencias,
                     "duplicados": self.duplicados,
@@ -84,7 +90,10 @@ def _sem_namespace(raiz: ET.Element) -> ET.Element:
     return raiz
 
 
-def _parse_documento(dados: bytes, origem: str, cnpj: str, competencia: str) -> DocumentoXML | None:
+def _parse_documento(
+    dados: bytes, origem: str, cnpj: str, competencia: str,
+    uf_estabelecimento: str = "", entradas_confirmadas: frozenset[str] = frozenset(),
+) -> DocumentoXML | None:
     raiz = _sem_namespace(ET.fromstring(dados))
     inf = raiz.find(".//infNFe")
     transporte = False
@@ -120,10 +129,14 @@ def _parse_documento(dados: bytes, origem: str, cnpj: str, competencia: str) -> 
         raise ValueError("Data de emissao invalida") from exc
     if emitente == cnpj:
         direcao = "SAIDA"
+        uf_xml = _campo(emit, "enderEmit/UF")
     elif destinatario == cnpj:
         direcao = "ENTRADA"
+        uf_xml = _campo(dest, "enderDest/UF")
     else:
         raise ValueError("CNPJ da empresa nao consta como emitente nem destinatario")
+    if uf_estabelecimento and uf_xml and uf_xml != uf_estabelecimento:
+        raise ValueError(f"UF do estabelecimento divergente: XML={uf_xml}, esperada={uf_estabelecimento}")
 
     # Na entrada, a data de escrituracao pode ser posterior a emissao.
     # Nao aceitar automaticamente em novembro uma nota de outubro: exigir
@@ -142,21 +155,35 @@ def _parse_documento(dados: bytes, origem: str, cnpj: str, competencia: str) -> 
     else:
         situacao = "AUTORIZADA"
     if pendencia_data_entrada:
-        # Documento candidato, nao lancamento confirmado no periodo.
-        situacao = "REVISAR_DATA_ENTRADA" if situacao == "AUTORIZADA" else situacao + "_DATA_ENTRADA"
+        # Confirma-se a competencia, mas sem o dia exato nao se monta DT_E_S.
+        pendencia = "REVISAR_DIA_ENTRADA" if chave in entradas_confirmadas else "REVISAR_DATA_ENTRADA"
+        situacao = pendencia if situacao == "AUTORIZADA" else situacao + "_" + pendencia
     if not transporte and _campo(ide, "finNFe") == "4":
         situacao += "_DEVOLUCAO"
 
     total = _campo(inf, "vPrest/vTPrest") if transporte else _campo(inf, "total/ICMSTot/vNF")
+    cfops = sorted({valor for item in inf.findall("det") if (valor := _campo(item, "prod/CFOP"))})
+    # Sugestao somente para transferencia interestadual para comercializacao.
+    # O CFOP original 6152 permanece no XML; na entrada da filial o usual e 2152.
+    cfop_entrada = (
+        "2152" if direcao == "ENTRADA" and "6152" in cfops
+        and emitente[:8] == destinatario[:8] and emitente != destinatario else ""
+    )
     return DocumentoXML(
         chave=chave, modelo=modelo, numero=numero, serie=serie,
         emissao=emissao, emitente=emitente, destinatario=destinatario,
         valor=total, direcao=direcao, situacao=situacao,
         origem=origem, itens=len(inf.findall("det")),
+        uf_estabelecimento=uf_xml, cfops_documento=cfops,
+        cfop_entrada_sugerido=cfop_entrada,
+        competencia_entrada_confirmada=(chave in entradas_confirmadas),
     )
 
 
-def inventariar_xmls(caminhos: Iterable[str | Path], cnpj_empresa: str, competencia: str) -> InventarioXML:
+def inventariar_xmls(
+    caminhos: Iterable[str | Path], cnpj_empresa: str, competencia: str,
+    uf_estabelecimento: str = "", entradas_confirmadas: Iterable[str] = (),
+) -> InventarioXML:
     """Processa XMLs, diretorios recursivos e ZIPs sem descompactar em disco.
 
     O controle por chave impede dupla escrituracao; conflito entre conteudos
@@ -167,12 +194,16 @@ def inventariar_xmls(caminhos: Iterable[str | Path], cnpj_empresa: str, competen
         raise ValueError("Informe o CNPJ da empresa com 14 digitos")
     if not re.fullmatch(r"(0[1-9]|1[0-2])/\d{4}", competencia):
         raise ValueError("Competencia deve estar no formato MM/AAAA")
-    resultado = InventarioXML(cnpj, competencia)
+    uf = uf_estabelecimento.strip().upper()
+    if uf and not re.fullmatch(r"[A-Z]{2}", uf):
+        raise ValueError("UF do estabelecimento deve ter duas letras")
+    chaves_confirmadas = frozenset(entradas_confirmadas)
+    resultado = InventarioXML(cnpj, competencia, uf_estabelecimento=uf)
     vistos: dict[str, bytes] = {}
 
     def consumir(nome: str, conteudo: bytes) -> None:
         try:
-            doc = _parse_documento(conteudo, nome, cnpj, competencia)
+            doc = _parse_documento(conteudo, nome, cnpj, competencia, uf, chaves_confirmadas)
             if doc is None:
                 resultado.ignorados.append(f"{nome}: nao e NF-e, NFC-e ou CT-e")
                 return
