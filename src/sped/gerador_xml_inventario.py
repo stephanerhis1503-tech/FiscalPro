@@ -101,11 +101,12 @@ def _parse_documento(
     datas_entrada_confirmadas: Mapping[str, str] | None = None,
 ) -> DocumentoXML | None:
     raiz = _sem_namespace(ET.fromstring(dados))
-    inf = raiz.find(".//infNFe")
-    transporte = False
+    # O CT-e pode carregar <infNFe> somente como referencia de carga.
+    # Nunca confundir esse elemento com <NFe><infNFe> do documento principal.
+    inf = raiz.find(".//CTe/infCte")
+    transporte = inf is not None
     if inf is None:
-        inf = raiz.find(".//infCte")
-        transporte = True
+        inf = raiz.find(".//NFe/infNFe")
     if inf is None:
         return None
 
