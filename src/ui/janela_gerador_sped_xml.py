@@ -531,6 +531,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.cadastro_por_periodo[chave_periodo] = estado.cadastro
         self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
         self.datas_entrada.update(estado.datas_entrada)
+        self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         if self.previa is not None:
             self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
         self.status_var.set(
@@ -542,7 +543,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"Empresa: {estado.cnpj}, competencia: {estado.competencia}\n"
             f"Datas confirmadas: {len(estado.datas_entrada)}\n"
             f"Saldo anterior informado: {estado.confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
-            f"Creditos transferidos declarados: {len(estado.confirmacoes.creditos_transferencia_por_chave)}\n\n"
+            f"Creditos transferidos declarados: {len(estado.confirmacoes.creditos_transferencia_por_chave)}\n"
+            f"Classificacoes CT-e recuperadas: {len(estado.classificacoes_credito_cte)}\n\n"
             "Apenas dados declarados foram recuperados. Nao e SPED TXT.",
             parent=self,
         )
