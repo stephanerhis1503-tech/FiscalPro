@@ -97,7 +97,7 @@ def test_registro_0100_todos_os_campos_e_zeros_iniciais_preservados():
     assert previa["COD_MUN"] == "3168606"
     assert previa["CEP"] == "39800015"
     assert previa["FONE"] == "3340423737"
-    assert len(previa) == 15  # REG + 14 campos do 0100
+    assert len(previa) == 14  # REG + 13 campos do 0100
 
 
 def test_cpf_contador_digito_incorreto_rejeitado():
