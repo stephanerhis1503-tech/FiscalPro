@@ -107,7 +107,9 @@ def _parse_documento(
 
     ide = _filho(inf, "ide")
     emit = _filho(inf, "emit")
-    dest = _filho(inf, "dest") or _filho(inf, "destinatario")
+    dest = _filho(inf, "dest")
+    if dest is None:
+        dest = _filho(inf, "destinatario")
     emitente = _campo(emit, "CNPJ") or _campo(emit, "CPF")
     destinatario = _campo(dest, "CNPJ") or _campo(dest, "CPF")
     emissao = _campo(ide, "dhEmi") or _campo(ide, "dEmi")
@@ -172,7 +174,7 @@ def _parse_documento(
         situacao = "REVISAR_SEM_PROTOCOLO"
     else:
         situacao = "AUTORIZADA"
-    if direcao == "ENTRADA" and not data_entrada_efetiva:
+    if direcao == "ENTRADA" and data < inicio_mes and not data_entrada_efetiva:
         # A confirmacao apenas do mes nao permite preencher DT_E_S.
         pendencia = "REVISAR_DIA_ENTRADA" if chave in entradas_confirmadas else "REVISAR_DATA_ENTRADA"
         situacao = pendencia if situacao == "AUTORIZADA" else situacao + "_" + pendencia
