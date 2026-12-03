@@ -241,6 +241,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             data_entrada = doc.data_entrada_efetiva
             dt_es = datetime.strptime(data_entrada, "%Y-%m-%d").strftime("%d/%m/%Y") if data_entrada else "-"
             cfops = doc.cfop_entrada_sugerido or ", ".join(doc.cfops_documento)
+            if doc.modelo == "57":
+                transporte = next((t for t in resultado.transportes_d100 if t.chave == doc.chave), None)
+                if transporte is not None and transporte.d190:
+                    cfops = transporte.d190[0]["CFOP"] + " (sugerido)"
             self.tabela.insert("", END, iid=doc.chave, values=(
                 doc.direcao, doc.numero, emissao, dt_es, cfops,
                 doc.valor, doc.situacao, doc.chave,
@@ -249,12 +253,13 @@ class JanelaGeradorSPEDXML(Toplevel):
         registros = resumo.get("quantidades_por_registro_previa", {})
         self.resumo_var.set(
             "Entradas: {0} (R$ {1})  |  Saidas: {2} (R$ {3})  |  "
-            "C100: {4}  C170: {5}  C190: {6}".format(
+            "C100: {4}  C170: {5}  C190: {6}  D100: {7}  D190: {8}".format(
                 resumo.get("documentos_entrada", 0),
                 resumo.get("valor_entradas_xml", "0.00"),
                 resumo.get("documentos_saida", 0),
                 resumo.get("valor_saidas_xml", "0.00"),
                 registros.get("C100", 0), registros.get("C170", 0), registros.get("C190", 0),
+                registros.get("D100", 0), registros.get("D190", 0),
             )
         )
         pend = resultado.pendencias
@@ -262,10 +267,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         declarados = confirmacoes.campos_e110_declarados()
         memoria = conferir_apuracao_icms(declarados, set(declarados))
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
+        conciliacao_fretes = resultado.conciliacao_cte
         texto = (
             f"PREVIA, NAO TRANSMITIR  |  {resultado.cnpj}  |  {resultado.competencia}  |  {resultado.uf}\n"
             f"Apontamentos: {len(pend)}\n"
             f"NF-e referenciadas fora do lote: {len(referencias)}\n"
+            f"CT-e identificados: {conciliacao_fretes.get('qtd_ctes', 0)}\n"
+            f"Frete CT-e nos XMLs: R$ {conciliacao_fretes.get('valor_frete_ctes_xml', '0.00')}\n"
+            f"ICMS destacado no CT-e (NAO e credito automatico): R$ {conciliacao_fretes.get('icms_destacado_ctes_xml', '0.00')}\n"
+            f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
             f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
             f"Saldo credor anterior declarado: {confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
             f"Créditos de transferência declarados: {len(confirmacoes.creditos_transferencia_por_chave)} documento(s)\n"
