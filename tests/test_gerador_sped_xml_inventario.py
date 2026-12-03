@@ -53,7 +53,7 @@ def test_nao_confunde_triagem_com_sped_valido(tmp_path: Path):
 
 def test_nao_importa_mes_incorreto(tmp_path: Path):
     (tmp_path / "nota.xml").write_bytes(xml_nfe())
-    resultado = inventariar_xmls([tmp_path], EMPRESA, "11/2026")
+    resultado = inventariar_xmls([tmp_path], EMPRESA, "09/2026")
     assert not resultado.documentos
     assert any("outra competencia" in p for p in resultado.pendencias)
 
@@ -93,7 +93,8 @@ def test_filial_sp_reconhece_entrada_mg_com_competencia_confirmada(tmp_path: Pat
 
 
 def test_uf_diferente_impede_escriturar_na_filial_errada(tmp_path: Path):
-    (tmp_path / "nfe.xml").write_bytes(xml_nfe())
+    xml = xml_nfe().replace(b"<CNPJ>12345678000195</CNPJ>", b"<CNPJ>12345678000195</CNPJ><enderDest><UF>MG</UF></enderDest>")
+    (tmp_path / "nfe.xml").write_bytes(xml)
     resultado = inventariar_xmls([tmp_path], EMPRESA, "10/2026", uf_estabelecimento="SP")
     assert resultado.documentos == []
     assert any("UF do estabelecimento divergente" in p for p in resultado.pendencias)
