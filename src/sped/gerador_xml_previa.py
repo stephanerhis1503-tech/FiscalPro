@@ -187,6 +187,9 @@ def montar_previa_sped_xml(
             try:
                 transporte = criar_previa_cte(doc)
                 previa.transportes_d100.append(transporte)
+                prestador = transporte.prestador_0150
+                if prestador.get("COD_PART"):
+                    participantes[prestador["COD_PART"]] = prestador
                 for aviso in transporte.observacoes:
                     previa.pendencias.append(f"{doc.chave}: {aviso}")
             except (ET.ParseError, OSError, ValueError, KeyError) as exc:
