@@ -96,6 +96,7 @@ class DocumentoPrevia:
     c170: list[dict[str, str]] = field(default_factory=list)
     c190: list[dict[str, str]] = field(default_factory=list)
     alertas: list[str] = field(default_factory=list)
+    referencias_nfe: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -226,12 +227,21 @@ def montar_previa_sped_xml(
                 "VL_COFINS": _moeda(_valor(_campo(total, "vCOFINS"))),
             }
             registro = DocumentoPrevia(doc.chave, doc.origem, c100)
+            if ide is not None:
+                registro.referencias_nfe = sorted({
+                    referencia.text.strip()
+                    for referencia in ide.findall("NFref/refNFe")
+                    if referencia.text and len(referencia.text.strip()) == 44
+                    and referencia.text.strip().isdigit()
+                })
             if entrada and not doc.data_entrada_efetiva:
                 registro.alertas.append("Data efetiva de entrada sem confirmacao; C100 incompleto")
             if doc.situacao != "AUTORIZADA":
                 registro.alertas.append(f"Situacao do documento exige revisao: {doc.situacao}")
-            if not entrada and ide is not None and ide.findall("NFref"):
-                registro.alertas.append("NF-e referenciada: conferir documentos de deposito, retorno simbolico e eventuais ajustes")
+            if registro.referencias_nfe:
+                registro.alertas.append(
+                    "NF-e referenciada: conferir natureza da operacao e documento relacionado"
+                )
 
             agrupado: dict[tuple[str, str, str], dict[str, Decimal]] = defaultdict(
                 lambda: defaultdict(lambda: Decimal("0"))
@@ -324,6 +334,20 @@ def montar_previa_sped_xml(
         except (ET.ParseError, OSError, ValueError, KeyError) as exc:
             previa.pendencias.append(f"{doc.chave}: nao foi possivel montar previa: {exc}")
 
+    # Notas referenciadas podem pertencer a outro periodo ou arquivo. A ausencia
+    # no lote nunca prova falta de escrituracao, mas requer conciliacao.
+    chaves_no_lote = {doc.chave for doc in inventario.documentos}
+    referencias_ausentes = sorted({
+        chave
+        for registro in previa.documentos
+        for chave in registro.referencias_nfe
+        if chave not in chaves_no_lote
+    })
+    for chave in referencias_ausentes:
+        previa.pendencias.append(
+            f"NF-e referenciada fora do lote: {chave}; verificar natureza/periodo e escritura"
+        )
+
     previa.participantes_0150 = sorted(participantes.values(), key=lambda r: r["COD_PART"])
     previa.unidades_0190 = sorted(unidades.values(), key=lambda r: r["UNID"])
     previa.produtos_0200 = sorted(produtos.values(), key=lambda r: r["COD_ITEM"])
@@ -335,6 +359,8 @@ def montar_previa_sped_xml(
         "icms_destacado_saidas_xml": _moeda(icms_saidas),
         "icms_destacado_entradas_xml": _moeda(icms_entradas_documentado),
         "transferencias_entrada": transferencias,
+        "nfe_referenciadas_fora_lote": referencias_ausentes,
+        "quantidade_referencias_fora_lote": len(referencias_ausentes),
         "quantidades_por_registro_previa": {
             "0150": len(previa.participantes_0150),
             "0190": len(previa.unidades_0190),
