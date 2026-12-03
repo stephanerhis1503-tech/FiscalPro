@@ -1,0 +1,153 @@
+"""Previa D100/D190 do CT-e modelo 57 na perspectiva do tomador.
+
+Nao calcula credito ICMS nem monta registro SPED TXT. A falta de CT-e
+referenciado num lote nao significa, por si, falta de escrituracao.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, asdict
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Iterable
+from zipfile import ZipFile
+import re
+import xml.etree.ElementTree as ET
+
+from src.sped.gerador_xml_inventario import _campo, _sem_namespace, DocumentoXML
+
+
+@dataclass
+class PreviaCTe:
+    chave: str
+    d100: dict[str, str]
+    d190: list[dict[str, str]] = field(default_factory=list)
+    nfe_referenciadas: list[str] = field(default_factory=list)
+    icms_destacado_xml: str = "0.00"
+    ibs_destacado_xml: str = "0.00"
+    cbs_destacada_xml: str = "0.00"
+    observacoes: list[str] = field(default_factory=list)
+
+
+def _monetario(valor: str) -> str:
+    try:
+        numero = Decimal(valor or "0")
+        if not numero.is_finite() or numero < 0:
+            raise InvalidOperation
+        return str(numero.quantize(Decimal("0.01")))
+    except InvalidOperation as exc:
+        raise ValueError(f"Valor invalido no CT-e: {valor!r}") from exc
+
+
+def _abrir_xml(origem: str) -> bytes:
+    # Origem e definida pelo inventario, nao por entrada arbitraria do usuario.
+    if "!" in origem:
+        zip_path, interno = origem.split("!", 1)
+        if zip_path.lower().endswith(".zip"):
+            with ZipFile(zip_path) as pacote:
+                return pacote.read(interno)
+    return Path(origem).read_bytes()
+
+
+def _data_emissao(data: str) -> str:
+    return datetime.fromisoformat(data[:10]).strftime("%d%m%Y")
+
+
+def criar_previa_cte(documento: DocumentoXML) -> PreviaCTe:
+    if documento.modelo != "57":
+        raise ValueError("Documento nao e CT-e modelo 57")
+    raiz = _sem_namespace(ET.fromstring(_abrir_xml(documento.origem)))
+    inf = raiz.find(".//infCte")
+    if inf is None:
+        raise ValueError("infCte nao encontrada")
+    ide = inf.find("ide")
+    emit = inf.find("emit")
+    valor_total = _monetario(_campo(inf, "vPrest/vTPrest"))
+    inf_imposto = inf.find("imp/ICMS")
+    grupo_icms = next(iter(inf_imposto), None) if inf_imposto is not None else None
+    cst_doc = _campo(grupo_icms, "CST")
+    aliquota_doc = _campo(grupo_icms, "pICMS")
+    base_doc = _monetario(_campo(grupo_icms, "vBC"))
+    imposto_doc = _monetario(_campo(grupo_icms, "vICMS"))
+    ini = documento.uf_inicio_prestacao
+    fim = documento.uf_fim_prestacao
+    # 1353: transporte tomado internamente por comercio;
+    # 2353: transporte tomado em prestacao interestadual por comercio.
+    # Somente candidato, revisar a atividade do estabelecimento e CFOP.
+    cfop_candidato = "1353" if ini and ini == fim else "2353" if ini and fim else "REVISAR"
+    chaves_nfe = sorted({
+        (e.text or "").strip() for e in inf.findall("infCTeNorm/infDoc/infNFe/chave")
+        if re.fullmatch(r"\d{44}", (e.text or "").strip())
+    })
+    protocolo = _campo(raiz.find(".//protCTe/infProt"), "cStat")
+    situacao = "00" if protocolo in {"100", "150"} else "REVISAR"
+    d100 = {
+        "REG": "D100",
+        "IND_OPER": "0" if documento.direcao == "ENTRADA" else "1",
+        "IND_EMIT": "1" if documento.direcao == "ENTRADA" else "0",
+        "COD_PART": _campo(emit, "CNPJ") or _campo(emit, "CPF"),
+        "COD_MOD": "57", "COD_SIT": situacao,
+        "SER": documento.serie, "NUM_DOC": documento.numero,
+        "CHV_CTE": documento.chave, "DT_DOC": _data_emissao(documento.emissao),
+        "DT_A_P": _data_emissao(documento.data_entrada_efetiva) if documento.data_entrada_efetiva else "",
+        "VL_DOC": valor_total,
+        "VL_BC_ICMS": "REVISAR_CREDITO",
+        "VL_ICMS": "REVISAR_CREDITO",
+        "VL_SERV": valor_total,
+    }
+    d190 = [{
+        "REG": "D190", "CST_ICMS": "REVISAR_ORIGEM",
+        "CFOP": cfop_candidato, "ALIQ_ICMS": aliquota_doc,
+        "VL_OPR": valor_total,
+        "VL_BC_ICMS": "REVISAR_CREDITO",
+        "VL_ICMS": "REVISAR_CREDITO",
+        "CST_ORIGINAL_XML": cst_doc,
+        "BASE_ICMS_XML": base_doc,
+        "ICMS_DESTACADO_XML": imposto_doc,
+    }]
+    avisos = [
+        "Registro D100/D190 apenas candidato: confirmar CFOP de aquisicao conforme atividade.",
+        "ICMS destacado no XML nao equivale a credito apropriavel; revisar direito a credito.",
+        "DT_A_P nao informada: confirmar data da prestacao/aquisicao para EFD.",
+        "CST do CT-e informado sem origem; conferir composicao do CST no D190.",
+    ]
+    if documento.direcao != "ENTRADA":
+        avisos.append("CT-e nao tomado pelo estabelecimento; conferir sentido da operacao.")
+    if not ini or not fim:
+        avisos.append("UF de inicio ou fim da prestacao ausente.")
+    if not chaves_nfe:
+        avisos.append("Sem chaves NF-e vinculadas no CT-e.")
+    if situacao != "00":
+        avisos.append("CT-e sem autorizacao comprovada por protocolo.")
+    return PreviaCTe(
+        chave=documento.chave, d100=d100, d190=d190,
+        nfe_referenciadas=chaves_nfe,
+        icms_destacado_xml=imposto_doc,
+        ibs_destacado_xml=_monetario(_campo(inf, "imp/IBSCBS/gIBSCBS/vIBS")),
+        cbs_destacada_xml=_monetario(_campo(inf, "imp/IBSCBS/gIBSCBS/gCBS/vCBS")),
+        observacoes=avisos,
+    )
+
+
+def conciliar_ctes_nfes(
+    documentos: Iterable[DocumentoXML],
+    previas_cte: Iterable[PreviaCTe],
+) -> dict[str, object]:
+    nfe_saidas = {doc.chave for doc in documentos if doc.modelo in {"55", "65"} and doc.direcao == "SAIDA"}
+    ctes = list(previas_cte)
+    referenciadas = {ch for cte in ctes for ch in cte.nfe_referenciadas}
+    sem_cte = sorted(nfe_saidas - referenciadas)
+    referenciadas_fora_lote = sorted(referenciadas - nfe_saidas)
+    return {
+        "qtd_ctes": len(ctes),
+        "qtd_nfes_saidas_no_lote": len(nfe_saidas),
+        "qtd_nfes_com_cte_no_lote": len(nfe_saidas & referenciadas),
+        "nfes_sem_cte_correspondente_no_lote": sem_cte,
+        "nfes_referenciadas_no_cte_fora_lote": referenciadas_fora_lote,
+        "valor_frete_ctes_xml": str(sum((Decimal(x.d100["VL_DOC"]) for x in ctes), Decimal("0")).quantize(Decimal("0.01"))),
+        "icms_destacado_ctes_xml": str(sum((Decimal(x.icms_destacado_xml) for x in ctes), Decimal("0")).quantize(Decimal("0.01"))),
+        "ibs_destacado_ctes_xml": str(sum((Decimal(x.ibs_destacado_xml) for x in ctes), Decimal("0")).quantize(Decimal("0.01"))),
+        "cbs_destacada_ctes_xml": str(sum((Decimal(x.cbs_destacada_xml) for x in ctes), Decimal("0")).quantize(Decimal("0.01"))),
+        "credito_icms_ctes": None,
+        "sem_cte_nao_prova_irregularidade": True,
+    }
