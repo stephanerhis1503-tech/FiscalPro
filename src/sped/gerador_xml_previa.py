@@ -111,6 +111,7 @@ class PreviaSpedXML:
     documentos: list[DocumentoPrevia] = field(default_factory=list)
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
+    confirmacoes_apuracao: dict[str, object] = field(default_factory=dict)
 
     @property
     def apto_gerar_txt(self) -> bool:
@@ -133,6 +134,7 @@ class PreviaSpedXML:
                 "documentos": [asdict(d) for d in self.documentos],
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
+                "confirmacoes_apuracao": self.confirmacoes_apuracao,
             }, indent=2, ensure_ascii=False), encoding="utf-8",
         )
         return arquivo
