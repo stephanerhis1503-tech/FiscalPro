@@ -66,3 +66,34 @@ def test_entrada_mes_anterior_fica_pendente_e_nao_e_descartada(tmp_path: Path):
     assert resultado.documentos[0].direcao == "ENTRADA"
     assert resultado.documentos[0].situacao == "REVISAR_DATA_ENTRADA"
     assert any("REVISAR_DATA_ENTRADA" in p for p in resultado.pendencias)
+
+
+def test_filial_sp_reconhece_entrada_mg_com_competencia_confirmada(tmp_path: Path):
+    chave = "31261068119724000192550020000003291349324050"
+    xml = f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
+    <ide><mod>55</mod><serie>2</serie><nNF>329</nNF><dhEmi>2026-10-20T14:22:26-03:00</dhEmi></ide>
+    <emit><CNPJ>68119724000192</CNPJ><enderEmit><UF>MG</UF></enderEmit></emit>
+    <dest><CNPJ>68119724000273</CNPJ><enderDest><UF>SP</UF></enderDest></dest>
+    <det nItem="1"><prod><CFOP>6152</CFOP></prod></det>
+    <total><ICMSTot><vNF>37049.16</vNF></ICMSTot></total>
+    </infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>"""
+    (tmp_path / "transferencia.xml").write_text(xml, encoding="utf-8")
+    resultado = inventariar_xmls(
+        [tmp_path], "68119724000273", "11/2026",
+        uf_estabelecimento="SP", entradas_confirmadas=[chave],
+    )
+    assert len(resultado.documentos) == 1
+    doc = resultado.documentos[0]
+    assert doc.direcao == "ENTRADA"
+    assert doc.cfop_entrada_sugerido == "2152"
+    assert doc.competencia_entrada_confirmada
+    assert doc.situacao == "REVISAR_DIA_ENTRADA"
+    assert resultado.uf_estabelecimento == "SP"
+    assert not resultado.apto_gerar_sped
+
+
+def test_uf_diferente_impede_escriturar_na_filial_errada(tmp_path: Path):
+    (tmp_path / "nfe.xml").write_bytes(xml_nfe())
+    resultado = inventariar_xmls([tmp_path], EMPRESA, "10/2026", uf_estabelecimento="SP")
+    assert resultado.documentos == []
+    assert any("UF do estabelecimento divergente" in p for p in resultado.pendencias)
