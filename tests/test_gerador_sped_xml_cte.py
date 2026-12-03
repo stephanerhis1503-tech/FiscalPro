@@ -1,0 +1,102 @@
+"""CT-e modelo 57: tomador e D100/D190 da EFD em fase de previa."""
+from pathlib import Path
+from zipfile import ZipFile
+
+from src.sped.gerador_xml_inventario import inventariar_xmls
+from src.sped.gerador_xml_previa import montar_previa_sped_xml
+
+EMPRESA = "68119724000273"
+CHAVE_CTE = "35261103007331007405570011772244331890431970"
+CHAVE_NFE = "35261168119724000273550020000001271456130194"
+
+
+def cte_xml(chave=CHAVE_CTE, chave_nfe=CHAVE_NFE, rem=EMPRESA, dest="09043269697", toma="0"):
+    return f"""<cteProc><CTe><infCte Id="CTe{chave}">
+        <ide><mod>57</mod><serie>1</serie><nCT>177224433</nCT>
+        <dhEmi>2026-11-25T12:05:09-03:00</dhEmi><CFOP>6353</CFOP>
+        <UFIni>SP</UFIni><UFFim>MG</UFFim><toma3><toma>{toma}</toma></toma3></ide>
+        <emit><CNPJ>03007331007405</CNPJ><enderEmit><UF>SP</UF></enderEmit></emit>
+        <rem><CNPJ>{rem}</CNPJ><enderReme><UF>SP</UF></enderReme></rem>
+        <dest><CPF>{dest}</CPF><enderDest><UF>MG</UF></enderDest></dest>
+        <vPrest><vTPrest>26.05</vTPrest><vRec>26.05</vRec></vPrest>
+        <imp><ICMS><ICMS00><CST>00</CST><vBC>26.05</vBC>
+        <pICMS>12.00</pICMS><vICMS>3.13</vICMS></ICMS00></ICMS></imp>
+        <infCTeNorm><infDoc><infNFe><chave>{chave_nfe}</chave></infNFe></infDoc></infCTeNorm>
+        </infCte></CTe>
+        <protCTe><infProt><chCTe>{chave}</chCTe><cStat>100</cStat></infProt></protCTe>
+    """.encode() + b"</cteProc>"
+
+
+def nfe_saida(chave=CHAVE_NFE):
+    return f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
+    <ide><mod>55</mod><serie>2</serie><nNF>127</nNF>
+    <dhEmi>2026-11-25T10:00:00-03:00</dhEmi></ide>
+    <emit><CNPJ>{EMPRESA}</CNPJ><enderEmit><UF>SP</UF></enderEmit></emit>
+    <dest><CPF>09043269697</CPF><enderDest><UF>MG</UF></enderDest></dest>
+    <det nItem="1"><prod><cProd>ITEM1</cProd><CFOP>6106</CFOP>
+    <vProd>129.99</vProd></prod><imposto><ICMS>
+    <ICMS00><orig>0</orig><CST>00</CST><pICMS>12</pICMS>
+    <vBC>129.99</vBC><vICMS>15.60</vICMS></ICMS00>
+    </ICMS></imposto></det>
+    <total><ICMSTot><vNF>129.99</vNF><vProd>129.99</vProd><vICMS>15.60</vICMS>
+    </ICMSTot></total></infNFe></NFe>
+    <protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>""".encode()
+
+
+def test_cte_tomador_remetente_mas_nao_destinatario(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    inv = inventariar_xmls([tmp_path], EMPRESA, "11/2026", uf_estabelecimento="SP")
+    assert len(inv.documentos) == 1
+    doc = inv.documentos[0]
+    assert doc.modelo == "57"
+    assert doc.direcao == "ENTRADA"
+    assert doc.tomador_papel == "rem"
+    assert doc.tomador_cnpj == EMPRESA
+    assert doc.uf_inicio_prestacao == "SP"
+    assert doc.uf_fim_prestacao == "MG"
+
+
+def test_cte_destinatario_da_carga_nao_e_tomador(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml(rem="11111111000111"))
+    inv = inventariar_xmls([tmp_path], EMPRESA, "11/2026", uf_estabelecimento="SP")
+    assert not inv.documentos
+    assert any("tomador" in p for p in inv.pendencias)
+
+
+def test_cte_previa_d100_d190_e_cruzamento_nfe(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    with ZipFile(tmp_path / "notas.zip", "w") as pacote:
+        pacote.writestr("saida.xml", nfe_saida())
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    assert len(res.transportes_d100) == 1
+    reg = res.transportes_d100[0]
+    assert reg.d100["IND_OPER"] == "0"
+    assert reg.d100["CHV_CTE"] == CHAVE_CTE
+    assert reg.d100["VL_DOC"] == "26.05"
+    assert reg.d100["VL_ICMS"] == "REVISAR_CREDITO"
+    assert reg.d190[0]["CFOP"] == "2353"
+    assert reg.icms_destacado_xml == "3.13"
+    assert reg.nfe_referenciadas == [CHAVE_NFE]
+    conc = res.conciliacao_cte
+    assert conc["qtd_ctes"] == 1
+    assert conc["qtd_nfes_com_cte_no_lote"] == 1
+    assert conc["nfes_sem_cte_correspondente_no_lote"] == []
+    assert res.resumo["quantidades_por_registro_previa"]["D100"] == 1
+    assert res.resumo["quantidades_por_registro_previa"]["D190"] == 1
+    assert res.apto_gerar_txt is False
+
+
+def test_cte_refere_nfe_ausente_do_lote(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    assert res.conciliacao_cte["nfes_referenciadas_no_cte_fora_lote"] == [CHAVE_NFE]
+    assert res.resumo["credito_aproveitavel"] is None
+
+
+def test_nfe_sem_cte_no_lote_e_pendencia_quando_ha_cte(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    outra = "35261168119724000273550020000001591442085802"
+    (tmp_path / "saida.xml").write_bytes(nfe_saida(outra))
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    assert res.conciliacao_cte["nfes_sem_cte_correspondente_no_lote"] == [outra]
+    assert any(outra in p and "sem CT-e" in p for p in res.pendencias)
