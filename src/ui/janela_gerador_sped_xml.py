@@ -17,6 +17,7 @@ from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
+from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -42,6 +43,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.resumo_var = StringVar(master=self, value="Nenhuma previa gerada.")
         self.fontes: list[str] = []
         self.datas_entrada: dict[str, str] = {}
+        self.classificacoes_credito_cte: dict[str, str] = {}
         self.previa: PreviaSpedXML | None = None
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
@@ -118,6 +120,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             state="disabled",
         )
         self.btn_credito_transf.pack(side=LEFT, padx=(7, 0))
+        self.btn_credito_cte = ttk.Button(
+            acoes, text="Classificar credito CT-e",
+            command=self.classificar_credito_cte, state="disabled",
+        )
+        self.btn_credito_cte.pack(side=LEFT, padx=(7, 0))
         self.btn_exportar = ttk.Button(
             acoes, text="Exportar previa JSON", command=self.exportar_json,
             state="disabled",
@@ -183,6 +190,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_exportar.configure(state="disabled")
         self.btn_data.configure(state="disabled")
         self.btn_credito_transf.configure(state="disabled")
+        self.btn_credito_cte.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
 
@@ -237,6 +245,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             resultado = montar_previa_sped_xml(
                 self.fontes, self.cnpj_var.get(), self.competencia_var.get(),
                 self.uf_var.get(), self.datas_entrada,
+                self.classificacoes_credito_cte,
             )
         except (ValueError, OSError) as exc:
             self._invalidar_previa()
@@ -318,6 +327,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is None or not self.tabela.selection():
             self.btn_data.configure(state="disabled")
             self.btn_credito_transf.configure(state="disabled")
+            self.btn_credito_cte.configure(state="disabled")
             return
         chave = self.tabela.selection()[0]
         doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
@@ -332,6 +342,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             else "Confirmar data de entrada"
         )
         self.btn_credito_transf.configure(state="normal" if transferencia else "disabled")
+        cte_tomado = entrada and doc.modelo == "57"
+        self.btn_credito_cte.configure(state="normal" if cte_tomado else "disabled")
 
     def confirmar_data_entrada(self) -> None:
         if self.previa is None or not self.tabela.selection():
@@ -441,6 +453,45 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         self._aplicar_confirmacoes_na_previa()
         self.status_var.set("Credito da transferencia declarado; comprovacao fiscal pendente.")
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
+
+    def classificar_credito_cte(self) -> None:
+        """Registro da decisao do usuario, sem assumir credito fiscal."""
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next(
+            (item for item in self.previa.inventario.documentos if item.chave == chave),
+            None,
+        )
+        if doc is None or doc.modelo != "57" or doc.direcao != "ENTRADA":
+            return
+        opcoes = (
+            "1 = SEM CREDITO (confirmado na analise fiscal)\\n"
+            "2 = CREDITO A CONFERIR (nao apropriar)\\n"
+            "3 = REMOVER CLASSIFICACAO / manter pendente"
+        )
+        atual = self.classificacoes_credito_cte.get(chave, "NAO_CLASSIFICADO")
+        resposta = simpledialog.askstring(
+            "Classificar credito de CT-e",
+            f"CT-e {doc.numero}\\nSituacao: {atual}\\n\\n{opcoes}\\n\\n"
+            "Informe 1, 2 ou 3.",
+            parent=self,
+        )
+        if resposta is None:
+            return
+        escolha = {"1": "SEM_CREDITO", "2": "CREDITO_A_CONFERIR", "3": "NAO_CLASSIFICADO"}.get(
+            resposta.strip()
+        )
+        if escolha not in TRATAMENTOS_CREDITO_CTE:
+            messagebox.showerror("Opcao invalida", "Escolha 1, 2 ou 3.", parent=self)
+            return
+        if escolha == "NAO_CLASSIFICADO":
+            self.classificacoes_credito_cte.pop(chave, None)
+        else:
+            self.classificacoes_credito_cte[chave] = escolha
         self.gerar_previa()
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
