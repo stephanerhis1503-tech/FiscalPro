@@ -15,6 +15,7 @@ from tkinter import (
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
+from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -41,6 +42,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.fontes: list[str] = []
         self.datas_entrada: dict[str, str] = {}
         self.previa: PreviaSpedXML | None = None
+        self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
         self._criar_interface()
 
@@ -103,6 +105,9 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_data.pack(side=LEFT, padx=(7, 0))
         ttk.Button(
             acoes, text="Confirmar saldo anterior", command=self.confirmar_saldo_anterior,
+        ).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes, text="Importar cadastro EFD", command=self.importar_cadastro_efd,
         ).pack(side=LEFT, padx=(7, 0))
         self.btn_credito_transf = ttk.Button(
             acoes, text="Crédito da transferência", command=self.confirmar_credito_transferencia,
@@ -267,7 +272,14 @@ class JanelaGeradorSPEDXML(Toplevel):
         confirmacoes = self._obter_confirmacoes()
         declarados = confirmacoes.campos_e110_declarados()
         memoria = conferir_apuracao_icms(declarados, set(declarados))
-        fechamento = diagnosticar_pre_fechamento(resultado, apuracao_icms=memoria)
+        chave_cadastro = (resultado.cnpj, resultado.competencia)
+        cadastro = self.cadastro_por_periodo.get(chave_cadastro)
+        fechamento = diagnosticar_pre_fechamento(
+            resultado,
+            cadastro_efd=cadastro.cadastro_efd if cadastro else {},
+            apuracao_icms=memoria,
+        )
+        resultado.cadastro_preliminar = cadastro.como_dict() if cadastro else {}
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         conciliacao_fretes = resultado.conciliacao_cte
         texto = (
@@ -414,6 +426,43 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.gerar_previa()
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
+
+    def importar_cadastro_efd(self) -> None:
+        nome = filedialog.askopenfilename(
+            parent=self, title="Importar cadastro preliminar EFD",
+            filetypes=[("Cadastro JSON", "*.json")],
+        )
+        if not nome:
+            return
+        try:
+            cadastro = CadastroEFDPreliminar.carregar_json(nome)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("Cadastro invalido", str(exc), parent=self)
+            return
+        import re
+        cnpj_atual = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia_atual = self.competencia_var.get().strip()
+        uf_atual = self.uf_var.get().strip().upper()
+        if (cnpj_atual and cnpj_atual != cadastro.cnpj_empresa) or (
+            competencia_atual and competencia_atual != cadastro.competencia
+        ) or (uf_atual and uf_atual != cadastro.uf):
+            messagebox.showerror(
+                "Estabelecimento ou competencia divergente",
+                "O cadastro nao corresponde ao CNPJ, UF ou competencia selecionados. "
+                "Nao foi importado para evitar mistura de empresas.",
+                parent=self,
+            )
+            return
+        self.cnpj_var.set(cadastro.cnpj_empresa)
+        self.competencia_var.set(cadastro.competencia)
+        self.uf_var.set(cadastro.uf)
+        self.cadastro_por_periodo[(cadastro.cnpj_empresa, cadastro.competencia)] = cadastro
+        self.status_var.set(
+            "Cadastro preliminar importado. Perfil EFD e contabilista precisam "
+            "ser confirmados; nenhum dado foi enviado ao PVA."
+        )
+        if self.previa is not None:
+            self.gerar_previa()
 
     def exportar_json(self) -> None:
         if self.previa is None:
