@@ -23,6 +23,7 @@ class PreviaCTe:
     d100: dict[str, str]
     d190: list[dict[str, str]] = field(default_factory=list)
     nfe_referenciadas: list[str] = field(default_factory=list)
+    prestador_0150: dict[str, str] = field(default_factory=dict)
     icms_destacado_xml: str = "0.00"
     ibs_destacado_xml: str = "0.00"
     cbs_destacada_xml: str = "0.00"
@@ -62,6 +63,19 @@ def criar_previa_cte(documento: DocumentoXML) -> PreviaCTe:
         raise ValueError("infCte nao encontrada")
     ide = inf.find("ide")
     emit = inf.find("emit")
+    ender_emit = emit.find("enderEmit") if emit is not None else None
+    prestador_cnpj = _campo(emit, "CNPJ")
+    prestador_cpf = _campo(emit, "CPF")
+    prestador_0150 = {
+        "COD_PART": prestador_cnpj or prestador_cpf,
+        "NOME": _campo(emit, "xNome"),
+        "COD_PAIS": _campo(ender_emit, "cPais"),
+        "CNPJ": prestador_cnpj,
+        "CPF": prestador_cpf,
+        "IE": _campo(emit, "IE"),
+        "COD_MUN": _campo(ender_emit, "cMun"),
+        "UF_CONFERENCIA": _campo(ender_emit, "UF"),
+    }
     valor_total = _monetario(_campo(inf, "vPrest/vTPrest"))
     inf_imposto = inf.find("imp/ICMS")
     grupo_icms = next(iter(inf_imposto), None) if inf_imposto is not None else None
@@ -119,9 +133,14 @@ def criar_previa_cte(documento: DocumentoXML) -> PreviaCTe:
         avisos.append("Sem chaves NF-e vinculadas no CT-e.")
     if situacao != "00":
         avisos.append("CT-e sem autorizacao comprovada por protocolo.")
+    if not prestador_0150["COD_PART"]:
+        avisos.append("Transportadora sem CPF/CNPJ: cadastro 0150 pendente.")
+    if not prestador_0150["NOME"] or not prestador_0150["COD_MUN"]:
+        avisos.append("Cadastro 0150 da transportadora incompleto; revisar nome e municipio.")
     return PreviaCTe(
         chave=documento.chave, d100=d100, d190=d190,
         nfe_referenciadas=chaves_nfe,
+        prestador_0150=prestador_0150,
         icms_destacado_xml=imposto_doc,
         ibs_destacado_xml=_monetario(_campo(inf, "imp/IBSCBS/gIBSCBS/vIBS")),
         cbs_destacada_xml=_monetario(_campo(inf, "imp/IBSCBS/gIBSCBS/gCBS/vCBS")),
