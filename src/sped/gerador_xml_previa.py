@@ -19,6 +19,7 @@ from src.sped.gerador_xml_inventario import (
     DocumentoXML, InventarioXML, inventariar_xmls, _sem_namespace, _campo,
 )
 from src.sped.gerador_xml_cte import PreviaCTe, criar_previa_cte, conciliar_ctes_nfes
+from src.sped.gerador_xml_credito_cte import analisar_credito_cte, resumir_creditos_cte
 
 CENTAVO = Decimal("0.01")
 
@@ -112,6 +113,8 @@ class PreviaSpedXML:
     documentos: list[DocumentoPrevia] = field(default_factory=list)
     transportes_d100: list[PreviaCTe] = field(default_factory=list)
     conciliacao_cte: dict[str, object] = field(default_factory=dict)
+    triagem_creditos_cte: list[dict[str, object]] = field(default_factory=list)
+    resumo_creditos_cte: dict[str, object] = field(default_factory=dict)
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
     confirmacoes_apuracao: dict[str, object] = field(default_factory=dict)
@@ -139,6 +142,8 @@ class PreviaSpedXML:
                 "documentos": [asdict(d) for d in self.documentos],
                 "transportes_d100": [asdict(d) for d in self.transportes_d100],
                 "conciliacao_cte": self.conciliacao_cte,
+                "triagem_creditos_cte": self.triagem_creditos_cte,
+                "resumo_creditos_cte": self.resumo_creditos_cte,
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
                 "confirmacoes_apuracao": self.confirmacoes_apuracao,
@@ -376,6 +381,13 @@ def montar_previa_sped_xml(
         )
 
     previa.conciliacao_cte = conciliar_ctes_nfes(inventario.documentos, previa.transportes_d100)
+    documentos_cte = {doc.chave: doc for doc in inventario.documentos if doc.modelo == "57"}
+    analises_credito = [
+        analisar_credito_cte(cte, documentos_cte[cte.chave], previa.documentos, inventario.cnpj_empresa)
+        for cte in previa.transportes_d100 if cte.chave in documentos_cte
+    ]
+    previa.triagem_creditos_cte = [analise.como_dict() for analise in analises_credito]
+    previa.resumo_creditos_cte = resumir_creditos_cte(analises_credito)
     for chave in previa.conciliacao_cte["nfes_sem_cte_correspondente_no_lote"]:
         if previa.transportes_d100:
             previa.pendencias.append(
@@ -414,6 +426,7 @@ def montar_previa_sped_xml(
             } for k, v in sorted(cfop_resumo.items())
         },
         "transportes_cte": previa.conciliacao_cte,
+        "triagem_creditos_cte": previa.resumo_creditos_cte,
         "tratamentos_credito_cte": {
             c.chave: c.tratamento_credito for c in previa.transportes_d100
         },
