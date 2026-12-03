@@ -155,6 +155,7 @@ def montar_previa_sped_xml(
     competencia: str,
     uf_estabelecimento: str,
     datas_entrada_confirmadas: Mapping[str, str] | None = None,
+    creditos_cte_classificados: Mapping[str, str] | None = None,
 ) -> PreviaSpedXML:
     """Monta memoria preliminar C100/C170/C190 e cadastros para conferencia.
 
@@ -185,7 +186,10 @@ def montar_previa_sped_xml(
     for doc in inventario.documentos:
         if doc.modelo == "57":
             try:
-                transporte = criar_previa_cte(doc)
+                transporte = criar_previa_cte(
+                    doc,
+                    (creditos_cte_classificados or {}).get(doc.chave, "NAO_CLASSIFICADO"),
+                )
                 previa.transportes_d100.append(transporte)
                 prestador = transporte.prestador_0150
                 if prestador.get("COD_PART"):
@@ -410,6 +414,9 @@ def montar_previa_sped_xml(
             } for k, v in sorted(cfop_resumo.items())
         },
         "transportes_cte": previa.conciliacao_cte,
+        "tratamentos_credito_cte": {
+            c.chave: c.tratamento_credito for c in previa.transportes_d100
+        },
         "credito_aproveitavel": None,
         "saldo_credor_anterior": None,
         "icms_a_recolher": None,
