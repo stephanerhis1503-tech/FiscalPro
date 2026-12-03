@@ -318,8 +318,16 @@ class JanelaGeradorSPEDXML(Toplevel):
         chave = self.tabela.selection()[0]
         doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
         entrada = doc is not None and doc.direcao == "ENTRADA"
+        transferencia = (
+            entrada and doc.modelo == "55"
+            and doc.cfop_entrada_sugerido == "2152"
+        )
         self.btn_data.configure(state="normal" if entrada else "disabled")
-        self.btn_credito_transf.configure(state="normal" if entrada else "disabled")
+        self.btn_data.configure(
+            text="Confirmar data do CT-e" if entrada and doc.modelo == "57"
+            else "Confirmar data de entrada"
+        )
+        self.btn_credito_transf.configure(state="normal" if transferencia else "disabled")
 
     def confirmar_data_entrada(self) -> None:
         if self.previa is None or not self.tabela.selection():
@@ -330,9 +338,12 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         anterior = self.datas_entrada.get(chave, "")
         resposta = simpledialog.askstring(
-            "Confirmar data de entrada",
-            f"NF-e {doc.numero}\nDigite a data efetiva de entrada (DD/MM/AAAA).\n"
-            "Deixe em branco para remover a confirmacao.",
+            "Confirmar data de aquisicao do CT-e" if doc.modelo == "57"
+            else "Confirmar data de entrada da NF-e",
+            (f"CT-e {doc.numero}\nInforme a data confirmada de aquisicao do servico (DD/MM/AAAA).\n"
+             if doc.modelo == "57" else
+             f"NF-e {doc.numero}\nDigite a data efetiva de entrada (DD/MM/AAAA).\n")
+            + "Deixe em branco para remover a confirmacao.",
             initialvalue=anterior, parent=self,
         )
         if resposta is None:
@@ -400,7 +411,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         chave = self.tabela.selection()[0]
         doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
-        if doc is None or doc.direcao != "ENTRADA":
+        if (
+            doc is None or doc.direcao != "ENTRADA" or doc.modelo != "55"
+            or doc.cfop_entrada_sugerido != "2152"
+        ):
             return
         try:
             confirmacoes = self._obter_confirmacoes()
