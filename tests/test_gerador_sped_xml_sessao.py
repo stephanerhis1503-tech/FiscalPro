@@ -1,0 +1,85 @@
+"""Retomada de pre-conferencia XML sem impor preenchimentos ficticios."""
+import json
+from pathlib import Path
+import pytest
+
+from src.sped.gerador_xml_sessao import carregar_estado_teste
+
+CNPJ = "68119724000273"
+CHAVE = "31261068119724000192550020000003291349324050"
+
+def escrever(tmp_path: Path, payload: dict) -> Path:
+    p = tmp_path / "sessao.json"
+    p.write_text(json.dumps(payload), encoding="utf-8")
+    return p
+
+def base():
+    return {
+        "tipo": "SESSAO_GERADOR_SPED_XML",
+        "cnpj": CNPJ,
+        "competencia": "11/2026",
+        "uf": "SP",
+        "cadastro_preliminar": {
+            "tipo": "CADASTRO_EFD_PRELIMINAR", "cnpj_empresa": CNPJ,
+            "competencia": "11/2026", "uf": "SP",
+            "cadastro_efd": {
+                "razao_social": "EMPRESA DE TESTE", "ie": "162094570117",
+                "codigo_municipio": "3550308", "perfil_efd": "B",
+                "ind_ativ": "1",
+            },
+        },
+        "datas_entrada": {CHAVE: "09/11/2026"},
+        "confirmacoes_apuracao": {
+            "cnpj_empresa": CNPJ, "competencia": "11/2026",
+            "saldo_credor_anterior_informado": "0.00",
+            "creditos_transferencia_por_chave": {CHAVE: "0.00"},
+        },
+    }
+
+def test_retomada_preserva_zero_e_cadastro(tmp_path: Path):
+    estado = carregar_estado_teste(escrever(tmp_path, base()))
+    assert estado.cnpj == CNPJ
+    assert estado.cadastro.cadastro_efd["ind_ativ"] == "1"
+    assert estado.datas_entrada[CHAVE] == "09/11/2026"
+    assert estado.confirmacoes.saldo_credor_anterior_informado == "0.00"
+    assert estado.confirmacoes.creditos_transferencia_por_chave[CHAVE] == "0.00"
+    assert estado.confirmacoes.campos_e110_declarados() == {"VL_SLD_CREDOR_ANT": "0.00"}
+
+def test_retomada_previa_antiga_preserva_nulo_nao_presume_zero(tmp_path: Path):
+    payload = base()
+    payload["tipo"] = "PREVIA_NAO_TRANSMITIR"
+    payload["confirmacoes_apuracao"] = {
+        "saldo_credor_anterior_informado": None,
+        "creditos_transferencia_por_chave": {},
+    }
+    payload["documentos"] = [
+        {"c100": {"IND_OPER": "0", "CHV_NFE": CHAVE, "DT_E_S": "09112026"}}
+    ]
+    payload.pop("datas_entrada")
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.confirmacoes.saldo_credor_anterior_informado is None
+    assert not estado.confirmacoes.creditos_transferencia_por_chave
+    assert estado.datas_entrada == {CHAVE: "09/11/2026"}
+
+@pytest.mark.parametrize("mutacao", [
+    {"cnpj": "68119724000192"},
+    {"competencia": "10/2026"},
+    {"uf": "MG"},
+])
+def test_retomada_rejeita_cadastro_de_outro_estabelecimento(tmp_path: Path, mutacao):
+    payload = base()
+    payload.update(mutacao)
+    with pytest.raises(ValueError):
+        carregar_estado_teste(escrever(tmp_path, payload))
+
+def test_retomada_rejeita_data_fora_da_competencia(tmp_path: Path):
+    payload = base()
+    payload["datas_entrada"] = {CHAVE: "09/10/2026"}
+    with pytest.raises(ValueError):
+        carregar_estado_teste(escrever(tmp_path, payload))
+
+def test_retomada_rejeita_chave_invalida(tmp_path: Path):
+    payload = base()
+    payload["datas_entrada"] = {"329": "09/11/2026"}
+    with pytest.raises(ValueError):
+        carregar_estado_teste(escrever(tmp_path, payload))
