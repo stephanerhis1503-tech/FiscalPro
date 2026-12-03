@@ -1,0 +1,70 @@
+"""Regressao da previa fiscal, sem gerar TXT nem supor credito tributario."""
+from pathlib import Path
+from zipfile import ZipFile
+
+from src.sped.gerador_xml_previa import montar_previa_sped_xml
+
+CNPJ = "68119724000273"
+MATRIZ = "68119724000192"
+CHAVE_ENTRADA = "31261068119724000192550020000003291349324050"
+CHAVE_SAIDA = "35261168119724000273550020000001271456130194"
+
+
+def nfe(chave, emit, dest, dh_emi, cfop, valor, icms, *, entrada=False, n_itens=1):
+    dets = "".join(
+        f"""<det nItem="{i}"><prod><cProd>P{i}</cProd><xProd>CAPACETE</xProd><NCM>65061090</NCM>
+        <CFOP>{cfop}</CFOP><uCom>UN</uCom><qCom>1</qCom><vProd>{valor}</vProd></prod>
+        <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><vBC>{valor}</vBC><pICMS>12</pICMS>
+        <vICMS>{icms}</vICMS></ICMS00></ICMS></imposto></det>""" for i in range(1, n_itens + 1)
+    )
+    return f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
+    <ide><mod>55</mod><serie>2</serie><nNF>329</nNF><dhEmi>{dh_emi}</dhEmi><dhSaiEnt>{dh_emi}</dhSaiEnt></ide>
+    <emit><CNPJ>{emit}</CNPJ><enderEmit><UF>{'MG' if emit == MATRIZ else 'SP'}</UF></enderEmit></emit>
+    <dest><CNPJ>{dest}</CNPJ><enderDest><UF>SP</UF></enderDest></dest>
+    {dets}
+    <total><ICMSTot><vProd>{str(float(valor) * n_itens)}</vProd><vNF>{str(float(valor) * n_itens)}</vNF>
+    <vBC>{str(float(valor) * n_itens)}</vBC><vICMS>{str(float(icms) * n_itens)}</vICMS></ICMSTot></total>
+    </infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>""".encode()
+
+
+def test_gera_previa_transferencia_com_data_entrada_e_sem_credito_presumido(tmp_path: Path):
+    xml = nfe(CHAVE_ENTRADA, MATRIZ, CNPJ, "2026-10-20T14:22:26-03:00", "6152", "37049.16", "0")
+    (tmp_path / "entrada.xml").write_bytes(xml)
+    res = montar_previa_sped_xml(
+        [tmp_path], CNPJ, "11/2026", "SP", {CHAVE_ENTRADA: "09/11/2026"},
+    )
+    assert len(res.documentos) == 1
+    doc = res.documentos[0]
+    assert doc.c100["DT_DOC"] == "20102026"
+    assert doc.c100["DT_E_S"] == "09112026"
+    assert doc.c100["IND_OPER"] == "0"
+    assert doc.c170[0]["CFOP"] == "2152"
+    assert doc.c190[0]["CFOP"] == "2152"
+    assert doc.c100["VL_ICMS"] == "0.00"
+    assert res.resumo["credito_aproveitavel"] is None
+    assert res.resumo["icms_a_recolher"] is None
+    assert not res.apto_gerar_txt
+    assert any("transferencia" in p.lower() for p in res.pendencias)
+
+
+def test_nfe_propria_tem_c190_mas_nao_c170(tmp_path: Path):
+    (tmp_path / "saida.xml").write_bytes(
+        nfe(CHAVE_SAIDA, CNPJ, "12345678909", "2026-11-25T10:00:00-03:00", "6106", "129.99", "15.60")
+    )
+    res = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert res.resumo["documentos_saida"] == 1
+    assert len(res.documentos[0].c170) == 0
+    assert len(res.documentos[0].c190) == 1
+    assert res.documentos[0].c190[0]["CFOP"] == "6106"
+    assert not res.apto_gerar_txt
+
+
+def test_previa_exporta_json_mas_nao_txt(tmp_path: Path):
+    (tmp_path / "saida.xml").write_bytes(
+        nfe(CHAVE_SAIDA, CNPJ, "12345678909", "2026-11-25T10:00:00-03:00", "6106", "129.99", "15.60")
+    )
+    res = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    destino = res.salvar_json(tmp_path / "preparacao.json")
+    texto = destino.read_text(encoding="utf-8")
+    assert '"tipo": "PREVIA_NAO_TRANSMITIR"' in texto
+    assert '"apto_gerar_txt": false' in texto
