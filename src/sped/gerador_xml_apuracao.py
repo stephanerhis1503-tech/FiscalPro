@@ -1,0 +1,133 @@
+"""Conferencia assistida da apuracao ICMS - NUNCA transmite EFD.
+
+Sem saldo anterior, transferencias de credito, ajustes e debitos especiais
+declarados/documentados, o modulo nao apresenta ICMS a recolher como definitivo.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from typing import Mapping
+
+CAMPOS_E110 = (
+    "VL_TOT_DEBITOS", "VL_AJ_DEBITOS", "VL_TOT_AJ_DEBITOS",
+    "VL_ESTORNOS_CRED", "VL_TOT_CREDITOS", "VL_AJ_CREDITOS",
+    "VL_TOT_AJ_CREDITOS", "VL_ESTORNOS_DEB", "VL_SLD_CREDOR_ANT",
+    "VL_TOT_DED", "DEB_ESP",
+)
+CENTAVO = Decimal("0.01")
+
+
+def _decimal_positivo(valor: str | int | Decimal, campo: str) -> Decimal:
+    try:
+        numero = Decimal(str(valor))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError(f"{campo}: valor nao numerico") from exc
+    if not numero.is_finite() or numero < 0:
+        raise ValueError(f"{campo}: informe valor positivo ou zero")
+    if numero.quantize(CENTAVO, rounding=ROUND_HALF_UP) != numero:
+        raise ValueError(f"{campo}: informe ate duas casas decimais")
+    return numero
+
+
+@dataclass(frozen=True)
+class ConferenciaICMS:
+    situacao: str
+    campos_confirmados: dict[str, str]
+    campos_pendentes: list[str]
+    total_debitos: str | None
+    total_creditos: str | None
+    saldo_apurado: str | None
+    icms_a_recolher: str | None
+    saldo_credor_transportar: str | None
+    debitos_especiais: str | None
+    observacoes: list[str]
+    apto_gerar_efd: bool = False
+
+    def como_dict(self) -> dict:
+        return asdict(self)
+
+
+def conferir_apuracao_icms(
+    campos_informados: Mapping[str, str | int | Decimal],
+    campos_com_documentacao: set[str] | frozenset[str],
+    *,
+    transferencia_credito_revisada: bool = False,
+    documentos_conciliados: bool = False,
+) -> ConferenciaICMS:
+    """Calcula memoria SOMENTE se todos os campos E110 forem explicitados.
+
+    Zero deve ser confirmado pelo usuario, nunca presumido pelo programa.
+    Creditos de transferencia nao sao derivados de vICMS zerado na NF.
+    O calculo nao equivale a validacao fiscal nem a autorizacao de TXT.
+    """
+    extras = set(campos_informados) - set(CAMPOS_E110)
+    if extras:
+        raise ValueError("Campos desconhecidos: " + ", ".join(sorted(extras)))
+    valores = {
+        k: _decimal_positivo(v, k) for k, v in campos_informados.items()
+    }
+    confirmados = set(campos_com_documentacao) & set(CAMPOS_E110)
+    faltam = [campo for campo in CAMPOS_E110 if campo not in valores or campo not in confirmados]
+    observacoes = [
+        "Valores devem ser reconciliados com o SPED anterior e documentos da competencia.",
+        "Credito transferido entre estabelecimentos exige conferencia legal e documental.",
+        "Apuracao preliminar nao substitui E110/E111/E116 nem a validacao no PVA.",
+    ]
+    if not transferencia_credito_revisada:
+        observacoes.append("PENDENTE: revisar transferencia de credito do ICMS entre MG e SP.")
+    if not documentos_conciliados:
+        observacoes.append("PENDENTE: reconciliar NF-e referenciadas e documentos do operador logistico.")
+    if faltam:
+        return ConferenciaICMS(
+            situacao="INCOMPLETA",
+            campos_confirmados={
+                k: f"{valores[k]:.2f}" for k in CAMPOS_E110 if k in valores and k in confirmados
+            },
+            campos_pendentes=faltam,
+            total_debitos=None,
+            total_creditos=None,
+            saldo_apurado=None,
+            icms_a_recolher=None,
+            saldo_credor_transportar=None,
+            debitos_especiais=None,
+            observacoes=observacoes,
+        )
+
+    # Campos do E110: ajuste e total de ajustes sao campos distintos. A fonte
+    # deve garantir que nao contem o mesmo lancamento duas vezes.
+    debitos = (
+        valores["VL_TOT_DEBITOS"] + valores["VL_AJ_DEBITOS"]
+        + valores["VL_TOT_AJ_DEBITOS"] + valores["VL_ESTORNOS_CRED"]
+    )
+    creditos = (
+        valores["VL_TOT_CREDITOS"] + valores["VL_AJ_CREDITOS"]
+        + valores["VL_TOT_AJ_CREDITOS"] + valores["VL_ESTORNOS_DEB"]
+        + valores["VL_SLD_CREDOR_ANT"]
+    )
+    saldo = max(debitos - creditos, Decimal(0))
+    if valores["VL_TOT_DED"] > saldo:
+        raise ValueError("VL_TOT_DED excede o saldo apurado; revisar a apuracao")
+    recolher = max(saldo - valores["VL_TOT_DED"], Decimal(0))
+    transportar = max(creditos - debitos, Decimal(0))
+    if not transferencia_credito_revisada or not documentos_conciliados:
+        # Pode-se simular o resultado, mas nao informar valor a recolher
+        # enquanto o conjunto documental da Rota estiver pendente.
+        observacoes.append("Memoria calculada apenas para simulacao; valor final bloqueado.")
+        status = "SIMULACAO_PENDENTE"
+        recolher_exibido = None
+    else:
+        status = "MEMORIA_CONFERIDA"
+        recolher_exibido = f"{recolher:.2f}"
+    return ConferenciaICMS(
+        situacao=status,
+        campos_confirmados={k: f"{valores[k]:.2f}" for k in CAMPOS_E110},
+        campos_pendentes=[],
+        total_debitos=f"{debitos:.2f}",
+        total_creditos=f"{creditos:.2f}",
+        saldo_apurado=f"{saldo:.2f}",
+        icms_a_recolher=recolher_exibido,
+        saldo_credor_transportar=f"{transportar:.2f}",
+        debitos_especiais=f"{valores['DEB_ESP']:.2f}",
+        observacoes=observacoes,
+    )
