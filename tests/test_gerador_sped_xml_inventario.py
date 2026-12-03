@@ -98,3 +98,37 @@ def test_uf_diferente_impede_escriturar_na_filial_errada(tmp_path: Path):
     resultado = inventariar_xmls([tmp_path], EMPRESA, "10/2026", uf_estabelecimento="SP")
     assert resultado.documentos == []
     assert any("UF do estabelecimento divergente" in p for p in resultado.pendencias)
+
+
+def test_data_efetiva_confirmada_09_11_2026_para_transferencia_filial_sp(tmp_path: Path):
+    chave = "31261068119724000192550020000003291349324050"
+    xml = f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
+      <ide><mod>55</mod><serie>2</serie><nNF>329</nNF><dhEmi>2026-10-20T14:22:26-03:00</dhEmi></ide>
+      <emit><CNPJ>68119724000192</CNPJ><enderEmit><UF>MG</UF></enderEmit></emit>
+      <dest><CNPJ>68119724000273</CNPJ><enderDest><UF>SP</UF></enderDest></dest>
+      <det nItem="1"><prod><CFOP>6152</CFOP></prod></det>
+      <total><ICMSTot><vNF>37049.16</vNF></ICMSTot></total>
+      </infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>"""
+    (tmp_path / "transferencia.xml").write_text(xml, encoding="utf-8")
+    resultado = inventariar_xmls(
+        [tmp_path], "68119724000273", "11/2026", uf_estabelecimento="SP",
+        datas_entrada_confirmadas={chave: "09/11/2026"},
+    )
+    assert len(resultado.documentos) == 1
+    doc = resultado.documentos[0]
+    assert doc.emissao.startswith("2026-10-20")
+    assert doc.data_entrada_efetiva == "2026-11-09"
+    assert doc.competencia_entrada_confirmada
+    assert doc.situacao == "AUTORIZADA"
+    assert doc.cfop_entrada_sugerido == "2152"
+    assert not resultado.apto_gerar_sped
+
+
+def test_data_entrada_fora_da_competencia_e_rejeitada(tmp_path: Path):
+    (tmp_path / "nota.xml").write_bytes(xml_nfe())
+    resultado = inventariar_xmls(
+        [tmp_path], EMPRESA, "11/2026",
+        datas_entrada_confirmadas={CHAVE: "09/12/2026"},
+    )
+    assert not resultado.documentos
+    assert any("fora da competencia" in p for p in resultado.pendencias)
