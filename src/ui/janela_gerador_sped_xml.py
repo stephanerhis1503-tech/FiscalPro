@@ -1,0 +1,330 @@
+"""Tela de pre-escrituracao EFD ICMS/IPI a partir de XMLs.
+
+Fase experimental: consulta e exportacao de previa, NUNCA SPED TXT.
+Integracao independente do SPED Inteligente para evitar regressao.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from tkinter import (
+    BOTH, END, LEFT, RIGHT, X, Y, Frame, Label, Listbox, Scrollbar,
+    StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk,
+)
+
+from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
+from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
+from .layout_responsivo import dimensionar_janela
+
+
+class JanelaGeradorSPEDXML(Toplevel):
+    """Previa de documentos e registros, sem alterar SPEDs existentes."""
+
+    UFS = (
+        "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO",
+        "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
+        "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+    )
+
+    def __init__(self, master=None):
+        super().__init__(master)
+        self.title("FiscalPro - Gerador de SPED por XML (pre-escrituracao)")
+        dimensionar_janela(self, 1300, 850, 980, 620)
+        self.configure(bg=COR_FUNDO)
+        self.cnpj_var = StringVar(master=self)
+        self.competencia_var = StringVar(master=self, value=datetime.now().strftime("%m/%Y"))
+        self.uf_var = StringVar(master=self, value="")
+        self.status_var = StringVar(master=self, value="Selecione a empresa e os XMLs.")
+        self.resumo_var = StringVar(master=self, value="Nenhuma previa gerada.")
+        self.fontes: list[str] = []
+        self.datas_entrada: dict[str, str] = {}
+        self.previa: PreviaSpedXML | None = None
+        self._criar_interface()
+
+    def _criar_interface(self) -> None:
+        faixa = Frame(self, bg=COR_PRIMARIA)
+        faixa.pack(fill=X)
+        Label(
+            faixa, text="Gerador de SPED por XML - pre-escrituracao",
+            bg=COR_PRIMARIA, fg="white", font=("Segoe UI", 16, "bold"),
+        ).pack(anchor="w", padx=16, pady=(9, 1))
+        Label(
+            faixa,
+            text="Conferencia de XMLs e registros candidatos. NAO gera TXT para transmissao.",
+            bg=COR_PRIMARIA, fg="white", font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=17, pady=(0, 10))
+
+        dados = ttk.LabelFrame(self, text="1. Estabelecimento e competencia", padding=(10, 8))
+        dados.pack(fill=X, padx=12, pady=(10, 4))
+        ttk.Label(dados, text="CNPJ do estabelecimento").grid(row=0, column=0, sticky="w")
+        ttk.Label(dados, text="Competencia (MM/AAAA)").grid(row=0, column=1, sticky="w", padx=(12, 0))
+        ttk.Label(dados, text="UF do estabelecimento").grid(row=0, column=2, sticky="w", padx=(12, 0))
+        ttk.Entry(dados, textvariable=self.cnpj_var, width=24).grid(
+            row=1, column=0, sticky="ew", pady=(3, 0),
+        )
+        ttk.Entry(dados, textvariable=self.competencia_var, width=16).grid(
+            row=1, column=1, sticky="ew", padx=(12, 0), pady=(3, 0),
+        )
+        ttk.Combobox(
+            dados, textvariable=self.uf_var, values=self.UFS, state="readonly", width=10,
+        ).grid(row=1, column=2, sticky="ew", padx=(12, 0), pady=(3, 0))
+        dados.columnconfigure(0, weight=2)
+        dados.columnconfigure(1, weight=1)
+        dados.columnconfigure(2, weight=1)
+
+        fontes = ttk.LabelFrame(self, text="2. Fontes XML / ZIP", padding=(8, 6))
+        fontes.pack(fill=X, padx=12, pady=4)
+        self.lista_fontes = Listbox(fontes, selectmode="extended", height=3)
+        self.lista_fontes.grid(row=0, column=0, rowspan=3, sticky="nsew", padx=(0, 8))
+        ttk.Button(fontes, text="Adicionar XML/ZIP", command=self.adicionar_arquivos).grid(
+            row=0, column=1, sticky="ew", pady=1,
+        )
+        ttk.Button(fontes, text="Adicionar pasta", command=self.adicionar_pasta).grid(
+            row=1, column=1, sticky="ew", pady=1,
+        )
+        ttk.Button(fontes, text="Remover selecionados", command=self.remover_fontes).grid(
+            row=2, column=1, sticky="ew", pady=1,
+        )
+        fontes.columnconfigure(0, weight=1)
+        fontes.columnconfigure(1, minsize=190)
+
+        acoes = Frame(self, bg=COR_FUNDO)
+        acoes.pack(fill=X, padx=12, pady=(6, 2))
+        ttk.Button(
+            acoes, text="Gerar previa / conferir XMLs", command=self.gerar_previa,
+        ).pack(side=LEFT)
+        self.btn_data = ttk.Button(
+            acoes, text="Confirmar data de entrada", command=self.confirmar_data_entrada,
+            state="disabled",
+        )
+        self.btn_data.pack(side=LEFT, padx=(7, 0))
+        self.btn_exportar = ttk.Button(
+            acoes, text="Exportar previa JSON", command=self.exportar_json,
+            state="disabled",
+        )
+        self.btn_exportar.pack(side=LEFT, padx=(7, 0))
+        # Nunca habilitar enquanto nao existir gerador completo com apuracao/PVA.
+        self.btn_txt = ttk.Button(acoes, text="Gerar SPED TXT (indisponivel)", state="disabled")
+        self.btn_txt.pack(side=RIGHT)
+
+        Label(
+            self, textvariable=self.resumo_var, bg=COR_CARD, fg=COR_TEXTO,
+            anchor="w", justify="left", font=FONTE_NORMAL,
+        ).pack(fill=X, padx=12, pady=(6, 4), ipady=7, ipadx=8)
+
+        abas = ttk.Notebook(self)
+        abas.pack(fill=BOTH, expand=True, padx=12, pady=(0, 4))
+        aba_docs = Frame(abas, bg=COR_FUNDO)
+        aba_pend = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_docs, text="Documentos")
+        abas.add(aba_pend, text="Pendencias e bloqueios")
+
+        campos = ("operacao", "numero", "dt_doc", "dt_es", "cfops", "valor", "situacao", "chave")
+        self.tabela = ttk.Treeview(aba_docs, columns=campos, show="headings", height=14)
+        titulos = {
+            "operacao": "Entrada/Saida", "numero": "NF-e", "dt_doc": "Emissao",
+            "dt_es": "Entrada", "cfops": "CFOP (previa)", "valor": "Valor R$",
+            "situacao": "Situacao", "chave": "Chave",
+        }
+        larguras = {
+            "operacao": 100, "numero": 78, "dt_doc": 97, "dt_es": 97,
+            "cfops": 130, "valor": 110, "situacao": 190, "chave": 355,
+        }
+        for campo in campos:
+            self.tabela.heading(campo, text=titulos[campo])
+            self.tabela.column(campo, width=larguras[campo], anchor="w" if campo in ("situacao", "chave") else "center")
+        barra_y = ttk.Scrollbar(aba_docs, orient="vertical", command=self.tabela.yview)
+        barra_x = ttk.Scrollbar(aba_docs, orient="horizontal", command=self.tabela.xview)
+        self.tabela.configure(yscrollcommand=barra_y.set, xscrollcommand=barra_x.set)
+        self.tabela.grid(row=0, column=0, sticky="nsew")
+        barra_y.grid(row=0, column=1, sticky="ns")
+        barra_x.grid(row=1, column=0, sticky="ew")
+        aba_docs.rowconfigure(0, weight=1)
+        aba_docs.columnconfigure(0, weight=1)
+        self.tabela.bind("<<TreeviewSelect>>", lambda _evento: self._atualizar_botao_data())
+
+        self.txt_pendencias = Text(aba_pend, wrap="word", font=("Consolas", 10))
+        barra_pend = ttk.Scrollbar(aba_pend, command=self.txt_pendencias.yview)
+        self.txt_pendencias.configure(yscrollcommand=barra_pend.set)
+        self.txt_pendencias.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_pend.pack(side=RIGHT, fill=Y)
+        self._set_texto_pendencias(
+            "Nenhuma previa gerada.\n\n"
+            "O SPED TXT so podera ser liberado com cadastros completos, "
+            "apuracao de ICMS/IPI e validacao oficial no PVA."
+        )
+        Label(
+            self, textvariable=self.status_var, bg=COR_FUNDO, fg=COR_TEXTO,
+            anchor="w", font=("Segoe UI", 9),
+        ).pack(fill=X, padx=13, pady=(0, 8))
+
+    def _invalidar_previa(self) -> None:
+        self.previa = None
+        self.btn_exportar.configure(state="disabled")
+        self.btn_data.configure(state="disabled")
+        self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
+        self.tabela.delete(*self.tabela.get_children())
+
+    def adicionar_arquivos(self) -> None:
+        nomes = filedialog.askopenfilenames(
+            parent=self, title="Selecione XMLs e/ou ZIPs",
+            filetypes=[("XML ou ZIP", "*.xml *.zip"), ("XML", "*.xml"), ("ZIP", "*.zip")],
+        )
+        if nomes:
+            self._adicionar_fontes(nomes)
+
+    def adicionar_pasta(self) -> None:
+        pasta = filedialog.askdirectory(parent=self, title="Pasta com XMLs")
+        if pasta:
+            self._adicionar_fontes([pasta])
+
+    def _adicionar_fontes(self, fontes) -> None:
+        adicionou = False
+        for fonte in fontes:
+            path = str(Path(fonte).resolve())
+            if path not in self.fontes:
+                self.fontes.append(path)
+                self.lista_fontes.insert(END, path)
+                adicionou = True
+        if adicionou:
+            self._invalidar_previa()
+            self.status_var.set(f"{len(self.fontes)} fonte(s) selecionada(s).")
+
+    def remover_fontes(self) -> None:
+        for indice in reversed(self.lista_fontes.curselection()):
+            del self.fontes[indice]
+            self.lista_fontes.delete(indice)
+        self._invalidar_previa()
+        self.status_var.set(f"{len(self.fontes)} fonte(s) selecionada(s).")
+
+    def _set_texto_pendencias(self, texto: str) -> None:
+        self.txt_pendencias.configure(state="normal")
+        self.txt_pendencias.delete("1.0", END)
+        self.txt_pendencias.insert(END, texto)
+        self.txt_pendencias.configure(state="disabled")
+
+    def gerar_previa(self) -> None:
+        if not self.fontes:
+            messagebox.showwarning("XMLs nao selecionados", "Adicione XMLs, ZIPs ou pastas.", parent=self)
+            return
+        if not self.uf_var.get():
+            messagebox.showwarning("UF obrigatoria", "Selecione a UF do estabelecimento.", parent=self)
+            return
+        self.status_var.set("Conferindo documentos, chaves e valores...")
+        self.update_idletasks()
+        try:
+            resultado = montar_previa_sped_xml(
+                self.fontes, self.cnpj_var.get(), self.competencia_var.get(),
+                self.uf_var.get(), self.datas_entrada,
+            )
+        except (ValueError, OSError) as exc:
+            self._invalidar_previa()
+            self.status_var.set("Erro na conferencia.")
+            messagebox.showerror("Nao foi possivel gerar a previa", str(exc), parent=self)
+            return
+        self.previa = resultado
+        self.tabela.delete(*self.tabela.get_children())
+        for doc in resultado.inventario.documentos:
+            emissao = doc.emissao[:10]
+            data_entrada = doc.data_entrada_efetiva
+            dt_es = datetime.strptime(data_entrada, "%Y-%m-%d").strftime("%d/%m/%Y") if data_entrada else "-"
+            cfops = doc.cfop_entrada_sugerido or ", ".join(doc.cfops_documento)
+            self.tabela.insert("", END, iid=doc.chave, values=(
+                doc.direcao, doc.numero, emissao, dt_es, cfops,
+                doc.valor, doc.situacao, doc.chave,
+            ))
+        resumo = resultado.resumo
+        registros = resumo.get("quantidades_por_registro_previa", {})
+        self.resumo_var.set(
+            "Entradas: {0} (R$ {1})  |  Saidas: {2} (R$ {3})  |  "
+            "C100: {4}  C170: {5}  C190: {6}".format(
+                resumo.get("documentos_entrada", 0),
+                resumo.get("valor_entradas_xml", "0.00"),
+                resumo.get("documentos_saida", 0),
+                resumo.get("valor_saidas_xml", "0.00"),
+                registros.get("C100", 0), registros.get("C170", 0), registros.get("C190", 0),
+            )
+        )
+        pend = resultado.pendencias
+        texto = (
+            f"PREVIA, NAO TRANSMITIR  |  {resultado.cnpj}  |  {resultado.competencia}  |  {resultado.uf}\n"
+            f"Apontamentos: {len(pend)}\n\n"
+            + "\n".join(f"{i}. {item}" for i, item in enumerate(pend, 1))
+            + "\n\nBLOQUEIO DE TXT: apuracao, ajustes, creditos, saldos, perfil, "
+            "completude dos documentos e PVA ainda nao concluidos."
+        )
+        self._set_texto_pendencias(texto)
+        self.btn_exportar.configure(state="normal")
+        self.status_var.set(
+            f"Previa concluida: {len(resultado.inventario.documentos)} documento(s). "
+            "TXT desabilitado ate validacao integral."
+        )
+        self._atualizar_botao_data()
+
+    def _atualizar_botao_data(self) -> None:
+        if self.previa is None or not self.tabela.selection():
+            self.btn_data.configure(state="disabled")
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
+        self.btn_data.configure(state="normal" if doc is not None and doc.direcao == "ENTRADA" else "disabled")
+
+    def confirmar_data_entrada(self) -> None:
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
+        if doc is None or doc.direcao != "ENTRADA":
+            return
+        anterior = self.datas_entrada.get(chave, "")
+        resposta = simpledialog.askstring(
+            "Confirmar data de entrada",
+            f"NF-e {doc.numero}\nDigite a data efetiva de entrada (DD/MM/AAAA).\n"
+            "Deixe em branco para remover a confirmacao.",
+            initialvalue=anterior, parent=self,
+        )
+        if resposta is None:
+            return
+        resposta = resposta.strip()
+        if resposta:
+            try:
+                recebido = datetime.strptime(resposta, "%d/%m/%Y").date()
+                emissao = datetime.fromisoformat(doc.emissao[:10]).date()
+                if recebido < emissao:
+                    raise ValueError("A entrada nao pode ser anterior a emissao.")
+                if recebido.strftime("%m/%Y") != self.competencia_var.get():
+                    raise ValueError("A data deve pertencer a competencia selecionada.")
+            except ValueError as exc:
+                messagebox.showerror("Data invalida", str(exc), parent=self)
+                return
+            self.datas_entrada[chave] = recebido.strftime("%d/%m/%Y")
+        else:
+            self.datas_entrada.pop(chave, None)
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
+            self.tabela.see(chave)
+
+    def exportar_json(self) -> None:
+        if self.previa is None:
+            messagebox.showwarning("Sem previa", "Gere a previa antes de exportar.", parent=self)
+            return
+        padrao = f"PREVIA_SPED_{self.previa.cnpj}_{self.previa.competencia.replace('/', '-')}.json"
+        destino = filedialog.asksaveasfilename(
+            parent=self, title="Exportar previa (NAO TRANSMITIR)",
+            defaultextension=".json", initialfile=padrao,
+            filetypes=[("JSON de previa", "*.json")],
+        )
+        if not destino:
+            return
+        try:
+            salvo = self.previa.salvar_json(destino)
+        except OSError as exc:
+            messagebox.showerror("Erro de exportacao", str(exc), parent=self)
+            return
+        self.status_var.set(f"Previa salva: {salvo}")
+        messagebox.showinfo(
+            "Previa exportada",
+            f"Arquivo salvo em:\n{salvo}\n\nNAO e um SPED TXT para o PVA.",
+            parent=self,
+        )
