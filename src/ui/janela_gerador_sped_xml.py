@@ -123,6 +123,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             acoes, text="Retomar teste JSON", command=self.retomar_teste_json,
         ).pack(side=LEFT, padx=(7, 0))
 
+        ttk.Button(
+            acoes, text="Confirmar finalidade 0000",
+            command=self.confirmar_finalidade_efd,
+        ).pack(side=LEFT, padx=(7, 0))
+
         # Separar as acoes em linhas: nenhuma acao critica pode ficar
         # escondida fora da largura minima da janela (980 px).
         acoes_documentos = Frame(self, bg=COR_FUNDO)
@@ -706,6 +711,33 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is not None:
             confirmacoes = self._obter_confirmacoes()
             self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def confirmar_finalidade_efd(self) -> None:
+        """Confirmacao por competencia, sem inferir retificacao de outro mes."""
+        try:
+            confirmacoes = self._obter_confirmacoes()
+        except ValueError as exc:
+            messagebox.showerror("Empresa/competencia invalida", str(exc), parent=self)
+            return
+        if not messagebox.askyesno(
+            "Finalidade do arquivo EFD ICMS/IPI",
+            f"CNPJ: {confirmacoes.cnpj_empresa}\\n"
+            f"Competencia: {confirmacoes.competencia}\\n\\n"
+            "Confirma que esta competencia sera entregue pela PRIMEIRA VEZ "
+            "(arquivo ORIGINAL, COD_FIN=0)?\\n\\n"
+            "Se ja houve transmissao deste mesmo periodo, responda NAO. "
+            "Uma entrega de outro mes nao torna esta retificadora.",
+            icon="question", default="no", parent=self,
+        ):
+            return
+        confirmacoes.confirmar_finalidade_efd("0")
+        self._aplicar_confirmacoes_na_previa()
+        if self.previa is not None:
+            self.gerar_previa()
+        self.status_var.set(
+            f"COD_FIN=0 confirmado somente para {confirmacoes.competencia}. "
+            "TXT definitivo continua bloqueado."
+        )
 
     def confirmar_saldo_anterior(self) -> None:
         try:
