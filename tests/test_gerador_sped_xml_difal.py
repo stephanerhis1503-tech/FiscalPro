@@ -68,10 +68,10 @@ def test_integracao_previa_difal_danfe_159_sintetica(tmp_path):
     chave = CHAVE
     xml = f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
       <ide><mod>55</mod><serie>2</serie><nNF>159</nNF><tpNF>1</tpNF><idDest>2</idDest>
-      <indFinal>1</indFinal><indIEDest>9</indIEDest>
+      <indFinal>1</indFinal>
       <dhEmi>2026-11-29T15:25:36-03:00</dhEmi></ide>
       <emit><CNPJ>{CNPJ}</CNPJ><enderEmit><UF>SP</UF></enderEmit></emit>
-      <dest><CPF>16095683700</CPF><enderDest><UF>RJ</UF></enderDest></dest>
+      <dest><CPF>16095683700</CPF><indIEDest>9</indIEDest><enderDest><UF>RJ</UF></enderDest></dest>
       <det nItem="1"><prod><cProd>CAP-490PT</cProd><CFOP>6106</CFOP><vProd>129.99</vProd></prod>
       <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><pICMS>12</pICMS>
       <vBC>129.99</vBC><vICMS>15.60</vICMS></ICMS00></ICMS>
@@ -90,3 +90,32 @@ def test_integracao_previa_difal_danfe_159_sintetica(tmp_path):
     assert p.resumo["icms_a_recolher"] is None
     assert p.apto_gerar_txt is False
     assert '"triagem_difal_nfe"' in p.salvar_json(tmp_path / "previa.json").read_text(encoding="utf-8")
+
+
+def test_indiedest_nao_pode_ser_lido_de_ide(tmp_path):
+    """Regressao da triagem: dest/indIEDest e obrigatorio, ide nao substitui."""
+    from src.sped.gerador_xml_previa import montar_previa_sped_xml
+    import re
+    chave = CHAVE
+    # Reutiliza estrutura representativa da NF-e com indicador erroneamente
+    # posicionado em ide; precisa continuar pendente, sem C101 candidato.
+    xml = f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
+    <ide><mod>55</mod><serie>2</serie><nNF>159</nNF><tpNF>1</tpNF><idDest>2</idDest>
+    <indFinal>1</indFinal><indIEDest>9</indIEDest>
+    <dhEmi>2026-11-29T15:25:36-03:00</dhEmi></ide>
+    <emit><CNPJ>{CNPJ}</CNPJ><enderEmit><UF>SP</UF></enderEmit></emit>
+    <dest><CPF>16095683700</CPF><enderDest><UF>RJ</UF></enderDest></dest>
+    <det nItem="1"><prod><cProd>CAP-490PT</cProd><CFOP>6106</CFOP><vProd>129.99</vProd></prod>
+    <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><vBC>129.99</vBC>
+    <pICMS>12</pICMS><vICMS>15.60</vICMS></ICMS00></ICMS></imposto></det>
+    <total><ICMSTot><vProd>129.99</vProd><vNF>129.99</vBC>
+    <vFCPUFDest>0.00</vFCPUFDest><vICMSUFDest>10.40</vICMSUFDest>
+    <vICMSUFRemet>0.00</vICMSUFRemet></ICMSTot></total>
+    </infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>"""
+    # Ajuste a tag deliberadamente malformada da string sintética.
+    xml = xml.replace("</vBC>", "</vNF>")
+    (tmp_path / "nfe.xml").write_text(xml, encoding="utf-8")
+    previa = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert len(previa.triagem_difal_nfe) == 1
+    assert previa.triagem_difal_nfe[0]["status"] == "REVISAR_INDICADORES_DESTINATARIO"
+    assert previa.triagem_difal_nfe[0]["c101_candidato"] is None
