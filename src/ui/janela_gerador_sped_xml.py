@@ -18,6 +18,7 @@ from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
+from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -140,6 +141,18 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_txt = ttk.Button(acoes, text="Gerar SPED TXT (indisponivel)", state="disabled")
         self.btn_txt.pack(side=RIGHT)
 
+        acoes_lote = Frame(self, bg=COR_FUNDO)
+        acoes_lote.pack(fill=X, padx=12, pady=(0, 3))
+        self.btn_datas_cte_lote = ttk.Button(
+            acoes_lote, text="Sugerir datas CT-e do XML (lote)",
+            command=self.confirmar_datas_cte_lote, state="disabled",
+        )
+        self.btn_datas_cte_lote.pack(side=LEFT)
+        ttk.Label(
+            acoes_lote,
+            text="Usa dhEmi como sugestao. Confirme somente se coincide com a data de aquisicao/prestacao.",
+        ).pack(side=LEFT, padx=(8, 0))
+
         Label(
             self, textvariable=self.resumo_var, bg=COR_CARD, fg=COR_TEXTO,
             anchor="w", justify="left", font=FONTE_NORMAL,
@@ -198,6 +211,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_credito_transf.configure(state="disabled")
         self.btn_credito_cte.configure(state="disabled")
         self.btn_custeio_cte.configure(state="disabled")
+        self.btn_datas_cte_lote.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
 
@@ -262,6 +276,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         self.previa = resultado
         self._aplicar_confirmacoes_na_previa()
+        self.btn_datas_cte_lote.configure(
+            state="normal" if sugerir_datas_cte_emissao(
+                resultado.inventario.documentos, resultado.competencia, self.datas_entrada,
+            ) else "disabled"
+        )
         self.tabela.delete(*self.tabela.get_children())
         for doc in resultado.inventario.documentos:
             emissao = doc.emissao[:10]
@@ -358,6 +377,51 @@ class JanelaGeradorSPEDXML(Toplevel):
         cte_tomado = entrada and doc.modelo == "57"
         self.btn_credito_cte.configure(state="normal" if cte_tomado else "disabled")
         self.btn_custeio_cte.configure(state="normal" if cte_tomado else "disabled")
+
+    def confirmar_datas_cte_lote(self) -> None:
+        """Sugere emissao como data de aquisicao em lote, so com consentimento."""
+        if self.previa is None:
+            return
+        sugeridas = sugerir_datas_cte_emissao(
+            self.previa.inventario.documentos,
+            self.previa.competencia,
+            self.datas_entrada,
+        )
+        if not sugeridas:
+            messagebox.showinfo(
+                "Nenhuma data nova", "Nao ha CT-e elegivel sem data confirmada.", parent=self,
+            )
+            return
+        linhas = []
+        for doc in self.previa.inventario.documentos:
+            if doc.chave in sugeridas:
+                linhas.append(f"CT-e {doc.numero}: {sugeridas[doc.chave]}")
+        mensagem = (
+            f"{len(sugeridas)} CT-e possuem data de emissao no XML:\n\n"
+            + "\n".join(linhas)
+            + "\n\nA data de emissao (dhEmi) nao comprova, sozinha, "
+            "a data de aquisicao/prestacao (DT_A_P) do D100.\n\n"
+            "Confirma que, NESTES CT-e, as datas efetivas coincidem "
+            "com as datas de emissao indicadas?\n"
+            "Caso alguma seja diferente, clique Nao e confirme-a individualmente."
+        )
+        if not messagebox.askyesno(
+            "Confirmar datas do CT-e em lote",
+            mensagem, icon="warning", default="no", parent=self,
+        ):
+            return
+        anteriores = dict(self.datas_entrada)
+        self.datas_entrada.update(sugeridas)
+        self.gerar_previa()
+        if self.previa is None:
+            self.datas_entrada = anteriores
+            return
+        messagebox.showinfo(
+            "Datas confirmadas",
+            f"{len(sugeridas)} data(s) confirmada(s) e reaplicada(s) a previa. "
+            "O SPED TXT continua indisponivel.",
+            parent=self,
+        )
 
     def confirmar_data_entrada(self) -> None:
         if self.previa is None or not self.tabela.selection():
