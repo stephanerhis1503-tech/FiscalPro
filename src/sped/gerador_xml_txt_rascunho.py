@@ -11,6 +11,10 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+from src.sped.gerador_xml_bloco_e import (
+    CAMPOS_E110_SAIDA, montar_memoria_e110_rascunho,
+)
 import calendar
 import re
 
@@ -85,6 +89,8 @@ def _dados(preview) -> Mapping[str, object]:
         "transportes_d100": [asdict(x) for x in preview.transportes_d100],
         "cadastro_preliminar": preview.cadastro_preliminar,
         "diagnostico_fechamento": preview.diagnostico_fechamento,
+        "confirmacoes_apuracao": preview.confirmacoes_apuracao,
+        "memoria_pre_apuracao_e110": preview.memoria_pre_apuracao_e110,
     }
 
 
@@ -159,6 +165,13 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
         faltantes["0000.CADASTRO_EFD"] = 1
     # COD_FIN em branco por seguranca ate verificacao de original/retificadora.
     faltantes["0000.COD_FIN"] = 1
+    memoria = montar_memoria_e110_rascunho(
+        confirmacoes=p.get("confirmacoes_apuracao"),
+        memoria_documental=p.get("memoria_pre_apuracao_e110"),
+        cnpj=str(p.get("cnpj", "")), competencia=str(p.get("competencia", "")),
+    )
+    for campo in memoria["campos_pendentes"]:
+        faltantes[f"E110.{campo}"] = 1
     d190_criticos = ("CST_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC")
     for documento in documentos:
         for analitico in documento.get("c190") or []:
@@ -224,7 +237,7 @@ def montar_rascunho_txt(preview) -> str:
     alertas.add("Dados de participacao 0150 devem ser completados e validados")
     alertas.add("D100/D190 de CT-e: ICMS a apropriar/CST ainda sob revisao")
     alertas.add("Campos PIS/COFINS C100/C170 mantidos vazios na EFD-ICMS/IPI; valores preservados na previa JSON")
-    alertas.add("E110, ajustes, DIFAL, demais blocos e encerramentos 9 NAO gerados")
+    alertas.add("Bloco E e E110 apenas CANDIDATOS: ajustes, DIFAL, E111/E116, demais blocos e encerramentos gerais NAO gerados")
     alertas.add("Nao importar no PVA, nao assinar, nao transmitir")
 
     cadastro_0000 = {
@@ -287,17 +300,30 @@ def montar_rascunho_txt(preview) -> str:
             bloco_d.append(_linha("D190", grupo, _D190, alertas))
     bloco_d.append(f"|D990|{len(bloco_d)+1}|")
 
+    memoria_e = montar_memoria_e110_rascunho(
+        confirmacoes=p.get("confirmacoes_apuracao"),
+        memoria_documental=p.get("memoria_pre_apuracao_e110"),
+        cnpj=cnpj, competencia=str(p["competencia"]),
+    )
+    bloco_e = [
+        "|E001|0|",
+        _linha("E100", {"DT_INI": inicio, "DT_FIN": fim}, ["DT_INI", "DT_FIN"], alertas),
+        _linha("E110", memoria_e["registro_e110_candidato"], list(CAMPOS_E110_SAIDA), alertas),
+    ]
+    bloco_e.append(f"|E990|{len(bloco_e)+1}|")
+
     fechamento = p.get("diagnostico_fechamento") or {}
     pendencias = fechamento.get("pendencias", []) if isinstance(fechamento, Mapping) else []
     codigos_pendentes = sorted({str(x.get("codigo")) for x in pendencias if isinstance(x, Mapping)})
     avisos = [
-        "# FISCALPRO - RASCUNHO TECNICO DOS BLOCOS 0/C/D - NAO TRANSMITIR",
+        "# FISCALPRO - RASCUNHO TECNICO DOS BLOCOS 0/C/D/E - NAO TRANSMITIR",
         "# ATENCAO: NAO E UM SPED COMPLETO; NAO IMPORTAR NO PVA OU ENVIAR A SEFAZ.",
         "# Contem campos em branco; NAO supoe que vazios equivalem a zero.",
-        "# O bloco E110, os encerramentos gerais e demais blocos NAO foram gerados.",
+        "# E110 incompleto: campos sem comprovacao estao VAZIOS, NAO sao zeros; encerramentos gerais ainda ausentes.",
         f"# Empresa CNPJ: {cnpj} | Competencia: {p['competencia']} | UF: {p.get('uf', '')}",
         f"# Bloqueios de fechamento na previa: {fechamento.get('qtd_bloqueios', 'nao apurado')}",
-        f"# Registros parciais: bloco 0={len(bloco0)}; C={len(bloco_c)}; D={len(bloco_d)}",
+        f"# Registros parciais: bloco 0={len(bloco0)}; C={len(bloco_c)}; D={len(bloco_d)}; E={len(bloco_e)}",
+        f"# E110: {len(memoria_e['campos_confirmados'])} campo(s) declarado(s); {len(memoria_e['campos_pendentes'])} pendente(s)",
         "# Alerta: campos fiscais ainda nao homologados",
         "# PRE-CHECAGEM CAMPOS NAO VALIDOS PARA PVA (nao sao zeros):",
         *[
@@ -308,7 +334,7 @@ def montar_rascunho_txt(preview) -> str:
         "# Pendencias: " + (", ".join(codigos_pendentes) or "conferir previa JSON"),
         "# FIM DO CABECALHO DO RASCUNHO - REGISTROS ABAIXO SAO PARCIAIS",
     ]
-    return "\r\n".join([*avisos, *bloco0, *bloco_c, *bloco_d, ""])
+    return "\r\n".join([*avisos, *bloco0, *bloco_c, *bloco_d, *bloco_e, ""])
 
 
 def salvar_rascunho_txt(preview, destino: str | Path) -> Path:
