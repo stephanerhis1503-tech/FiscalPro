@@ -116,3 +116,23 @@ def test_indiedest_nao_pode_ser_lido_de_ide(tmp_path):
     assert len(previa.triagem_difal_nfe) == 1
     assert previa.triagem_difal_nfe[0]["status"] == "REVISAR_INDICADORES_DESTINATARIO"
     assert previa.triagem_difal_nfe[0]["c101_candidato"] is None
+
+
+def test_pre_apuracao_por_uf_nao_cria_registros_e300_e310():
+    from src.sped.gerador_xml_difal import (
+        preparar_memoria_e300_e310_por_uf, formatar_checklist_e300_e310,
+    )
+    nf = analisar()
+    memoria = preparar_memoria_e300_e310_por_uf([nf], uf_origem="SP")
+    assert memoria["uf_origem"] == "SP"
+    assert memoria["total_difal_documental"] == "10.40"
+    assert memoria["ufs_destino"]["RJ"]["difal_documental"] == "10.40"
+    assert memoria["ufs_destino"]["RJ"]["vl_recol_difal"] is None
+    assert memoria["total_recolher"] is None
+    assert memoria["e300_e310_prontos"] is False
+    assert memoria["e316_pronto"] is False
+    texto = formatar_checklist_e300_e310(memoria)
+    assert "UF de origem: SP" in texto
+    assert "R$ 10,40" in texto
+    assert "TOTAL A RECOLHER: INDEFINIDO" in texto
+    assert "NAO TRANSMITIR" in texto
