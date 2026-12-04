@@ -19,6 +19,7 @@ from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
+from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
@@ -212,6 +213,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         aba_pend = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_docs, text="Documentos")
         abas.add(aba_pend, text="Pendencias e bloqueios")
+        aba_ctes = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_ctes, text="Conferencia CT-e")
+        self.txt_ctes = Text(aba_ctes, wrap="word", font=("Consolas", 10))
+        barra_ctes = ttk.Scrollbar(aba_ctes, command=self.txt_ctes.yview)
+        self.txt_ctes.configure(yscrollcommand=barra_ctes.set)
+        self.txt_ctes.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_ctes.pack(side=RIGHT, fill=Y)
+        self._set_texto_ctes("Gere a previa para conferir os CT-e por chave.")
+
         aba_e110 = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_e110, text="Checklist Bloco E")
         self.txt_e110 = Text(aba_e110, wrap="word", font=("Consolas", 10))
@@ -275,6 +285,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
         self._set_texto_e110("Gere uma nova previa para consultar o E110.")
+        self._set_texto_ctes("Gere uma nova previa para conferir os CT-e.")
 
     def adicionar_arquivos(self) -> None:
         nomes = filedialog.askopenfilenames(
@@ -313,6 +324,12 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_pendencias.delete("1.0", END)
         self.txt_pendencias.insert(END, texto)
         self.txt_pendencias.configure(state="disabled")
+
+    def _set_texto_ctes(self, texto: str) -> None:
+        self.txt_ctes.configure(state="normal")
+        self.txt_ctes.delete("1.0", END)
+        self.txt_ctes.insert(END, texto)
+        self.txt_ctes.configure(state="disabled")
 
     def _set_texto_e110(self, texto: str) -> None:
         self.txt_e110.configure(state="normal")
@@ -370,6 +387,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             ) else "disabled"
         )
         resultado.memoria_pre_apuracao_e110 = montar_pre_apuracao_e110(resultado).como_dict()
+        self._set_texto_ctes(montar_painel_conferencia_cte(
+            resultado.transportes_d100, resultado.triagem_creditos_cte,
+            cnpj=resultado.cnpj, competencia=resultado.competencia,
+        ))
         self.btn_datas_cte_lote.configure(
             state="normal" if sugerir_datas_cte_emissao(
                 resultado.inventario.documentos, resultado.competencia, self.datas_entrada,
