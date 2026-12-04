@@ -21,6 +21,7 @@ from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
+from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
     aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
@@ -204,6 +205,14 @@ class JanelaGeradorSPEDXML(Toplevel):
         aba_pend = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_docs, text="Documentos")
         abas.add(aba_pend, text="Pendencias e bloqueios")
+        aba_e110 = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_e110, text="Checklist Bloco E")
+        self.txt_e110 = Text(aba_e110, wrap="word", font=("Consolas", 10))
+        barra_e110 = ttk.Scrollbar(aba_e110, command=self.txt_e110.yview)
+        self.txt_e110.configure(yscrollcommand=barra_e110.set)
+        self.txt_e110.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_e110.pack(side=RIGHT, fill=Y)
+        self._set_texto_e110("Gere uma previa para consultar o checklist documental do E110.")
 
         campos = ("operacao", "numero", "dt_doc", "dt_es", "cfops", "valor", "situacao", "chave")
         self.tabela = ttk.Treeview(aba_docs, columns=campos, show="headings", height=14)
@@ -258,6 +267,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_cte_credito_lote.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
+        self._set_texto_e110("Gere uma nova previa para consultar o E110.")
 
     def adicionar_arquivos(self) -> None:
         nomes = filedialog.askopenfilenames(
@@ -296,6 +306,12 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_pendencias.delete("1.0", END)
         self.txt_pendencias.insert(END, texto)
         self.txt_pendencias.configure(state="disabled")
+
+    def _set_texto_e110(self, texto: str) -> None:
+        self.txt_e110.configure(state="normal")
+        self.txt_e110.delete("1.0", END)
+        self.txt_e110.insert(END, texto)
+        self.txt_e110.configure(state="disabled")
 
     def gerar_previa(self) -> None:
         if not self.fontes:
@@ -396,6 +412,12 @@ class JanelaGeradorSPEDXML(Toplevel):
             apuracao_icms=memoria,
         )
         resultado.cadastro_preliminar = cadastro.como_dict() if cadastro else {}
+        memoria_e110_tela = montar_memoria_e110_rascunho(
+            confirmacoes=resultado.confirmacoes_apuracao,
+            memoria_documental=resultado.memoria_pre_apuracao_e110,
+            cnpj=resultado.cnpj, competencia=resultado.competencia,
+        )
+        self._set_texto_e110(formatar_checklist_e110_para_tela(memoria_e110_tela))
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         conciliacao_fretes = resultado.conciliacao_cte
         credito_fretes = resultado.resumo_creditos_cte
@@ -917,8 +939,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         if not messagebox.askyesno(
             "TXT experimental — NAO TRANSMITIR",
-            "Este arquivo e um RASCUNHO dos blocos 0/C/D, nao uma EFD completa.\\n\\n"
-            "Faltam E110, outros registros, encerramentos e validacao fiscal.\\n"
+            "Este arquivo e um RASCUNHO dos blocos 0/C/D/E, nao uma EFD completa.\\n\\n"
+            "E110 e preliminar; faltam apuracao completa, encerramentos e validacao fiscal.\\n"
             "O arquivo possui linhas de aviso e nao pode ser importado no PVA.\\n\\n"
             "Deseja exportar apenas para conferencia e desenvolvimento?",
             icon="warning", default="no", parent=self,
