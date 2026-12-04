@@ -86,6 +86,16 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
             raise ValueError("Creditos de transferencia precisam ser por chave NF-e")
         for chave, valor in chaves.items():
             confirmacoes.informar_credito_transferencia(str(chave), valor)
+        finalidade = dados_confirmados.get("cod_fin_efd")
+        if finalidade is not None:
+            if dados_confirmados.get("origem_cod_fin_efd") != "DECLARADO_PELO_USUARIO":
+                raise ValueError("Finalidade da EFD sem confirmacao explicita")
+            confirmacoes.confirmar_finalidade_efd(
+                finalidade,
+                efd_anterior_recepcionada=dados_confirmados.get(
+                    "efd_anterior_recepcionada", False,
+                ),
+            )
 
     classificacoes_credito_cte: dict[str, str] = {}
     tratamentos = payload.get("classificacoes_credito_cte") or {}
