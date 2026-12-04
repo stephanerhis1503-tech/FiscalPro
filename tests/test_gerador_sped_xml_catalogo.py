@@ -11,7 +11,7 @@ MATRIZ="68119724000192"
 
 def xml():
     itens = "".join(
-        f'<det nItem="{i}"><prod><cProd>CAP-{i:03d}</cProd><xProd>CAPACETE</xProd><CFOP>6152</CFOP><NCM>65061090</NCM><CEST>0101300</CEST><uCom>UNID</uCom><qCom>1</qCom><vProd>100</vProd></prod><imposto><ICMS><ICMS40><orig>0</orig><CST>41</CST></ICMS40></ICMS></imposto></det>'
+        f'<det nItem="{i}"><prod><cProd>CAP-{i:03d}</cProd><cEAN>789900000{i:04d}</cEAN><xProd>CAPACETE</xProd><CFOP>6152</CFOP><NCM>65061090</NCM><CEST>0101300</CEST><uCom>UNID</uCom><qCom>1</qCom><vProd>100</vProd></prod><imposto><ICMS><ICMS40><orig>0</orig><CST>41</CST></ICMS40></ICMS></imposto></det>'
         for i in range(1,19))
     return f'<nfeProc><NFe><infNFe Id="NFe{CHAVE}"><ide><mod>55</mod><serie>2</serie><nNF>329</nNF><dhEmi>2026-10-20T14:22:26-03:00</dhEmi></ide><emit><CNPJ>{MATRIZ}</CNPJ><enderEmit><UF>MG</UF></enderEmit></emit><dest><CNPJ>{CNPJ}</CNPJ><enderDest><UF>SP</UF></enderDest></dest>{itens}<total><ICMSTot><vNF>1800</vNF><vProd>1800</vProd><vICMS>0</vICMS></ICMSTot></total></infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>'.encode()
 
