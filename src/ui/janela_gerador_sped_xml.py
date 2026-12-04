@@ -20,6 +20,7 @@ from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
+from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
@@ -213,6 +214,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         aba_pend = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_docs, text="Documentos")
         abas.add(aba_pend, text="Pendencias e bloqueios")
+        aba_difal = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_difal, text="Conferencia DIFAL/FCP")
+        self.txt_difal = Text(aba_difal, wrap="word", font=("Consolas", 10))
+        barra_difal = ttk.Scrollbar(aba_difal, command=self.txt_difal.yview)
+        self.txt_difal.configure(yscrollcommand=barra_difal.set)
+        self.txt_difal.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_difal.pack(side=RIGHT, fill=Y)
+        self._set_texto_difal("Gere a previa para conferir DIFAL/FCP por NF-e e UF.")
+
         aba_ctes = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_ctes, text="Conferencia CT-e")
         self.txt_ctes = Text(aba_ctes, wrap="word", font=("Consolas", 10))
@@ -286,6 +296,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.tabela.delete(*self.tabela.get_children())
         self._set_texto_e110("Gere uma nova previa para consultar o E110.")
         self._set_texto_ctes("Gere uma nova previa para conferir os CT-e.")
+        self._set_texto_difal("Gere uma nova previa para conferir DIFAL/FCP.")
 
     def adicionar_arquivos(self) -> None:
         nomes = filedialog.askopenfilenames(
@@ -324,6 +335,12 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_pendencias.delete("1.0", END)
         self.txt_pendencias.insert(END, texto)
         self.txt_pendencias.configure(state="disabled")
+
+    def _set_texto_difal(self, texto: str) -> None:
+        self.txt_difal.configure(state="normal")
+        self.txt_difal.delete("1.0", END)
+        self.txt_difal.insert(END, texto)
+        self.txt_difal.configure(state="disabled")
 
     def _set_texto_ctes(self, texto: str) -> None:
         self.txt_ctes.configure(state="normal")
@@ -387,6 +404,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             ) else "disabled"
         )
         resultado.memoria_pre_apuracao_e110 = montar_pre_apuracao_e110(resultado).como_dict()
+        self._set_texto_difal(formatar_painel_difal_nfe(
+            resultado.triagem_difal_nfe, resultado.resumo_difal_nfe,
+            cnpj=resultado.cnpj, competencia=resultado.competencia,
+        ))
         self._set_texto_ctes(montar_painel_conferencia_cte(
             resultado.transportes_d100, resultado.triagem_creditos_cte,
             cnpj=resultado.cnpj, competencia=resultado.competencia,
