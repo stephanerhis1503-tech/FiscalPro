@@ -20,6 +20,7 @@ from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
+from src.sped.gerador_xml_catalogo import codigos_revenda_transferencia, aplicar_tipos_item_confirmados
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -47,6 +48,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.datas_entrada: dict[str, str] = {}
         self.classificacoes_credito_cte: dict[str, str] = {}
         self.custeio_frete_cte_declarado: dict[str, str] = {}
+        self.tipos_item_confirmados: dict[str, dict[str, str]] = {}
         self.previa: PreviaSpedXML | None = None
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
@@ -149,6 +151,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.confirmar_datas_cte_lote, state="disabled",
         )
         self.btn_datas_cte_lote.pack(side=LEFT)
+        self.btn_revenda_transferencia = ttk.Button(
+            acoes_lote, text="Confirmar revenda NF-e 329",
+            command=self.confirmar_revenda_transferencia, state="disabled",
+        )
+        self.btn_revenda_transferencia.pack(side=LEFT, padx=(8, 0))
         ttk.Label(
             acoes_lote,
             text="Usa dhEmi como sugestao. Confirme somente se coincide com a data de aquisicao/prestacao.",
@@ -213,6 +220,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_credito_cte.configure(state="disabled")
         self.btn_custeio_cte.configure(state="disabled")
         self.btn_datas_cte_lote.configure(state="disabled")
+        self.btn_revenda_transferencia.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
 
@@ -277,6 +285,21 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         self.previa = resultado
         self._aplicar_confirmacoes_na_previa()
+        try:
+            resultado.diagnostico_catalogo = aplicar_tipos_item_confirmados(
+                resultado, self.tipos_item_confirmados,
+            )
+        except ValueError as exc:
+            self._invalidar_previa()
+            messagebox.showerror("Classificacao de produtos invalida", str(exc), parent=self)
+            return
+        self.btn_revenda_transferencia.configure(
+            state="normal" if any(
+                item.c100.get("IND_OPER") == "0" and item.c100.get("NUM_DOC") == "329"
+                and item.c100.get("COD_MOD") == "55" and item.c170
+                for item in resultado.documentos
+            ) else "disabled"
+        )
         resultado.memoria_pre_apuracao_e110 = montar_pre_apuracao_e110(resultado).como_dict()
         self.btn_datas_cte_lote.configure(
             state="normal" if sugerir_datas_cte_emissao(
@@ -336,6 +359,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"Credito potencial de CT-e, sujeito a comprovacao: R$ {credito_fretes.get('credito_potencial_condicionado', '0.00')}\n"
             f"CT-e com credito potencial condicionado: {credito_fretes.get('qtd_credito_potencial_condicionado', 0)}\n"
             f"CT-e com desconto nos repasses declarado: {credito_fretes.get('qtd_custeio_desconto_repasses_declarado', 0)} (comprovacao pendente)\n"
+            f"Produtos 0200 com TIPO_ITEM 00 confirmado: {resultado.diagnostico_catalogo.get('qtd_itens_tipo_00_confirmados', 0)}\n"
+            f"Unidades 0190 sem descricao homologada: {', '.join(resultado.diagnostico_catalogo.get('unidades_0190_descricao_pendente', [])) or 'nenhuma'}\n"
             f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
             f"ICMS saidas C190 (memoria documental): R$ {previa_e110['total_icms_c190_saidas_xml']}\n"
             f"NF-e saidas conferidas C100 x C190: {previa_e110['quantidade_nfes_saida_conferidas']}/{previa_e110['quantidade_nfes_saida_encontradas']}\n"
@@ -388,6 +413,59 @@ class JanelaGeradorSPEDXML(Toplevel):
         cte_tomado = entrada and doc.modelo == "57"
         self.btn_credito_cte.configure(state="normal" if cte_tomado else "disabled")
         self.btn_custeio_cte.configure(state="normal" if cte_tomado else "disabled")
+
+    def confirmar_revenda_transferencia(self) -> None:
+        """Classifica somente itens da transferencia selecionada e autorizada."""
+        if self.previa is None:
+            return
+        documentos = [
+            doc for doc in self.previa.documentos
+            if doc.c100.get("IND_OPER") == "0"
+            and doc.c100.get("NUM_DOC") == "329"
+            and doc.c100.get("COD_MOD") == "55"
+        ]
+        if len(documentos) != 1:
+            messagebox.showerror(
+                "Transferencia nao localizada",
+                "A previa deve conter exatamente uma NF-e 329 de entrada.",
+                parent=self,
+            )
+            return
+        chave = documentos[0].chave
+        try:
+            codigos = codigos_revenda_transferencia(self.previa, chave)
+            if len(codigos) != 18:
+                raise ValueError(
+                    "A transferencia selecionada nao contem os 18 codigos "
+                    "esperados. Confira os XMLs e o estabelecimento."
+                )
+        except ValueError as exc:
+            messagebox.showerror("Classificacao bloqueada", str(exc), parent=self)
+            return
+        if not messagebox.askyesno(
+            "Confirmar mercadorias para revenda",
+            f"NF-e 329 - {len(codigos)} COD_ITEM diferentes:\n"
+            + ", ".join(codigos)
+            + "\n\nConfirma que todos sao mercadorias para revenda "
+            "(TIPO_ITEM = 00 no registro 0200)?\n\n"
+            "Isso nao comprova os codigos de estoque internos, "
+            "nem valida o NCM/CEST ou a descricao 0190. "
+            "O TXT continuara bloqueado.",
+            icon="warning", default="no", parent=self,
+        ):
+            return
+        anterior = dict(self.tipos_item_confirmados)
+        self.tipos_item_confirmados[chave] = {cod: "00" for cod in codigos}
+        self.gerar_previa()
+        if self.previa is None:
+            self.tipos_item_confirmados = anterior
+            return
+        messagebox.showinfo(
+            "Classificacao preliminar registrada",
+            f"{len(codigos)} mercadorias da NF-e 329 receberam TIPO_ITEM 00 "
+            "na previa. Unidade 0190 e codigos internos continuam em conferencia.",
+            parent=self,
+        )
 
     def confirmar_datas_cte_lote(self) -> None:
         """Sugere emissao como data de aquisicao em lote, so com consentimento."""
@@ -652,6 +730,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.datas_entrada.update(estado.datas_entrada)
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
+        self.tipos_item_confirmados.update(estado.tipos_item_confirmados)
         if self.previa is not None:
             self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
         self.status_var.set(
