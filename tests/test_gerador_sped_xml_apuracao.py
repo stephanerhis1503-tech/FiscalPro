@@ -102,3 +102,16 @@ def test_credito_transferencia_rejeita_chave_invalida():
     declaracao = ConfirmacoesICMSXML("68119724000273", "11/2026")
     with pytest.raises(ValueError):
         declaracao.informar_credito_transferencia("329", 0)
+
+
+def test_finalidade_nao_interfere_na_remocao_credito_transferencia():
+    """Regression: confirmar COD_FIN nao usa uma chave NF-e inexistente."""
+    confirmacao = ConfirmacoesICMSXML("68119724000273", "11/2026")
+    chave = "3" * 44
+    confirmacao.informar_credito_transferencia(chave, "0.00")
+    confirmacao.confirmar_finalidade_efd("0")
+    assert confirmacao.como_dict()["cod_fin_efd"] == "0"
+    assert confirmacao.creditos_transferencia_por_chave[chave] == "0.00"
+    confirmacao.remover_credito_transferencia(chave)
+    assert confirmacao.creditos_transferencia_por_chave == {}
+    assert confirmacao.cod_fin_efd == "0"
