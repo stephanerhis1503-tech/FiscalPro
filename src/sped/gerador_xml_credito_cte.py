@@ -73,6 +73,11 @@ def analisar_credito_cte(
         impedimentos_ou_alertas=alertas,
     )
 
+    if cte.tratamento_credito == "SEM_CREDITO":
+        resultado.situacao = "SEM_CREDITO_DECLARADO"
+        alertas.append("Tomador informou sem credito; manter destaque apenas para auditoria.")
+        return resultado
+
     if doc_cte.modelo != "57" or doc_cte.direcao != "ENTRADA":
         alertas.append("Documento nao reconhecido como CT-e tomado pelo estabelecimento.")
         return resultado
