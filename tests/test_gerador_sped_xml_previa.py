@@ -80,3 +80,34 @@ def test_referencia_nfe_ausente_do_lote_e_apontada(tmp_path: Path):
     assert res.resumo["nfe_referenciadas_fora_lote"] == [referencia]
     assert res.documentos[0].referencias_nfe == [referencia]
     assert any(referencia in p and "fora do lote" in p for p in res.pendencias)
+
+
+def test_cod_pais_0150_prestador_brasileiro_apenas_com_ibge_e_uf_coerentes():
+    from src.sped.gerador_xml_previa import _completar_cod_pais_brasil_0150
+    prestador = {
+        "COD_PART": "03007331007405", "CNPJ": "03007331007405",
+        "CPF": "", "COD_MUN": "3509205", "UF_CONFERENCIA": "SP", "COD_PAIS": "",
+    }
+    assert _completar_cod_pais_brasil_0150(prestador) is True
+    assert prestador["COD_PAIS"] == "1058"
+    assert _completar_cod_pais_brasil_0150(prestador) is False
+
+
+def test_cod_pais_0150_nao_infere_se_uf_municipio_conflitam():
+    from src.sped.gerador_xml_previa import _completar_cod_pais_brasil_0150
+    prestador = {
+        "COD_PART": "03007331007405", "CNPJ": "03007331007405",
+        "CPF": "", "COD_MUN": "3509205", "UF_CONFERENCIA": "MG", "COD_PAIS": "",
+    }
+    assert _completar_cod_pais_brasil_0150(prestador) is False
+    assert prestador["COD_PAIS"] == ""
+
+
+def test_cod_pais_0150_nao_substitui_valor_informado():
+    from src.sped.gerador_xml_previa import _completar_cod_pais_brasil_0150
+    prestador = {
+        "COD_PART": "03007331007405", "CNPJ": "03007331007405",
+        "CPF": "", "COD_MUN": "3509205", "UF_CONFERENCIA": "SP", "COD_PAIS": "1058",
+    }
+    assert _completar_cod_pais_brasil_0150(prestador) is False
+    assert prestador["COD_PAIS"] == "1058"
