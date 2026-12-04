@@ -1,0 +1,66 @@
+"""Validacao de confirmacoes TIPO_ITEM 00 por NF-e, sem TXTs."""
+from pathlib import Path
+import json
+import pytest
+from src.sped.gerador_xml_previa import montar_previa_sped_xml
+from src.sped.gerador_xml_catalogo import aplicar_tipos_item_confirmados, codigos_revenda_transferencia
+
+CNPJ="68119724000273"
+CHAVE="31261068119724000192550020000003291349324050"
+MATRIZ="68119724000192"
+
+def xml():
+    itens = "".join(
+        f'<det nItem="{i}"><prod><cProd>CAP-{i:03d}</cProd><xProd>CAPACETE</xProd><NCM>65061090</NCM><CEST>0101300</CEST><uCom>UNID</uCom><qCom>1</qCom><vProd>100</vProd></prod><imposto><ICMS><ICMS40><orig>0</orig><CST>41</CST></ICMS40></ICMS></imposto></det>'
+        for i in range(1,19))
+    return f'<nfeProc><NFe><infNFe Id="NFe{CHAVE}"><ide><mod>55</mod><serie>2</serie><nNF>329</nNF><dhEmi>2026-10-20T14:22:26-03:00</dhEmi></ide><emit><CNPJ>{MATRIZ}</CNPJ><enderEmit><UF>MG</UF></enderEmit></emit><dest><CNPJ>{CNPJ}</CNPJ><enderDest><UF>SP</UF></enderDest></dest>{itens}<total><ICMSTot><vNF>1800</vNF><vProd>1800</vProd><vICMS>0</vICMS></ICMSTot></total></infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>'.encode()
+
+def montar(tmp_path:Path):
+    (tmp_path/"transferencia.xml").write_bytes(xml())
+    return montar_previa_sped_xml([tmp_path],CNPJ,"11/2026","SP",{CHAVE:"09/11/2026"})
+
+def test_18_codigos_mercadorias_revenda_mas_0190_ainda_pendente(tmp_path):
+    p=montar(tmp_path)
+    codigos=codigos_revenda_transferencia(p,CHAVE)
+    assert len(codigos)==18
+    d=aplicar_tipos_item_confirmados(p,{CHAVE:dict.fromkeys(codigos,"00")})
+    assert all(x["TIPO_ITEM"]=="00" for x in p.produtos_0200)
+    assert d["qtd_itens_tipo_00_confirmados"]==18
+    assert d["qtd_tipos_pendentes"]==0
+    assert d["unidades_0190_descricao_pendente"]==["UNID"]
+    assert d["catalogo_homologado"] is False
+    assert p.documentos[0].c170[0]["CFOP"]=="2152"
+    assert not p.apto_gerar_txt
+
+def test_codigo_de_outro_documento_nao_altera_parcialmente(tmp_path):
+    p=montar(tmp_path)
+    with pytest.raises(ValueError):
+        aplicar_tipos_item_confirmados(p,{CHAVE:{"CAP-001":"00","INVALIDO":"00"}})
+    assert all(x["TIPO_ITEM"]=="REVISAR" for x in p.produtos_0200)
+
+def test_chave_nfe_nao_presente_rejeitada(tmp_path):
+    p=montar(tmp_path)
+    with pytest.raises(ValueError):
+        aplicar_tipos_item_confirmados(p,{"3"*44:{"CAP-001":"00"}})
+
+def test_tipo_item_nao_confirmado_rejeitado(tmp_path):
+    p=montar(tmp_path)
+    with pytest.raises(ValueError):
+        aplicar_tipos_item_confirmados(p,{CHAVE:{"CAP-001":"01"}})
+
+def test_sem_declaracao_nao_assume_00(tmp_path):
+    p=montar(tmp_path)
+    d=aplicar_tipos_item_confirmados(p,{})
+    assert d["qtd_tipos_pendentes"]==18
+    assert all(x["TIPO_ITEM"]=="REVISAR" for x in p.produtos_0200)
+
+def test_exporta_declaracao_mantendo_xml_original(tmp_path):
+    p=montar(tmp_path)
+    origem=(tmp_path/"transferencia.xml").read_bytes()
+    codigos=codigos_revenda_transferencia(p,CHAVE)
+    p.diagnostico_catalogo=aplicar_tipos_item_confirmados(p,{CHAVE:dict.fromkeys(codigos,"00")})
+    dados=json.loads(p.salvar_json(tmp_path/"saida.json").read_text(encoding="utf-8"))
+    assert len(dados["tipos_item_confirmados"][CHAVE])==18
+    assert not dados["diagnostico_catalogo"]["catalogo_homologado"]
+    assert dados["apto_gerar_txt"] is False
+    assert (tmp_path/"transferencia.xml").read_bytes()==origem
