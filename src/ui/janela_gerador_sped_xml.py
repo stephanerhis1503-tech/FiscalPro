@@ -20,7 +20,10 @@ from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
-from src.sped.gerador_xml_catalogo import codigos_revenda_transferencia, aplicar_tipos_item_confirmados
+from src.sped.gerador_xml_catalogo import (
+    codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
+    aplicar_descricoes_unidades_confirmadas,
+)
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -49,6 +52,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.classificacoes_credito_cte: dict[str, str] = {}
         self.custeio_frete_cte_declarado: dict[str, str] = {}
         self.tipos_item_confirmados: dict[str, dict[str, str]] = {}
+        self.descricoes_unidades_confirmadas: dict[str, str] = {}
         self.previa: PreviaSpedXML | None = None
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
@@ -156,6 +160,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.confirmar_revenda_transferencia, state="disabled",
         )
         self.btn_revenda_transferencia.pack(side=LEFT, padx=(8, 0))
+        self.btn_descricao_unid = ttk.Button(
+            acoes_lote, text="Confirmar unidade 0190 (UNID)",
+            command=self.confirmar_descricao_unid, state="disabled",
+        )
+        self.btn_descricao_unid.pack(side=LEFT, padx=(8, 0))
         ttk.Label(
             acoes_lote,
             text="Usa dhEmi como sugestao. Confirme somente se coincide com a data de aquisicao/prestacao.",
@@ -221,6 +230,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_custeio_cte.configure(state="disabled")
         self.btn_datas_cte_lote.configure(state="disabled")
         self.btn_revenda_transferencia.configure(state="disabled")
+        self.btn_descricao_unid.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
 
@@ -286,6 +296,9 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.previa = resultado
         self._aplicar_confirmacoes_na_previa()
         try:
+            aplicar_descricoes_unidades_confirmadas(
+                resultado, self.descricoes_unidades_confirmadas,
+            )
             resultado.diagnostico_catalogo = aplicar_tipos_item_confirmados(
                 resultado, self.tipos_item_confirmados,
             )
@@ -293,6 +306,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             self._invalidar_previa()
             messagebox.showerror("Classificacao de produtos invalida", str(exc), parent=self)
             return
+        self.btn_descricao_unid.configure(
+            state="normal" if any(u.get("UNID") == "UNID" for u in resultado.unidades_0190)
+            else "disabled"
+        )
         self.btn_revenda_transferencia.configure(
             state="normal" if any(
                 item.c100.get("IND_OPER") == "0" and item.c100.get("NUM_DOC") == "329"
@@ -413,6 +430,36 @@ class JanelaGeradorSPEDXML(Toplevel):
         cte_tomado = entrada and doc.modelo == "57"
         self.btn_credito_cte.configure(state="normal" if cte_tomado else "disabled")
         self.btn_custeio_cte.configure(state="normal" if cte_tomado else "disabled")
+
+    def confirmar_descricao_unid(self) -> None:
+        """Confirma descricao da unidade no 0190 sem homologar catalogo."""
+        if self.previa is None:
+            return
+        if not any(u.get("UNID") == "UNID" for u in self.previa.unidades_0190):
+            return
+        anterior = self.descricoes_unidades_confirmadas.get("UNID", "")
+        descricao = simpledialog.askstring(
+            "Unidade do registro 0190",
+            "O XML utiliza o codigo UNID.\n"
+            "Informe a descricao que corresponde a esta unidade no cadastro da filial.\n"
+            "Ex.: UNIDADE (somente se for unidade individual, nao caixa/pacote).\n\n"
+            "Isso nao homologa os codigos internos nem libera o SPED TXT.",
+            initialvalue=anterior, parent=self,
+        )
+        if descricao is None:
+            return
+        estado_anterior = dict(self.descricoes_unidades_confirmadas)
+        self.descricoes_unidades_confirmadas["UNID"] = descricao.strip()
+        self.gerar_previa()
+        if self.previa is None:
+            self.descricoes_unidades_confirmadas = estado_anterior
+            return
+        messagebox.showinfo(
+            "Unidade confirmada",
+            f"0190.UNID=UNID, DESCR={descricao.strip()}.\n"
+            "Codigo interno de produtos e catalogo continuam pendentes.",
+            parent=self,
+        )
 
     def confirmar_revenda_transferencia(self) -> None:
         """Classifica somente itens da transferencia selecionada e autorizada."""
@@ -731,6 +778,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
         self.tipos_item_confirmados.update(estado.tipos_item_confirmados)
+        self.descricoes_unidades_confirmadas.update(estado.descricoes_unidades_confirmadas)
         if self.previa is not None:
             self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
         self.status_var.set(
