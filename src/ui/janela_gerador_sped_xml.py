@@ -123,10 +123,12 @@ class JanelaGeradorSPEDXML(Toplevel):
             acoes, text="Retomar teste JSON", command=self.retomar_teste_json,
         ).pack(side=LEFT, padx=(7, 0))
 
+        acoes_finalidade = Frame(self, bg=COR_FUNDO)
+        acoes_finalidade.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(
-            acoes, text="Confirmar finalidade 0000",
+            acoes_finalidade, text="Confirmar finalidade 0000 (original)",
             command=self.confirmar_finalidade_efd,
-        ).pack(side=LEFT, padx=(7, 0))
+        ).pack(side=LEFT)
 
         # Separar as acoes em linhas: nenhuma acao critica pode ficar
         # escondida fora da largura minima da janela (980 px).
