@@ -1,0 +1,104 @@
+"""Confirmacoes assistidas de TIPO_ITEM do registro 0200, sem alterar XML.
+
+O informante deve usar seu codigo interno no 0200. A confirmacao de revenda
+nao valida COD_ITEM, NCM, CEST, unidade 0190, estoque ou direito a credito.
+Apenas transfere a declaracao do usuario para a previa do estabelecimento
+e competencia que possuem o documento de entrada original no lote.
+"""
+from __future__ import annotations
+
+from typing import Mapping, TYPE_CHECKING
+import re
+
+if TYPE_CHECKING:
+    from src.sped.gerador_xml_previa import PreviaSpedXML
+
+
+def codigos_revenda_transferencia(preview: "PreviaSpedXML", chave_nf: str) -> list[str]:
+    """Mostra COD_ITEM de NF-e recebida com CFOP 2152, sem os classificar."""
+    if not re.fullmatch(r"\d{44}", chave_nf):
+        raise ValueError("Chave da NF-e deve conter 44 digitos")
+    docs = [d for d in preview.documentos if d.chave == chave_nf]
+    if len(docs) != 1:
+        raise ValueError("NF-e selecionada nao existe uma unica vez nesta previa")
+    doc = docs[0]
+    c100 = doc.c100
+    if (c100.get("IND_OPER") != "0" or c100.get("COD_MOD") != "55"
+            or c100.get("COD_SIT") != "00" or not doc.c170):
+        raise ValueError("Classificacao em lote permitida apenas para NF-e de entrada autorizada com itens")
+    if any(i.get("CFOP") != "2152" for i in doc.c170):
+        raise ValueError("A transferencia deve ter somente itens com CFOP de entrada 2152")
+    codigos = [str(i.get("COD_ITEM", "")).strip() for i in doc.c170]
+    if not all(codigos):
+        raise ValueError("Ha COD_ITEM vazio na transferencia; revisar antes de classificar")
+    return sorted(set(codigos))
+
+
+def aplicar_tipos_item_confirmados(
+    preview: "PreviaSpedXML",
+    confirmacoes_por_nf: Mapping[str, Mapping[str, str]] | None,
+) -> dict[str, object]:
+    """Altera somente a previa 0200 de itens confirmados, com validacao atomica.
+
+    Estrutura: {chave_nf_entrada: {COD_ITEM: "00"}}.
+    Nao aceita classificacoes desconhecidas nem documentos fora do lote.
+    """
+    confirmacoes = confirmacoes_por_nf or {}
+    if not isinstance(confirmacoes, Mapping):
+        raise ValueError("Confirmacoes 0200 devem ser um mapa por chave NF-e")
+    produtos_por_codigo = {
+        p.get("COD_ITEM"): p for p in preview.produtos_0200
+    }
+    aplicar: dict[str, str] = {}
+    origem: dict[str, str] = {}
+    for chave, codigos in confirmacoes.items():
+        permitidos = set(codigos_revenda_transferencia(preview, str(chave)))
+        if not isinstance(codigos, Mapping) or not codigos:
+            raise ValueError("Confirmacoes da NF-e precisam de codigos de item")
+        for cod, tipo in codigos.items():
+            if not isinstance(cod, str) or not cod or cod not in permitidos:
+                raise ValueError(f"COD_ITEM {cod!r} nao pertence a transferencia indicada")
+            if tipo != "00":
+                raise ValueError("Esta etapa confirma somente TIPO_ITEM 00 (revenda)")
+            if cod not in produtos_por_codigo:
+                raise ValueError(f"COD_ITEM {cod} nao foi encontrado no 0200")
+            anterior = aplicar.get(cod)
+            if anterior is not None and anterior != tipo:
+                raise ValueError(f"Classificacao conflitante de COD_ITEM {cod}")
+            aplicar[cod] = tipo
+            origem[cod] = str(chave)
+
+    # Aplicar somente apos validar integralmente as confirmacoes.
+    for cod, tipo in aplicar.items():
+        atual = produtos_por_codigo[cod].get("TIPO_ITEM", "REVISAR")
+        if atual not in {"REVISAR", "", tipo}:
+            raise ValueError(f"TIPO_ITEM anterior de {cod} em conflito com confirmacao")
+
+    for cod, tipo in aplicar.items():
+        produtos_por_codigo[cod]["TIPO_ITEM"] = tipo
+    preview.tipos_item_confirmados = {
+        str(chave): dict(itens) for chave, itens in confirmacoes.items()
+    }
+    pendentes = [
+        p["COD_ITEM"] for p in preview.produtos_0200
+        if p.get("TIPO_ITEM") in {"", "REVISAR", None}
+    ]
+    unidades_pendentes = [
+        u["UNID"] for u in preview.unidades_0190
+        if not u.get("DESCR") or u.get("DESCR") == "REVISAR"
+    ]
+    return {
+        "qtd_itens_tipo_00_confirmados": len(aplicar),
+        "qtd_produtos_0200": len(preview.produtos_0200),
+        "qtd_tipos_pendentes": len(pendentes),
+        "codigos_tipo_pendentes": sorted(pendentes),
+        "unidades_0190_descricao_pendente": sorted(unidades_pendentes),
+        "origem_confirmada_por_cod_item": origem,
+        "codigo_interno_conciliado": False,
+        "catalogo_homologado": False,
+        "observacao": (
+            "TIPO_ITEM confirmado pelo usuario na previa. "
+            "COD_ITEM interno, unidade 0190, NCM/CEST e cadastro do estoque "
+            "ainda precisam de conciliacao; nao gera TXT."
+        ),
+    }
