@@ -266,3 +266,33 @@ def test_classificacao_lote_conservadora_so_cte_autorizado_e_tomado(tmp_path: Pa
     assert previa.transportes_d100[0].d100["VL_ICMS"] == "REVISAR_CREDITO"
     assert previa.resumo_creditos_cte["credito_apropriado"] is None
     assert previa.apto_gerar_txt is False
+
+
+def test_d100_municipios_e_tipo_cte_extraidos_do_ide(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(
+        cte_xml().replace(
+            b"<UFIni>SP</UFIni><UFFim>MG</UFFim>",
+            b"<tpCTe>0</tpCTe><cMunIni>3550308</cMunIni>"
+            b"<xMunIni>Sao Paulo</xMunIni><UFIni>SP</UFIni>"
+            b"<cMunFim>3106200</cMunFim><xMunFim>Belo Horizonte</xMunFim>"
+            b"<UFFim>MG</UFFim>"
+        )
+    )
+    previa = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    d100 = previa.transportes_d100[0].d100
+    assert d100["TP_CTE"] == "0"
+    assert d100["COD_MUN_ORIG"] == "3550308"
+    assert d100["COD_MUN_DEST"] == "3106200"
+    assert previa.apto_gerar_txt is False
+
+
+def test_d100_municipios_ausentes_nao_sao_inventados(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    previa = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    d100 = previa.transportes_d100[0].d100
+    assert d100["COD_MUN_ORIG"] == ""
+    assert d100["COD_MUN_DEST"] == ""
+    assert any(
+        "cMunIni/cMunFim" in s
+        for s in previa.transportes_d100[0].observacoes
+    )
