@@ -3,7 +3,7 @@ import pytest
 
 from src.sped.gerador_xml_bloco_e import (
     CAMPOS_E110_SAIDA,
-    montar_memoria_e110_rascunho,
+    montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela,
 )
 from src.sped.gerador_xml_txt_rascunho import montar_rascunho_txt
 from tests.test_gerador_sped_xml_txt_rascunho import previa
@@ -98,3 +98,22 @@ def test_checklist_e110_preserva_pendencias_e_zero_declarado():
     assert "CT-e" in por_campo["VL_TOT_CREDITOS"]["conferencia"]
     assert all(item["conferencia"] for item in itens)
     assert resultado["apto_pva"] is False
+
+
+def test_formatador_checklist_para_aba_sem_apropriar_creditos():
+    memoria = montar_memoria_e110_rascunho(
+        confirmacoes={"cnpj_empresa": CNPJ, "competencia": PERIODO,
+                      "origem": "DECLARADO_PELO_USUARIO",
+                      "saldo_credor_anterior_informado": "0.00"},
+        memoria_documental={"cnpj": CNPJ, "competencia": PERIODO,
+                            "total_icms_c190_saidas_xml": "188.50",
+                            "credito_potencial_cte_condicionado": "26.86"},
+        cnpj=CNPJ, competencia=PERIODO,
+    )
+    tela = formatar_checklist_e110_para_tela(memoria)
+    assert "Campos declarados: 1 de 14" in tela
+    assert "VL_SLD_CREDOR_ANT - CONFIRMADO | R$ 0,00" in tela
+    assert "VL_TOT_CREDITOS - PENDENTE | NAO INFORMADO" in tela
+    assert "R$ 188,50" in tela
+    assert "R$ 26,86" in tela
+    assert "SPED TXT DEFINITIVO BLOQUEADO" in tela
