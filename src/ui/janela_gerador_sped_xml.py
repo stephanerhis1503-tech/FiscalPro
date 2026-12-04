@@ -112,11 +112,6 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(
             acoes, text="Gerar previa / conferir XMLs", command=self.gerar_previa,
         ).pack(side=LEFT)
-        self.btn_data = ttk.Button(
-            acoes, text="Confirmar data de entrada", command=self.confirmar_data_entrada,
-            state="disabled",
-        )
-        self.btn_data.pack(side=LEFT, padx=(7, 0))
         ttk.Button(
             acoes, text="Confirmar saldo anterior", command=self.confirmar_saldo_anterior,
         ).pack(side=LEFT, padx=(7, 0))
@@ -126,34 +121,34 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(
             acoes, text="Retomar teste JSON", command=self.retomar_teste_json,
         ).pack(side=LEFT, padx=(7, 0))
+
+        # Separar as acoes em linhas: nenhuma acao critica pode ficar
+        # escondida fora da largura minima da janela (980 px).
+        acoes_documentos = Frame(self, bg=COR_FUNDO)
+        acoes_documentos.pack(fill=X, padx=12, pady=(1, 2))
+        self.btn_data = ttk.Button(
+            acoes_documentos, text="Confirmar data de entrada",
+            command=self.confirmar_data_entrada, state="disabled",
+        )
+        self.btn_data.pack(side=LEFT)
         self.btn_credito_transf = ttk.Button(
-            acoes, text="Crédito da transferência", command=self.confirmar_credito_transferencia,
-            state="disabled",
+            acoes_documentos, text="Credito da transferencia",
+            command=self.confirmar_credito_transferencia, state="disabled",
         )
         self.btn_credito_transf.pack(side=LEFT, padx=(7, 0))
         self.btn_credito_cte = ttk.Button(
-            acoes, text="Classificar credito CT-e",
+            acoes_documentos, text="Classificar credito CT-e",
             command=self.classificar_credito_cte, state="disabled",
         )
         self.btn_credito_cte.pack(side=LEFT, padx=(7, 0))
         self.btn_custeio_cte = ttk.Button(
-            acoes, text="Custeio frete CT-e", command=self.confirmar_custeio_frete_cte,
-            state="disabled",
+            acoes_documentos, text="Custeio frete CT-e",
+            command=self.confirmar_custeio_frete_cte, state="disabled",
         )
         self.btn_custeio_cte.pack(side=LEFT, padx=(7, 0))
-        self.btn_exportar = ttk.Button(
-            acoes, text="Exportar previa JSON", command=self.exportar_json,
-            state="disabled",
-        )
-        self.btn_exportar.pack(side=LEFT, padx=(7, 0))
-        self.btn_txt = ttk.Button(
-            acoes, text="Exportar TXT DE TESTE (nao transmitir)",
-            command=self.exportar_txt_teste, state="disabled",
-        )
-        self.btn_txt.pack(side=RIGHT)
 
         acoes_lote = Frame(self, bg=COR_FUNDO)
-        acoes_lote.pack(fill=X, padx=12, pady=(0, 3))
+        acoes_lote.pack(fill=X, padx=12, pady=(1, 2))
         self.btn_datas_cte_lote = ttk.Button(
             acoes_lote, text="Sugerir datas CT-e do XML (lote)",
             command=self.confirmar_datas_cte_lote, state="disabled",
@@ -163,21 +158,40 @@ class JanelaGeradorSPEDXML(Toplevel):
             acoes_lote, text="Confirmar revenda NF-e 329",
             command=self.confirmar_revenda_transferencia, state="disabled",
         )
-        self.btn_revenda_transferencia.pack(side=LEFT, padx=(8, 0))
+        self.btn_revenda_transferencia.pack(side=LEFT, padx=(7, 0))
         self.btn_descricao_unid = ttk.Button(
             acoes_lote, text="Confirmar unidade 0190 (UNID)",
             command=self.confirmar_descricao_unid, state="disabled",
         )
-        self.btn_descricao_unid.pack(side=LEFT, padx=(8, 0))
+        self.btn_descricao_unid.pack(side=LEFT, padx=(7, 0))
         self.btn_cte_credito_lote = ttk.Button(
             acoes_lote, text="CT-e: credito a conferir (lote)",
             command=self.classificar_ctes_credito_lote, state="disabled",
         )
-        self.btn_cte_credito_lote.pack(side=LEFT, padx=(8, 0))
+        self.btn_cte_credito_lote.pack(side=LEFT, padx=(7, 0))
+
+        acoes_exportacao = Frame(self, bg=COR_FUNDO)
+        acoes_exportacao.pack(fill=X, padx=12, pady=(3, 3))
+        self.btn_txt = ttk.Button(
+            acoes_exportacao, text="Exportar TXT DE TESTE (nao transmitir)",
+            command=self.exportar_txt_teste, state="disabled",
+        )
+        self.btn_txt.pack(side=LEFT)
+        self.btn_exportar = ttk.Button(
+            acoes_exportacao, text="Exportar previa JSON",
+            command=self.exportar_json, state="disabled",
+        )
+        self.btn_exportar.pack(side=LEFT, padx=(7, 0))
         ttk.Label(
-            acoes_lote,
-            text="Usa dhEmi como sugestao. Confirme somente se coincide com a data de aquisicao/prestacao.",
-        ).pack(side=LEFT, padx=(8, 0))
+            acoes_exportacao,
+            text="TXT experimental: apenas para conferencia, nao usar no PVA.",
+        ).pack(side=LEFT, padx=(12, 0))
+
+        ttk.Label(
+            self,
+            text="Datas CT-e: a emissao do XML e apenas sugestao. Confirme a data efetiva.",
+            wraplength=900,
+        ).pack(anchor="w", padx=12, pady=(0, 4))
 
         Label(
             self, textvariable=self.resumo_var, bg=COR_CARD, fg=COR_TEXTO,
