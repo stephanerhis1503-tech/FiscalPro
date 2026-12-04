@@ -140,9 +140,10 @@ def criar_previa_cte(
     avisos = [
         "Registro D100/D190 apenas candidato: confirmar CFOP de aquisicao conforme atividade.",
         "ICMS destacado no XML nao equivale a credito apropriavel; revisar direito a credito.",
-        "DT_A_P nao informada: confirmar data da prestacao/aquisicao para EFD.",
         "CST do CT-e informado sem origem; conferir composicao do CST no D190.",
     ]
+    if not d100["DT_A_P"]:
+        avisos.append("DT_A_P nao informada: confirmar data da prestacao/aquisicao para EFD.")
     if tratamento_credito == "SEM_CREDITO":
         avisos.append(
             "Tomador informou SEM CREDITO; conferir suporte fiscal antes da EFD/PVA."
