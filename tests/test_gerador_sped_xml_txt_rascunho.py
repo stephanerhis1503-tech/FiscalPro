@@ -74,7 +74,8 @@ def test_txt_rascunho_blocos_presentes_e_fechamentos_parciais():
     assert "|D990|4|" in texto
     assert "|REVISAR_CREDITO|" not in texto
     assert "|REVISAR_ORIGEM|" not in texto
-    assert "|E110|" not in texto
+    assert "|E110|" in texto and "|E990|4|" in texto
+    assert "RASCUNHO" in texto
     assert "|9999|" not in texto
     assert "15" in texto
 
@@ -103,7 +104,8 @@ def test_rascunho_nao_inventa_icms_a_recolher():
     p["transportes_d100"][0]["d100"]["VL_ICMS"] = "REVISAR_CREDITO"
     texto = montar_rascunho_txt(p)
     assert "E110" in texto  # apenas no aviso
-    assert "|E110|" not in texto
+    assert "|E110|" in texto and "|E990|4|" in texto
+    assert "RASCUNHO" in texto
     assert "26,05" in texto
     assert "|15,60|" in texto
 
@@ -136,7 +138,8 @@ def test_diagnostico_campos_pendentes_cte_sem_supor_zeros():
     assert d["campos_a_conferir"]["D190.VL_ICMS"] == 1
     texto = montar_rascunho_txt(p)
     assert "# - D190.CST_ICMS: 1 registro(s) pendente(s)" in texto
-    assert "|E110|" not in texto
+    assert "|E110|" in texto and "|E990|4|" in texto
+    assert "RASCUNHO" in texto
 
 
 def test_diagnostico_nao_aponta_municipios_cte_preenchidos():
