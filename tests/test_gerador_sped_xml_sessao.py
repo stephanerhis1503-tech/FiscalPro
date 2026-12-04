@@ -120,3 +120,16 @@ def test_retomada_rejeita_custeio_desconhecido(tmp_path: Path):
     payload["custeio_frete_cte_declarado"] = {chave_cte: "PAGO_COMPROVADO"}
     with pytest.raises(ValueError):
         carregar_estado_teste(escrever(tmp_path, payload))
+
+def test_retomada_classificacao_produtos_nf_329(tmp_path: Path):
+    payload = base()
+    payload["tipos_item_confirmados"] = {CHAVE: {"CAP-488VM": "00", "CAP-489VM": "00"}}
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.tipos_item_confirmados[CHAVE] == {"CAP-488VM": "00", "CAP-489VM": "00"}
+
+
+def test_retomada_recusa_tipo_item_nao_confirmado(tmp_path: Path):
+    payload = base()
+    payload["tipos_item_confirmados"] = {CHAVE: {"CAP-488VM": "01"}}
+    with pytest.raises(ValueError):
+        carregar_estado_teste(escrever(tmp_path, payload))
