@@ -62,3 +62,31 @@ def test_resumo_por_uf_nao_se_confunde_com_e110():
     assert resumo["difal_uf_destino_documentado"] == "25.40"
     assert resumo["fcp_uf_destino_documentado"] == "1.00"
     assert resumo["difal_recolher"] is None
+
+def test_integracao_previa_difal_danfe_159_sintetica(tmp_path):
+    from src.sped.gerador_xml_previa import montar_previa_sped_xml
+    chave = CHAVE
+    xml = f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
+      <ide><mod>55</mod><serie>2</serie><nNF>159</nNF><tpNF>1</tpNF><idDest>2</idDest>
+      <indFinal>1</indFinal><indIEDest>9</indIEDest>
+      <dhEmi>2026-11-29T15:25:36-03:00</dhEmi></ide>
+      <emit><CNPJ>{CNPJ}</CNPJ><enderEmit><UF>SP</UF></enderEmit></emit>
+      <dest><CPF>16095683700</CPF><enderDest><UF>RJ</UF></enderDest></dest>
+      <det nItem="1"><prod><cProd>CAP-490PT</cProd><CFOP>6106</CFOP><vProd>129.99</vProd></prod>
+      <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><pICMS>12</pICMS>
+      <vBC>129.99</vBC><vICMS>15.60</vICMS></ICMS00></ICMS>
+      <ICMSUFDest><vFCPUFDest>0.00</vFCPUFDest><vICMSUFDest>10.40</vICMSUFDest>
+      <vICMSUFRemet>0.00</vICMSUFRemet></ICMSUFDest></imposto></det>
+      <total><ICMSTot><vProd>129.99</vProd><vNF>129.99</vNF><vBC>129.99</vBC>
+      <vICMS>15.60</vICMS><vFCPUFDest>0.00</vFCPUFDest>
+      <vICMSUFDest>10.40</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet>
+      </ICMSTot></total></infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>"""
+    (tmp_path / "nfe159.xml").write_text(xml, encoding="utf-8")
+    p = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert len(p.triagem_difal_nfe) == 1
+    assert p.triagem_difal_nfe[0]["c101_candidato"]["VL_ICMS_UF_DEST"] == "10.40"
+    assert p.resumo_difal_nfe["por_uf"]["RJ"]["difal_xml_informado"] == "10.40"
+    assert p.resumo["icms_destacado_saidas_xml"] == "15.60"
+    assert p.resumo["icms_a_recolher"] is None
+    assert p.apto_gerar_txt is False
+    assert '"triagem_difal_nfe"' in p.salvar_json(tmp_path / "previa.json").read_text(encoding="utf-8")
