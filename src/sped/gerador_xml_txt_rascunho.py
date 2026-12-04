@@ -1,0 +1,247 @@
+"""Exportacao experimental dos registros ja inventariados da EFD ICMS/IPI.
+
+Saida deliberadamente NAO IMPORTAVEL NO PVA: prefixo de alerta, ausencia
+dos blocos E/1/9, campos nao confirmados em branco, sem fechamentos oficiais.
+Nao inventa dados, creditos, datas, saldos nem valores do E110.
+E um artefato de revisao campo a campo, nao uma EFD transmissivel.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+import calendar
+import re
+
+
+_C100 = (
+    "IND_OPER IND_EMIT COD_PART COD_MOD COD_SIT SER NUM_DOC CHV_NFE "
+    "DT_DOC DT_E_S VL_DOC IND_PGTO VL_DESC VL_ABAT_NT VL_MERC IND_FRT "
+    "VL_FRT VL_SEG VL_OUT_DA VL_BC_ICMS VL_ICMS VL_BC_ICMS_ST VL_ICMS_ST "
+    "VL_IPI VL_PIS VL_COFINS VL_PIS_ST VL_COFINS_ST"
+).split()
+_C170 = (
+    "NUM_ITEM COD_ITEM DESCR_COMPL QTD UNID VL_ITEM VL_DESC IND_MOV "
+    "CST_ICMS CFOP COD_NAT VL_BC_ICMS ALIQ_ICMS VL_ICMS VL_BC_ICMS_ST "
+    "ALIQ_ST VL_ICMS_ST IND_APUR CST_IPI COD_ENQ VL_BC_IPI ALIQ_IPI "
+    "VL_IPI CST_PIS VL_BC_PIS ALIQ_PIS_QUANT QUANT_BC_PIS ALIQ_PIS "
+    "VL_PIS CST_COFINS VL_BC_COFINS ALIQ_COFINS_QUANT QUANT_BC_COFINS "
+    "ALIQ_COFINS VL_COFINS COD_CTA VL_ABAT_NT"
+).split()
+_C190 = (
+    "CST_ICMS CFOP ALIQ_ICMS VL_OPR VL_BC_ICMS VL_ICMS VL_BC_ICMS_ST "
+    "VL_ICMS_ST VL_RED_BC VL_IPI COD_OBS"
+).split()
+_D100 = (
+    "IND_OPER IND_EMIT COD_PART COD_MOD COD_SIT SER SUB NUM_DOC CHV_CTE "
+    "DT_DOC DT_A_P TP_CTE CHV_CTE_REF VL_DOC VL_DESC IND_FRT VL_SERV "
+    "VL_BC_ICMS VL_ICMS VL_NT COD_INF COD_CTA COD_MUN_ORIG COD_MUN_DEST"
+).split()
+_D190 = (
+    "CST_ICMS CFOP ALIQ_ICMS VL_OPR VL_BC_ICMS VL_ICMS VL_RED_BC COD_OBS"
+).split()
+_0150 = "COD_PART NOME COD_PAIS CNPJ CPF IE COD_MUN SUFRAMA END NUM COMPL BAIRRO".split()
+_0200 = (
+    "COD_ITEM DESCR_ITEM COD_BARRA COD_ANT_ITEM UNID_INV TIPO_ITEM "
+    "COD_NCM EX_IPI COD_GEN COD_LST ALIQ_ICMS CEST"
+).split()
+_0100 = "NOME CPF CRC CNPJ CEP END NUM COMPL BAIRRO FONE FAX EMAIL COD_MUN".split()
+_0005 = "FANTASIA CEP END NUM COMPL BAIRRO FONE FAX EMAIL".split()
+
+_DECIMAL_FIELDS = frozenset(
+    {
+        "VL_DOC", "VL_DESC", "VL_ABAT_NT", "VL_MERC", "VL_FRT", "VL_SEG",
+        "VL_OUT_DA", "VL_BC_ICMS", "VL_ICMS", "VL_BC_ICMS_ST",
+        "VL_ICMS_ST", "VL_IPI", "VL_PIS", "VL_COFINS", "VL_PIS_ST",
+        "VL_COFINS_ST", "VL_ITEM", "VL_OPR", "VL_RED_BC", "VL_SERV",
+        "VL_NT", "VL_BC_IPI", "VL_BC_PIS", "VL_BC_COFINS",
+    }
+)
+_QTD_FIELDS = {"QTD", "QUANT_BC_PIS", "QUANT_BC_COFINS"}
+
+
+def _dados(preview) -> Mapping[str, object]:
+    if isinstance(preview, Mapping):
+        return preview
+    return {
+        "tipo": "PREVIA_NAO_TRANSMITIR",
+        "cnpj": preview.cnpj,
+        "competencia": preview.competencia,
+        "uf": preview.uf,
+        "apto_gerar_txt": preview.apto_gerar_txt,
+        "participantes_0150": preview.participantes_0150,
+        "unidades_0190": preview.unidades_0190,
+        "produtos_0200": preview.produtos_0200,
+        "documentos": [asdict(x) for x in preview.documentos],
+        "transportes_d100": [asdict(x) for x in preview.transportes_d100],
+        "cadastro_preliminar": preview.cadastro_preliminar,
+        "diagnostico_fechamento": preview.diagnostico_fechamento,
+    }
+
+
+def _valor(valor: object, campo: str, alertas: set[str]) -> str:
+    if valor is None or valor == "":
+        return ""
+    raw = str(valor).strip()
+    if raw.upper().startswith(("REVISAR", "NAO_CLASSIFICADO")):
+        alertas.add(f"Campo {campo} ainda nao confirmado; exportado em branco")
+        return ""
+    if any(c in raw for c in ("|", "\r", "\n", "\x00")):
+        raise ValueError(f"Caracter proibido em {campo}")
+    if campo in _DECIMAL_FIELDS or campo in _QTD_FIELDS:
+        try:
+            d = Decimal(raw.replace(",", "."))
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"Campo {campo} numerico invalido: {raw!r}") from exc
+        if not d.is_finite() or d < 0:
+            raise ValueError(f"Campo {campo} numerico invalido")
+        if campo in _DECIMAL_FIELDS:
+            if d != d.quantize(Decimal("0.01")):
+                raise ValueError(f"Campo {campo}: mais de duas casas decimais")
+            return format(d, ".2f").replace(".", ",")
+        return format(d, "f").replace(".", ",")
+    return raw
+
+
+def _linha(reg: str, fonte: Mapping[str, object] | None,
+           campos: list[str], alertas: set[str]) -> str:
+    dados = fonte or {}
+    if not isinstance(dados, Mapping):
+        raise ValueError(f"Registro {reg} nao contem objeto")
+    valores = [_valor(dados.get(c), c, alertas) for c in campos]
+    return "|" + "|".join([reg, *valores]) + "|"
+
+
+def _data_periodo(competencia: str) -> tuple[str, str]:
+    match = re.fullmatch(r"(0[1-9]|1[0-2])/(20\d{2})", competencia)
+    if not match:
+        raise ValueError("Competencia precisa ser MM/AAAA")
+    mes, ano = int(match[1]), int(match[2])
+    return f"01{mes:02d}{ano:04d}", f"{calendar.monthrange(ano, mes)[1]:02d}{mes:02d}{ano:04d}"
+
+
+def montar_rascunho_txt(preview) -> str:
+    """Gera TXT de auditoria 0000/0,C,D: impossivel confundir com EFD assinavel."""
+    p = _dados(preview)
+    if p.get("tipo") != "PREVIA_NAO_TRANSMITIR" or p.get("apto_gerar_txt") is not False:
+        raise ValueError("Somente previa preliminar e explicitamente nao transmissivel")
+    cnpj = str(p.get("cnpj", ""))
+    if not re.fullmatch(r"\d{14}", cnpj):
+        raise ValueError("CNPJ da previa invalido")
+    inicio, fim = _data_periodo(str(p.get("competencia", "")))
+    cadastro = p.get("cadastro_preliminar") or {}
+    if not isinstance(cadastro, Mapping):
+        raise ValueError("Cadastro preliminar invalido")
+    if cadastro and (
+        cadastro.get("cnpj_empresa") != cnpj
+        or cadastro.get("competencia") != p.get("competencia")
+    ):
+        raise ValueError("Cadastro preliminar nao corresponde ao CNPJ/competencia")
+    dados_efd = cadastro.get("cadastro_efd") or {}
+    dados_comp = cadastro.get("dados_complementares") or {}
+    contador = cadastro.get("registro_0100_previa") or {}
+    alertas: set[str] = set()
+    if not dados_efd:
+        alertas.add("Cadastro 0000/0100 ainda nao carregado")
+    if not contador:
+        alertas.add("Contabilista 0100 nao confirmado")
+    if not dados_comp:
+        alertas.add("Dados complementares 0005 ainda nao confirmados")
+    # COD_FIN deve ser informado a partir do historico de entrega e da finalidade.
+    alertas.add("COD_FIN do 0000 NAO confirmado; campo em branco")
+    alertas.add("Dados de participacao 0150 devem ser completados e validados")
+    alertas.add("D100/D190 de CT-e: ICMS a apropriar/CST ainda sob revisao")
+    alertas.add("E110, ajustes, DIFAL, demais blocos e encerramentos 9 NAO gerados")
+    alertas.add("Nao importar no PVA, nao assinar, nao transmitir")
+
+    cadastro_0000 = {
+        "COD_VER": "020",   # leiaute de 2026, nao versao de aplicativo.
+        "COD_FIN": "",     # nao presumir remessa original ou substituta.
+        "DT_INI": inicio,
+        "DT_FIN": fim,
+        "NOME": dados_efd.get("razao_social", ""),
+        "CNPJ": cnpj,
+        "CPF": "",
+        "UF": p.get("uf", ""),
+        "IE": dados_efd.get("ie", ""),
+        "COD_MUN": dados_efd.get("codigo_municipio", ""),
+        "IM": "",
+        "SUFRAMA": "",
+        "IND_PERFIL": dados_efd.get("perfil_efd", ""),
+        "IND_ATIV": dados_efd.get("ind_ativ", ""),
+    }
+    bloco0 = [
+        _linha("0000", cadastro_0000, (
+            "COD_VER COD_FIN DT_INI DT_FIN NOME CNPJ CPF UF IE COD_MUN "
+            "IM SUFRAMA IND_PERFIL IND_ATIV"
+        ).split(), alertas),
+        "|0001|0|",
+    ]
+    if dados_comp:
+        bloco0.append(_linha("0005", {
+            "FANTASIA": dados_comp.get("nome_fantasia", ""),
+            "CEP": dados_comp.get("cep", ""),
+            "END": dados_comp.get("logradouro", ""),
+            "NUM": dados_comp.get("numero", ""),
+            "COMPL": dados_comp.get("complemento", ""),
+            "BAIRRO": dados_comp.get("bairro", ""),
+        }, _0005, alertas))
+    if contador:
+        bloco0.append(_linha("0100", contador, _0100, alertas))
+    for participante in p.get("participantes_0150") or []:
+        bloco0.append(_linha("0150", participante, _0150, alertas))
+    for unidade in p.get("unidades_0190") or []:
+        bloco0.append(_linha("0190", unidade, ["UNID", "DESCR"], alertas))
+    for produto in p.get("produtos_0200") or []:
+        bloco0.append(_linha("0200", produto, _0200, alertas))
+    bloco0.append(f"|0990|{len(bloco0)+1}|")
+
+    documentos = p.get("documentos") or []
+    transportes = p.get("transportes_d100") or []
+    bloco_c = [f"|C001|{'0' if documentos else '1'}|"]
+    for doc in documentos:
+        bloco_c.append(_linha("C100", doc["c100"], _C100, alertas))
+        for item in doc.get("c170") or []:
+            bloco_c.append(_linha("C170", item, _C170, alertas))
+        for grupo in doc.get("c190") or []:
+            bloco_c.append(_linha("C190", grupo, _C190, alertas))
+    bloco_c.append(f"|C990|{len(bloco_c)+1}|")
+
+    bloco_d = [f"|D001|{'0' if transportes else '1'}|"]
+    for transporte in transportes:
+        bloco_d.append(_linha("D100", transporte["d100"], _D100, alertas))
+        for grupo in transporte.get("d190") or []:
+            bloco_d.append(_linha("D190", grupo, _D190, alertas))
+    bloco_d.append(f"|D990|{len(bloco_d)+1}|")
+
+    fechamento = p.get("diagnostico_fechamento") or {}
+    pendencias = fechamento.get("pendencias", []) if isinstance(fechamento, Mapping) else []
+    codigos_pendentes = sorted({str(x.get("codigo")) for x in pendencias if isinstance(x, Mapping)})
+    avisos = [
+        "# FISCALPRO - RASCUNHO TECNICO DOS BLOCOS 0/C/D - NAO TRANSMITIR",
+        "# ATENCAO: NAO E UM SPED COMPLETO; NAO IMPORTAR NO PVA OU ENVIAR A SEFAZ.",
+        "# Contem campos em branco; NAO supoe que vazios equivalem a zero.",
+        "# O bloco E110, os encerramentos gerais e demais blocos NAO foram gerados.",
+        f"# Empresa CNPJ: {cnpj} | Competencia: {p['competencia']} | UF: {p.get('uf', '')}",
+        f"# Bloqueios de fechamento na previa: {fechamento.get('qtd_bloqueios', 'nao apurado')}",
+        f"# Registros parciais: bloco 0={len(bloco0)}; C={len(bloco_c)}; D={len(bloco_d)}",
+        "# Alerta: campos fiscais ainda nao homologados",
+        *[f"# - {x}" for x in sorted(alertas)],
+        "# Pendencias: " + (", ".join(codigos_pendentes) or "conferir previa JSON"),
+        "# FIM DO CABECALHO DO RASCUNHO - REGISTROS ABAIXO SAO PARCIAIS",
+    ]
+    return "\r\n".join([*avisos, *bloco0, *bloco_c, *bloco_d, ""])
+
+
+def salvar_rascunho_txt(preview, destino: str | Path) -> Path:
+    """Grava texto identificadamente nao transmissivel, sem mudar os XMLs."""
+    caminho = Path(destino)
+    if caminho.suffix.lower() != ".txt":
+        raise ValueError("O rascunho deve ter extensao .txt")
+    if "NAO_TRANSMITIR" not in caminho.stem.upper():
+        raise ValueError("Nome do rascunho deve conter NAO_TRANSMITIR")
+    texto = montar_rascunho_txt(preview)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_bytes(texto.encode("utf-8"))
+    return caminho
