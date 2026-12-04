@@ -70,7 +70,7 @@ def test_txt_rascunho_blocos_presentes_e_fechamentos_parciais():
     assert texto.count("|C190|") == 2
     assert texto.count("|D100|") == 1
     assert "|D190|" in texto
-    assert "|C990|6|" in texto
+    assert "|C990|7|" in texto
     assert "|D990|4|" in texto
     assert "|REVISAR_CREDITO|" not in texto
     assert "|REVISAR_ORIGEM|" not in texto
