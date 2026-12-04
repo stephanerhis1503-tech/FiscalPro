@@ -42,6 +42,9 @@ class ConfirmacoesICMSXML:
     competencia: str
     saldo_credor_anterior_informado: str | None = None
     creditos_transferencia_por_chave: dict[str, str] = field(default_factory=dict)
+    cod_fin_efd: str | None = None
+    origem_cod_fin_efd: str | None = None
+    efd_anterior_recepcionada: bool = False
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"\d{14}", re.sub(r"\D", "", self.cnpj_empresa)):
@@ -58,7 +61,25 @@ class ConfirmacoesICMSXML:
             raise ValueError("Chave NF-e de transferencia deve ter 44 digitos")
         self.creditos_transferencia_por_chave[chave] = f"{_decimal_positivo(valor, 'Credito de transferencia'):.2f}"
 
-    def remover_credito_transferencia(self, chave: str) -> None:
+    def confirmar_finalidade_efd(
+        self, codigo: str, *, efd_anterior_recepcionada: bool = False,
+    ) -> None:
+        """A finalidade vale somente para este estabelecimento e competencia.
+
+        Uma EFD de mes anterior nao torna a EFD atual substituta. "1"
+        requer declaracao explicita de arquivo anterior recepcionado para
+        o mesmo estabelecimento e MES de referencia.
+        """
+        if codigo not in ("0", "1"):
+            raise ValueError("COD_FIN deve ser 0 (original) ou 1 (substituto)")
+        if codigo == "1" and efd_anterior_recepcionada is not True:
+            raise ValueError("Substituto exige EFD anterior recepcionada no mesmo periodo")
+        if codigo == "0" and efd_anterior_recepcionada:
+            raise ValueError("Original nao pode confirmar EFD anterior no mesmo periodo")
+        self.cod_fin_efd = codigo
+        self.origem_cod_fin_efd = "DECLARADO_PELO_USUARIO"
+        self.efd_anterior_recepcionada = codigo == "1"
+
         self.creditos_transferencia_por_chave.pop(chave, None)
 
     def como_dict(self) -> dict:
@@ -68,6 +89,9 @@ class ConfirmacoesICMSXML:
             "origem": "DECLARADO_PELO_USUARIO",
             "saldo_credor_anterior_informado": self.saldo_credor_anterior_informado,
             "creditos_transferencia_por_chave": dict(sorted(self.creditos_transferencia_por_chave.items())),
+            "cod_fin_efd": self.cod_fin_efd,
+            "origem_cod_fin_efd": self.origem_cod_fin_efd,
+            "efd_anterior_recepcionada": self.efd_anterior_recepcionada,
             "comprovacao_documental": "PENDENTE",
             "observacao": (
                 "Credito zero na transferencia depende de conferir se houve "
@@ -185,3 +209,25 @@ def conferir_apuracao_icms(
         debitos_especiais=f"{valores['DEB_ESP']:.2f}",
         observacoes=observacoes,
     )
+
+
+def obter_cod_fin_efd_confirmado(
+    confirmacoes: Mapping[str, object] | None, *, cnpj: str, competencia: str,
+) -> str:
+    """Retorna a finalidade confirmada, ou vazio; nunca usa mes anterior."""
+    dados = confirmacoes or {}
+    if not isinstance(dados, Mapping):
+        raise ValueError("Confirmacoes COD_FIN devem ser objeto")
+    codigo = dados.get("cod_fin_efd")
+    if codigo is None:
+        return ""
+    if (dados.get("cnpj_empresa") != cnpj
+            or dados.get("competencia") != competencia):
+        raise ValueError("COD_FIN confirmado para outro CNPJ ou competencia")
+    if codigo not in ("0", "1") or dados.get("origem_cod_fin_efd") != "DECLARADO_PELO_USUARIO":
+        raise ValueError("COD_FIN nao confirmado validamente")
+    if codigo == "1" and dados.get("efd_anterior_recepcionada") is not True:
+        raise ValueError("COD_FIN substituto exige declaracao de EFD recepcionada")
+    if codigo == "0" and dados.get("efd_anterior_recepcionada") is True:
+        raise ValueError("COD_FIN original conflita com declaracao de EFD anterior")
+    return codigo
