@@ -241,5 +241,98 @@ def formatar_painel_difal_nfe(
         "C101 e E300/E310 serao elaborados somente apos conciliacao e conferencia fiscal.",
         "ICMS proprio do C190/E110 nao inclui automaticamente os valores de DIFAL/FCP.",
         "Arquivo TXT definitivo permanece bloqueado para PVA/transmissao.",
+        "",
+        formatar_checklist_e300_e310(
+            preparar_memoria_e300_e310_por_uf(itens, uf_origem="SP" if cnpj == "68119724000273" else "A CONFERIR"),
+        ),
     ]
+    return "\\n".join(linhas)
+
+
+def preparar_memoria_e300_e310_por_uf(
+    triagens: Iterable[Mapping[str, object]], *, uf_origem: str,
+) -> dict[str, object]:
+    """Checklist para futura apuracao do DIFAL/FCP, sem registros SPED.
+
+    O C101 candidato nao comprova, por si, exigibilidade, pagamento ou
+    saldo a recolher. Preserva as pendencias para cada UF e o remetente.
+    Nao insere automaticamente valores em E300, E310, E316 ou E110.
+    """
+    itens = list(triagens)
+    resumo = resumir_difal_nfe(itens)
+    estados: dict[str, dict[str, object]] = {}
+    for uf, valores in resumo["por_uf"].items():
+        pendentes = [
+            str(item["chave"])
+            for item in itens
+            if item["uf_destino"] == uf
+            and item["status"] != "C101_CANDIDATO_NAO_HOMOLOGADO"
+        ]
+        estados[uf] = {
+            "uf_destino": uf,
+            "qtd_nfe": valores["quantidade"],
+            "qtd_c101_candidatos": valores["c101_candidatos"],
+            "chaves_para_revisar": sorted(pendentes),
+            "difal_documental": valores["difal_xml_informado"],
+            "fcp_documental": valores["fcp_xml_informado"],
+            "c101_homologados": False,
+            "saldo_credor_anterior": None,
+            "ajustes_e_devolucoes_conferidos": False,
+            "recolhimentos_comprovados": None,
+            "inscricao_uf_destino_e_0015_conferidos": False,
+            "vl_recol_difal": None,
+            "vl_recol_fcp": None,
+            "e300_e310_prontos": False,
+            "e316_pronto": False,
+            "acao": (
+                "Conferir documentos e devolucoes, regime de recolhimento na UF, "
+                "cadastro 0015 se aplicavel, pagamentos GNRE/DARE e ajustes; "
+                "apurar E300/E310 e obrigacoes E316 sem presumir saldo."
+            ),
+        }
+    return {
+        "uf_origem": uf_origem,
+        "uf_origem_e300_conferida": False,
+        "ufs_destino": estados,
+        "qtd_ufs_destino": len(estados),
+        "total_difal_documental": resumo["difal_uf_destino_documentado"],
+        "total_fcp_documental": resumo["fcp_uf_destino_documentado"],
+        "total_recolher": None,
+        "e300_e310_prontos": False,
+        "e316_pronto": False,
+        "alerta": (
+            "Memoria somente de conferencia; obrigatoriedade e forma "
+            "de apuracao das UF origem/destino precisam de validacao. "
+            "Nenhum registro do bloco E foi criado."
+        ),
+    }
+
+
+def formatar_checklist_e300_e310(memoria: Mapping[str, object]) -> str:
+    """Checklist humano por UF; nao representa lancamento SPED."""
+    linhas = [
+        "PRE-APURACAO DIFAL/FCP POR UF - SEM LANCAMENTO NO BLOCO E",
+        f"UF de origem: {memoria['uf_origem']} - apuracao de origem NAO CONFERIDA",
+        "DIFAL documental do lote: R$ " + str(memoria["total_difal_documental"]).replace(".", ","),
+        "FCP documental do lote: R$ " + str(memoria["total_fcp_documental"]).replace(".", ","),
+        "TOTAL A RECOLHER: INDEFINIDO. Pagamentos, saldos e ajustes nao conferidos.",
+        "",
+    ]
+    for uf, info in memoria["ufs_destino"].items():
+        linhas.extend([
+            f"{uf}: {info['qtd_nfe']} NF-e | {info['qtd_c101_candidatos']} C101 candidato(s)",
+            f"  DIFAL XML: R$ {str(info['difal_documental']).replace('.', ',')} "
+            f"| FCP XML: R$ {str(info['fcp_documental']).replace('.', ',')}",
+            "  C101 homologado: NAO | E300/E310/E316: PENDENTES",
+            "  Conferir: extrato de recolhimento, GNRE/DARE, inscricao e regime por UF,",
+            "  devolucoes, ajustes e demais operacoes antes da apuracao.",
+        ])
+        if info["chaves_para_revisar"]:
+            linhas.append("  Chaves pendentes: " + ", ".join(info["chaves_para_revisar"]))
+    linhas.extend([
+        "",
+        "E300/E310 DA UF DE ORIGEM: aplicabilidade e apuracao ainda a conferir.",
+        "NAO contabilizar DIFAL de destino como debito de ICMS proprio do E110.",
+        "NAO TRANSMITIR. Sem total de imposto devido ou comprovante de pagamento.",
+    ])
     return "\n".join(linhas)
