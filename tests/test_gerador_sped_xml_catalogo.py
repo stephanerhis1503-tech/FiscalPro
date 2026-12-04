@@ -64,3 +64,19 @@ def test_exporta_declaracao_mantendo_xml_original(tmp_path):
     assert not dados["diagnostico_catalogo"]["catalogo_homologado"]
     assert dados["apto_gerar_txt"] is False
     assert (tmp_path/"transferencia.xml").read_bytes()==origem
+
+
+def test_tipo_item_confirma_mesmo_com_data_entrada_ainda_pendente(tmp_path):
+    (tmp_path / "transferencia.xml").write_bytes(xml())
+    previa = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert previa.documentos[0].c100["COD_SIT"] == "REVISAR"
+    assert previa.documentos[0].c100["DT_E_S"] == ""
+    assert previa.inventario.documentos[0].situacao == "REVISAR_DATA_ENTRADA"
+    codigos = codigos_revenda_transferencia(previa, CHAVE)
+    resultado = aplicar_tipos_item_confirmados(
+        previa, {CHAVE: dict.fromkeys(codigos, "00")}
+    )
+    assert resultado["qtd_itens_tipo_00_confirmados"] == 18
+    assert not resultado["catalogo_homologado"]
+    assert all(prod["TIPO_ITEM"] == "00" for prod in previa.produtos_0200)
+    assert not previa.apto_gerar_txt
