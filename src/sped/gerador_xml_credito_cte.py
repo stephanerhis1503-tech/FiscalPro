@@ -110,6 +110,8 @@ def analisar_credito_cte(
     }
     if any(chave not in notas for chave in nfe_relacionadas):
         pendencias.append("Uma ou mais NF-e transportadas nao estao no lote de XMLs.")
+        alertas.append("Tributacao de todas as vendas vinculadas nao comprovada; nao estimar credito.")
+        return resultado
 
     grupos: list[dict] = []
     for chave in nfe_relacionadas:
