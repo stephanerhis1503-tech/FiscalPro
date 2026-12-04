@@ -215,3 +215,20 @@ def test_sem_credito_declarado_nao_exibe_potencial(tmp_path: Path):
     assert triagem["credito_potencial"] is None
     assert triagem["credito_apropriado"] is None
     assert res.resumo_creditos_cte["icms_destacado_xml"] == "3.13"
+
+
+def test_desconto_frete_nos_repasses_e_somente_declaracao(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    (tmp_path / "saida.xml").write_bytes(nfe_saida())
+    res = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        custeio_frete_cte_declarado={CHAVE_CTE: "DESCONTO_REPASSE_DECLARADO"},
+    )
+    triagem = res.triagem_creditos_cte[0]
+    assert triagem["custeio_frete"] == "DESCONTO_REPASSE_DECLARADO"
+    assert triagem["situacao"] == "POTENCIAL_CONDICIONADO"
+    assert triagem["credito_potencial"] == "3.13"
+    assert triagem["credito_apropriado"] is None
+    assert any("extrato" in p.lower() for p in triagem["verificacoes_pendentes"])
+    assert res.resumo_creditos_cte["qtd_custeio_desconto_repasses_declarado"] == 1
+    assert res.apto_gerar_txt is False
