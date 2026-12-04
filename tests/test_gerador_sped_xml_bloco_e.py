@@ -78,3 +78,23 @@ def test_txt_contem_e001_e100_e110_incompleto_e990_sem_9999():
     assert "|E990|4|" in txt
     assert "|9999|" not in txt
     assert "# E110: 1 campo(s) declarado(s); 13 pendente(s)" in txt
+
+
+def test_checklist_e110_preserva_pendencias_e_zero_declarado():
+    resultado = montar_memoria_e110_rascunho(
+        confirmacoes={
+            "cnpj_empresa": CNPJ, "competencia": PERIODO,
+            "origem": "DECLARADO_PELO_USUARIO",
+            "saldo_credor_anterior_informado": "0.00",
+        },
+        memoria_documental={}, cnpj=CNPJ, competencia=PERIODO,
+    )
+    itens = resultado["checklist_conferencia_e110"]
+    assert len(itens) == 14
+    assert [item["campo"] for item in itens] == list(CAMPOS_E110_SAIDA)
+    por_campo = {item["campo"]: item for item in itens}
+    assert por_campo["VL_SLD_CREDOR_ANT"]["situacao"] == "CONFIRMADO"
+    assert por_campo["VL_TOT_DEBITOS"]["situacao"] == "PENDENTE"
+    assert "CT-e" in por_campo["VL_TOT_CREDITOS"]["conferencia"]
+    assert all(item["conferencia"] for item in itens)
+    assert resultado["apto_pva"] is False
