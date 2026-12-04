@@ -44,6 +44,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.fontes: list[str] = []
         self.datas_entrada: dict[str, str] = {}
         self.classificacoes_credito_cte: dict[str, str] = {}
+        self.custeio_frete_cte_declarado: dict[str, str] = {}
         self.previa: PreviaSpedXML | None = None
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
@@ -125,6 +126,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.classificar_credito_cte, state="disabled",
         )
         self.btn_credito_cte.pack(side=LEFT, padx=(7, 0))
+        self.btn_custeio_cte = ttk.Button(
+            acoes, text="Custeio frete CT-e", command=self.confirmar_custeio_frete_cte,
+            state="disabled",
+        )
+        self.btn_custeio_cte.pack(side=LEFT, padx=(7, 0))
         self.btn_exportar = ttk.Button(
             acoes, text="Exportar previa JSON", command=self.exportar_json,
             state="disabled",
@@ -191,6 +197,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_data.configure(state="disabled")
         self.btn_credito_transf.configure(state="disabled")
         self.btn_credito_cte.configure(state="disabled")
+        self.btn_custeio_cte.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
 
@@ -246,6 +253,7 @@ class JanelaGeradorSPEDXML(Toplevel):
                 self.fontes, self.cnpj_var.get(), self.competencia_var.get(),
                 self.uf_var.get(), self.datas_entrada,
                 self.classificacoes_credito_cte,
+                self.custeio_frete_cte_declarado,
             )
         except (ValueError, OSError) as exc:
             self._invalidar_previa()
@@ -305,6 +313,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"ICMS destacado no CT-e (NAO e credito automatico): R$ {conciliacao_fretes.get('icms_destacado_ctes_xml', '0.00')}\n"
             f"Credito potencial de CT-e, sujeito a comprovacao: R$ {credito_fretes.get('credito_potencial_condicionado', '0.00')}\n"
             f"CT-e com credito potencial condicionado: {credito_fretes.get('qtd_credito_potencial_condicionado', 0)}\n"
+            f"CT-e com desconto nos repasses declarado: {credito_fretes.get('qtd_custeio_desconto_repasses_declarado', 0)} (comprovacao pendente)\n"
             f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
             f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
             f"Pre-fechamento EFD: {fechamento.qtd_bloqueios} bloqueio(s)\n"
@@ -347,6 +356,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_credito_transf.configure(state="normal" if transferencia else "disabled")
         cte_tomado = entrada and doc.modelo == "57"
         self.btn_credito_cte.configure(state="normal" if cte_tomado else "disabled")
+        self.btn_custeio_cte.configure(state="normal" if cte_tomado else "disabled")
 
     def confirmar_data_entrada(self) -> None:
         if self.previa is None or not self.tabela.selection():
@@ -460,6 +470,36 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
 
+    def confirmar_custeio_frete_cte(self) -> None:
+        """Registra relato do usuario, sem substituir comprovante financeiro."""
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((d for d in self.previa.inventario.documentos if d.chave == chave), None)
+        if doc is None or doc.modelo != "57" or doc.direcao != "ENTRADA":
+            return
+        atual = self.custeio_frete_cte_declarado.get(chave, "NAO_INFORMADO")
+        resposta = simpledialog.askstring(
+            "Custeio do transporte",
+            f"CT-e {doc.numero} - atual: {atual}\\n"
+            "1 = Marketplace desconta frete dos repasses da filial (declarado)\\n"
+            "2 = Remover declaracao e deixar pendente\\n\\n"
+            "O extrato financeiro continua necessario como comprovacao.",
+            parent=self,
+        )
+        if resposta is None:
+            return
+        if resposta.strip() == "1":
+            self.custeio_frete_cte_declarado[chave] = "DESCONTO_REPASSE_DECLARADO"
+        elif resposta.strip() == "2":
+            self.custeio_frete_cte_declarado.pop(chave, None)
+        else:
+            messagebox.showerror("Opcao invalida", "Escolha 1 ou 2.", parent=self)
+            return
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
+
     def classificar_credito_cte(self) -> None:
         """Registro da decisao do usuario, sem assumir credito fiscal."""
         if self.previa is None or not self.tabela.selection():
@@ -535,6 +575,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
         self.datas_entrada.update(estado.datas_entrada)
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
+        self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
         if self.previa is not None:
             self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
         self.status_var.set(
