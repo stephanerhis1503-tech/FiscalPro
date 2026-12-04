@@ -15,6 +15,7 @@ import re
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar, UFS_BR
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
+from src.sped.gerador_xml_credito_cte import CUSTEIO_FRETE_CTE
 
 
 @dataclass
@@ -24,6 +25,7 @@ class EstadoTesteXML:
     uf: str
     datas_entrada: dict[str, str]
     classificacoes_credito_cte: dict[str, str]
+    custeio_frete_cte_declarado: dict[str, str]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -94,6 +96,16 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         if classe != "NAO_CLASSIFICADO":
             classificacoes_credito_cte[str(chave)] = classe
 
+    custeio_frete_cte_declarado: dict[str, str] = {}
+    custeios = payload.get("custeio_frete_cte_declarado") or {}
+    if not isinstance(custeios, dict):
+        raise ValueError("Declaracoes de custeio CT-e devem ser por chave")
+    for chave, custeio in custeios.items():
+        if not re.fullmatch(r"\d{44}", str(chave)) or custeio not in CUSTEIO_FRETE_CTE:
+            raise ValueError("Custeio de CT-e invalido")
+        if custeio != "NAO_INFORMADO":
+            custeio_frete_cte_declarado[str(chave)] = custeio
+
     datas: dict[str, str] = {}
     informadas = payload.get("datas_entrada") or {}
     if not isinstance(informadas, dict):
@@ -138,6 +150,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
     return EstadoTesteXML(
         cnpj=cnpj, competencia=competencia, uf=uf,
         datas_entrada=datas, classificacoes_credito_cte=classificacoes_credito_cte,
+        custeio_frete_cte_declarado=custeio_frete_cte_declarado,
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
