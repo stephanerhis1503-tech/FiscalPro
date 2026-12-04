@@ -139,9 +139,23 @@ def diagnosticar_pre_fechamento(
         incluir("PARTICIPANTES_PENDENTES", "0150", "Participantes com nome ou municipio a conferir",
                 "Completar cadastro conforme documentacao e regras do registro.")
     if not catalogo_produtos_conferido:
+        info_catalogo = previa.diagnostico_catalogo
+        tipos_pendentes = info_catalogo.get("qtd_tipos_pendentes")
+        unidades_pendentes = info_catalogo.get("unidades_0190_descricao_pendente", [])
+        if tipos_pendentes == 0:
+            mensagem_catalogo = "TIPO_ITEM dos produtos confirmado; catalogo interno e unidades pendentes de homologacao"
+            proxima_acao_catalogo = (
+                "Conciliar COD_ITEM com cadastro de estoque, conferir NCM/CEST e unidade 0190."
+                + (
+                    f" Unidades sem descricao: {', '.join(unidades_pendentes)}."
+                    if unidades_pendentes else ""
+                )
+            )
+        else:
+            mensagem_catalogo = "Codigos de produtos, unidades e tipo de item ainda nao homologados"
+            proxima_acao_catalogo = "Conciliar codigos das NF-e com cadastro interno e conferir NCM, unidade e TIPO_ITEM."
         incluir("CATALOGO_NAO_CONFERIDO", "0190/0200",
-                "Codigos de produtos, unidades e tipo de item ainda nao homologados",
-                "Conciliar codigos das NF-e com cadastro interno e conferir NCM, unidade e TIPO_ITEM.")
+                mensagem_catalogo, proxima_acao_catalogo)
     if any(not p.get("COD_ITEM") or not p.get("COD_NCM") for p in previa.produtos_0200):
         incluir("PRODUTOS_INCOMPLETOS", "0200", "Produto sem codigo interno ou NCM",
                 "Conferir ficha tributaria e cadastro de estoque.")
