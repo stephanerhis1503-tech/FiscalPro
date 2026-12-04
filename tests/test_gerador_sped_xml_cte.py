@@ -178,3 +178,40 @@ def test_cte_classificacao_invalida_rejeitada_sem_apropriacao(tmp_path: Path):
     assert not res.transportes_d100
     assert any("falha na previa CT-e" in p for p in res.pendencias)
     assert not res.apto_gerar_txt
+
+
+def test_triagem_credito_potencial_sem_apropriacao(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    (tmp_path / "saida.xml").write_bytes(nfe_saida())
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    assert len(res.triagem_creditos_cte) == 1
+    triagem = res.triagem_creditos_cte[0]
+    assert triagem["situacao"] == "POTENCIAL_CONDICIONADO"
+    assert triagem["credito_potencial"] == "3.13"
+    assert triagem["credito_apropriado"] is None
+    assert res.resumo_creditos_cte["credito_apropriado"] is None
+    assert res.resumo_creditos_cte["credito_potencial_condicionado"] == "3.13"
+    assert res.apto_gerar_txt is False
+
+
+def test_triagem_nao_estima_credito_se_nfe_falta(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    triagem = res.triagem_creditos_cte[0]
+    assert triagem["credito_potencial"] is None
+    assert res.resumo_creditos_cte["credito_potencial_condicionado"] == "0.00"
+    assert res.resumo_creditos_cte["credito_apropriado"] is None
+
+
+def test_sem_credito_declarado_nao_exibe_potencial(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    (tmp_path / "saida.xml").write_bytes(nfe_saida())
+    res = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        creditos_cte_classificados={CHAVE_CTE: "SEM_CREDITO"},
+    )
+    triagem = res.triagem_creditos_cte[0]
+    assert triagem["situacao"] == "SEM_CREDITO_DECLARADO"
+    assert triagem["credito_potencial"] is None
+    assert triagem["credito_apropriado"] is None
+    assert res.resumo_creditos_cte["icms_destacado_xml"] == "3.13"
