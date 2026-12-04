@@ -24,6 +24,35 @@ CAMPOS_E110_SAIDA = (
 )
 
 
+# Documentos a verificar antes de confirmar cada campo E110. Nenhuma
+# exigencia nesta tabela substitui a verificacao do Guia Pratico/PVA.
+FONTES_CONFERENCIA_E110 = {
+    "VL_TOT_DEBITOS": "Concilie saidas tributadas C100/C190, ajustes e completude das NF-e.",
+    "VL_AJ_DEBITOS": "Confira ajustes de debito e seus codigos na legislacao da UF.",
+    "VL_TOT_AJ_DEBITOS": "Confronte ajustes de debito documentados e E111, quando aplicavel.",
+    "VL_ESTORNOS_CRED": "Verifique estornos de credito de ICMS documentados.",
+    "VL_TOT_CREDITOS": "Confira entradas creditaveis e CT-e; credito potencial nao e apropriado.",
+    "VL_AJ_CREDITOS": "Verifique ajustes de credito com suporte documental.",
+    "VL_TOT_AJ_CREDITOS": "Confronte ajustes de credito e E111, quando aplicavel.",
+    "VL_ESTORNOS_DEB": "Verifique estornos de debito com justificativa fiscal.",
+    "VL_SLD_CREDOR_ANT": "Concilie o saldo transportado da EFD anterior.",
+    "VL_SLD_APURADO": "Calcule somente apos confirmar debitos, creditos e ajustes.",
+    "VL_TOT_DED": "Verifique deducoes e respectivos fundamentos.",
+    "VL_ICMS_RECOLHER": "Confronte saldo, deducoes e recolhimentos exigidos.",
+    "VL_SLD_CREDOR_TRANSPORTAR": "Valide o saldo credor a transportar ao periodo seguinte.",
+    "DEB_ESP": "Confronte debitos especiais e eventual detalhamento/recolhimento.",
+}
+
+
+def checklist_e110(registro: Mapping[str, str]) -> list[dict[str, str]]:
+    """Lista evidencias faltantes sem interpretar branco como zero."""
+    return [
+        {"campo": campo, "situacao": "CONFIRMADO" if registro.get(campo) else "PENDENTE",
+         "conferencia": FONTES_CONFERENCIA_E110[campo]}
+        for campo in CAMPOS_E110_SAIDA
+    ]
+
+
 def _confirmar_valor(texto: object, campo: str) -> str:
     if isinstance(texto, bool) or texto is None:
         raise ValueError(f"{campo}: valor nao declarado")
@@ -82,6 +111,7 @@ def montar_memoria_e110_rascunho(
         "registro_e110_candidato": e110,
         "campos_pendentes": pendentes,
         "campos_confirmados": sorted(set(CAMPOS_E110_SAIDA) - set(pendentes)),
+        "checklist_conferencia_e110": checklist_e110(e110),
         "icms_saida_xml_para_conferencia": icms_documental,
         "credito_cte_potencial_nao_apropriado": credito_cte,
         "periodicidade": "MENSAL_PRELIMINAR_A_CONFERIR",
