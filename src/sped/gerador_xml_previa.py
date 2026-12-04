@@ -266,7 +266,11 @@ def montar_previa_sped_xml(
             ide = _parte(inf, "ide")
             emissor = _parte(inf, "emit")
             destinatario = _parte(inf, "dest")
-            participante = _participante(emissor if doc.direcao == "ENTRADA" else destinatario)
+            # Para NF-e propria de entrada, o participante e a contraparte (destinatario).
+            participante = _participante(
+                destinatario if doc.emitente == inventario.cnpj_empresa
+                else emissor if doc.direcao == "ENTRADA" else destinatario
+            )
             cod_part = participante.get("COD_PART", "")
             if not cod_part:
                 previa.pendencias.append(f"{doc.chave}: participante sem CPF/CNPJ")
