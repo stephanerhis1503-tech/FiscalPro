@@ -20,6 +20,7 @@ from src.sped.gerador_xml_inventario import (
 )
 from src.sped.gerador_xml_cte import PreviaCTe, criar_previa_cte, conciliar_ctes_nfes
 from src.sped.gerador_xml_credito_cte import analisar_credito_cte, resumir_creditos_cte
+from src.sped.gerador_xml_difal import triar_difal_nfe, resumir_difal_nfe
 
 CENTAVO = Decimal("0.01")
 
@@ -156,6 +157,8 @@ class PreviaSpedXML:
     triagem_creditos_cte: list[dict[str, object]] = field(default_factory=list)
     resumo_creditos_cte: dict[str, object] = field(default_factory=dict)
     memoria_pre_apuracao_e110: dict[str, object] = field(default_factory=dict)
+    triagem_difal_nfe: list[dict[str, object]] = field(default_factory=list)
+    resumo_difal_nfe: dict[str, object] = field(default_factory=dict)
     custeio_frete_cte_declarado: dict[str, str] = field(default_factory=dict)
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
@@ -191,6 +194,8 @@ class PreviaSpedXML:
                 "triagem_creditos_cte": self.triagem_creditos_cte,
                 "resumo_creditos_cte": self.resumo_creditos_cte,
                 "memoria_pre_apuracao_e110": self.memoria_pre_apuracao_e110,
+                "triagem_difal_nfe": self.triagem_difal_nfe,
+                "resumo_difal_nfe": self.resumo_difal_nfe,
                 "custeio_frete_cte_declarado": self.custeio_frete_cte_declarado,
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
@@ -281,6 +286,28 @@ def montar_previa_sped_xml(
             if total is None:
                 raise ValueError("ICMSTot ausente")
             entrada = doc.direcao == "ENTRADA"
+            if not entrada:
+                dest_uf = _campo(destinatario, "enderDest/UF").upper()
+                total_difal = inf.find("total/ICMSTot")
+                documento_difal = triar_difal_nfe(
+                    chave=doc.chave, numero=doc.numero, direcao=doc.direcao,
+                    uf_emitente=previa.uf,
+                    uf_destino=dest_uf,
+                    ind_final=_campo(ide, "indFinal"),
+                    ind_ie_dest=_campo(ide, "indIEDest"),
+                    id_dest=_campo(ide, "idDest"),
+                    valores_total_xml={
+                        chave: _campo(total_difal, chave)
+                        for chave in ("vFCPUFDest", "vICMSUFDest", "vICMSUFRemet")
+                    },
+                    valores_itens_xml=[
+                        {chave: _campo(det, "imposto/ICMSUFDest/" + chave)
+                         for chave in ("vFCPUFDest", "vICMSUFDest", "vICMSUFRemet")}
+                        for det in inf.findall("det")
+                    ],
+                )
+                if documento_difal is not None:
+                    previa.triagem_difal_nfe.append(documento_difal)
             # Retorno simbolico 2.907 na emissao propria: nao equivale
             # a uma compra, venda, movimentacao fisica ou credito.
             retorno_simbolico = (
@@ -448,6 +475,7 @@ def montar_previa_sped_xml(
             f"NF-e referenciada fora do lote: {chave}; verificar natureza/periodo e escritura"
         )
 
+    previa.resumo_difal_nfe = resumir_difal_nfe(previa.triagem_difal_nfe)
     previa.conciliacao_cte = conciliar_ctes_nfes(inventario.documentos, previa.transportes_d100)
     documentos_cte = {doc.chave: doc for doc in inventario.documentos if doc.modelo == "57"}
     analises_credito = [
@@ -507,6 +535,7 @@ def montar_previa_sped_xml(
             } for k, v in sorted(cfop_resumo.items())
         },
         "transportes_cte": previa.conciliacao_cte,
+        "difal_fcp_documental": previa.resumo_difal_nfe,
         "triagem_creditos_cte": previa.resumo_creditos_cte,
         "tratamentos_credito_cte": {
             c.chave: c.tratamento_credito for c in previa.transportes_d100
