@@ -181,3 +181,33 @@ def test_prechecagem_conta_vl_red_bc_ausente_sem_inventar_zero():
     assert diagnostico["campos_a_conferir"]["C190.VL_RED_BC"] == 2
     assert diagnostico["campos_a_conferir"]["D190.VL_RED_BC"] == 1
     assert diagnostico["apto_pva"] is False
+
+
+def test_cod_fin_original_declarado_somente_na_competencia():
+    from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML
+    from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
+    p = previa()
+    confirmacao = ConfirmacoesICMSXML(CNPJ, "11/2026")
+    confirmacao.confirmar_finalidade_efd("0")
+    p["confirmacoes_apuracao"] = confirmacao.como_dict()
+    txt = montar_rascunho_txt(p)
+    assert "|0000|020|0|01112026|30112026|" in txt
+    assert "0000.COD_FIN" not in diagnosticar_campos_txt_rascunho(p)["campos_a_conferir"]
+    assert "|9999|" not in txt
+    assert "NAO TRANSMITIR" in txt
+
+
+def test_cod_fin_novembro_nao_e_inferido_da_entrega_de_outubro():
+    from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, obter_cod_fin_efd_confirmado
+    anterior = ConfirmacoesICMSXML(CNPJ, "10/2026")
+    anterior.confirmar_finalidade_efd("0")
+    with pytest.raises(ValueError, match="outro CNPJ ou competencia"):
+        obter_cod_fin_efd_confirmado(
+            anterior.como_dict(), cnpj=CNPJ, competencia="11/2026",
+        )
+    novo = ConfirmacoesICMSXML(CNPJ, "11/2026")
+    assert obter_cod_fin_efd_confirmado(
+        novo.como_dict(), cnpj=CNPJ, competencia="11/2026",
+    ) == ""
+    with pytest.raises(ValueError, match="EFD anterior recepcionada"):
+        novo.confirmar_finalidade_efd("1")
