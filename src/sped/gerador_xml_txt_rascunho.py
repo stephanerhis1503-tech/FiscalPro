@@ -122,6 +122,51 @@ def _data_periodo(competencia: str) -> tuple[str, str]:
     return f"01{mes:02d}{ano:04d}", f"{calendar.monthrange(ano, mes)[1]:02d}{mes:02d}{ano:04d}"
 
 
+
+def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
+    """Lista lacunas reais dos registros basicos sem converter vazios em zero.
+
+    Apenas alertas tecnico-estruturais sobre o rascunho, nao validacao PVA.
+    Campos D190 de escrituracao podem depender do enquadramento fiscal
+    do tomador; a ausencia e um bloqueio, nunca autorizacao para supor 0.
+    """
+    p = _dados(preview)
+    documentos = p.get("documentos") or []
+    transportes = p.get("transportes_d100") or []
+    faltantes: dict[str, int] = {}
+    codigo_efd = p.get("cadastro_preliminar") or {}
+    if not isinstance(codigo_efd, Mapping):
+        codigo_efd = {}
+    if not codigo_efd.get("cadastro_efd"):
+        faltantes["0000.CADASTRO_EFD"] = 1
+    # COD_FIN em branco por seguranca ate verificacao de original/retificadora.
+    faltantes["0000.COD_FIN"] = 1
+    d190_criticos = ("CST_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS")
+    for transporte in transportes:
+        if not isinstance(transporte, Mapping):
+            raise ValueError("CT-e malformado na previa")
+        d100 = transporte.get("d100") or {}
+        for chave in ("TP_CTE", "COD_MUN_ORIG", "COD_MUN_DEST"):
+            if not str(d100.get(chave) or "").strip():
+                nome = f"D100.{chave}"
+                faltantes[nome] = faltantes.get(nome, 0) + 1
+        for analitico in transporte.get("d190") or []:
+            for chave in d190_criticos:
+                valor = analitico.get(chave)
+                if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
+                    nome = f"D190.{chave}"
+                    faltantes[nome] = faltantes.get(nome, 0) + 1
+    return {
+        "tipo": "DIAGNOSTICO_PRE_PVA_NAO_HOMOLOGADO",
+        "documentos_c100": len(documentos),
+        "documentos_d100": len(transportes),
+        "campos_a_conferir": dict(sorted(faltantes.items())),
+        "pendencia_e110": True,
+        "pendencia_encerramentos": True,
+        "apto_pva": False,
+    }
+
+
 def montar_rascunho_txt(preview) -> str:
     """Gera TXT de auditoria 0000/0,C,D: impossivel confundir com EFD assinavel."""
     p = _dados(preview)
@@ -143,6 +188,7 @@ def montar_rascunho_txt(preview) -> str:
     dados_comp = cadastro.get("dados_complementares") or {}
     contador = cadastro.get("registro_0100_previa") or {}
     alertas: set[str] = set()
+    auditoria_campos = diagnosticar_campos_txt_rascunho(p)
     if not dados_efd:
         alertas.add("Cadastro 0000/0100 ainda nao carregado")
     if not contador:
@@ -228,6 +274,11 @@ def montar_rascunho_txt(preview) -> str:
         f"# Bloqueios de fechamento na previa: {fechamento.get('qtd_bloqueios', 'nao apurado')}",
         f"# Registros parciais: bloco 0={len(bloco0)}; C={len(bloco_c)}; D={len(bloco_d)}",
         "# Alerta: campos fiscais ainda nao homologados",
+        "# PRE-CHECAGEM CAMPOS NAO VALIDOS PARA PVA (nao sao zeros):",
+        *[
+            f"# - {nome}: {quantidade} registro(s) pendente(s)"
+            for nome, quantidade in auditoria_campos["campos_a_conferir"].items()
+        ],
         *[f"# - {x}" for x in sorted(alertas)],
         "# Pendencias: " + (", ".join(codigos_pendentes) or "conferir previa JSON"),
         "# FIM DO CABECALHO DO RASCUNHO - REGISTROS ABAIXO SAO PARCIAIS",
