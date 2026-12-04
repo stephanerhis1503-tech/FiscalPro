@@ -26,6 +26,7 @@ class EstadoTesteXML:
     datas_entrada: dict[str, str]
     classificacoes_credito_cte: dict[str, str]
     custeio_frete_cte_declarado: dict[str, str]
+    tipos_item_confirmados: dict[str, dict[str, str]]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -106,6 +107,20 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         if custeio != "NAO_INFORMADO":
             custeio_frete_cte_declarado[str(chave)] = custeio
 
+    tipos_item_confirmados: dict[str, dict[str, str]] = {}
+    classificacoes = payload.get("tipos_item_confirmados") or {}
+    if not isinstance(classificacoes, dict):
+        raise ValueError("TIPO_ITEM deve ser um mapa por chave NF-e")
+    for chave_nf, codigos in classificacoes.items():
+        if not re.fullmatch(r"\d{44}", str(chave_nf)) or not isinstance(codigos, dict):
+            raise ValueError("Chave NF-e ou lista de produtos da classificacao invalida")
+        if not codigos:
+            raise ValueError("Lista de produtos confirmados nao pode ser vazia")
+        for cod_item, tipo in codigos.items():
+            if not isinstance(cod_item, str) or not cod_item.strip() or tipo != "00":
+                raise ValueError("A confirmacao aceita somente mercadoria para revenda (00)")
+        tipos_item_confirmados[str(chave_nf)] = dict(codigos)
+
     datas: dict[str, str] = {}
     informadas = payload.get("datas_entrada") or {}
     if not isinstance(informadas, dict):
@@ -151,6 +166,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         cnpj=cnpj, competencia=competencia, uf=uf,
         datas_entrada=datas, classificacoes_credito_cte=classificacoes_credito_cte,
         custeio_frete_cte_declarado=custeio_frete_cte_declarado,
+        tipos_item_confirmados=tipos_item_confirmados,
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
