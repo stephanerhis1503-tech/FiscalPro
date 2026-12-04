@@ -58,6 +58,29 @@ def _data_emissao(data: str) -> str:
 TRATAMENTOS_CREDITO_CTE = frozenset({"NAO_CLASSIFICADO", "SEM_CREDITO", "CREDITO_A_CONFERIR"})
 
 
+def sugerir_ctes_credito_a_conferir(
+    documentos: Iterable[DocumentoXML],
+    classificacoes_atuais: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Seleciona CT-e autorizados e tomados, ainda sem tratamento declarado.
+
+    A mudanca de status nao confirma direito a credito, nao valida custeio e
+    nao altera D100/D190/E110 nem autoriza SPED TXT. Preserva as escolhas ja feitas.
+    """
+    atuais = classificacoes_atuais or {}
+    propostas: dict[str, str] = {}
+    for doc in documentos:
+        if (
+            doc.modelo == "57"
+            and doc.direcao == "ENTRADA"
+            and doc.situacao == "AUTORIZADA"
+            and atuais.get(doc.chave, "NAO_CLASSIFICADO") == "NAO_CLASSIFICADO"
+        ):
+            propostas[doc.chave] = "CREDITO_A_CONFERIR"
+    return propostas
+
+
+
 def criar_previa_cte(
     documento: DocumentoXML, tratamento_credito: str = "NAO_CLASSIFICADO",
 ) -> PreviaCTe:
