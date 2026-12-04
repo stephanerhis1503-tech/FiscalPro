@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from src.sped.gerador_xml_cte import PreviaCTe
 from src.sped.gerador_xml_inventario import DocumentoXML
@@ -190,3 +190,100 @@ def resumir_creditos_cte(analises: Iterable[TriagemCreditoCTe]) -> dict:
         "credito_apropriado": None,
         "observacao": "Estimativa condicionada; nao lancar em E110 sem documentos e aprovacao fiscal.",
     }
+
+
+def montar_painel_conferencia_cte(
+    ctes: Iterable[PreviaCTe],
+    triagens: Iterable[Mapping[str, object]],
+    *,
+    cnpj: str,
+    competencia: str,
+) -> str:
+    """Exibe CT-e por chave em uma aba somente leitura.
+
+    Dados fiscais do XML sao EVIDENCIA, nao campos homologados do D100/D190.
+    O painel nao toma decisoes, nao apropria credito e nao modifica a previa.
+    """
+    documentos = sorted(
+        list(ctes),
+        key=lambda c: (str(c.d100.get("DT_DOC", "")), str(c.d100.get("NUM_DOC", "")), c.chave),
+    )
+    mapa_triagem: dict[str, Mapping[str, object]] = {}
+    for t in triagens:
+        chave = t.get("chave", "")
+        if not isinstance(chave, str) or not chave or chave in mapa_triagem:
+            raise ValueError("Chave de triagem CT-e vazia ou duplicada")
+        mapa_triagem[chave] = t
+    chaves = {doc.chave for doc in documentos}
+    if len(chaves) != len(documentos):
+        raise ValueError("CT-e duplicado no painel")
+    if set(mapa_triagem) != chaves:
+        raise ValueError("Triagem CT-e nao corresponde a lista de documentos")
+
+    frete = sum((_dec(c.d100.get("VL_DOC", "")) for c in documentos), Decimal("0"))
+    destacado = sum((_dec(c.icms_destacado_xml) for c in documentos), Decimal("0"))
+    condicionado = sum((
+        _dec(mapa_triagem[c.chave]["credito_potencial"])
+        for c in documentos if mapa_triagem[c.chave].get("credito_potencial") is not None
+    ), Decimal("0"))
+    linhas = [
+        "CONFERENCIA ASSISTIDA DE CT-e - SOMENTE LEITURA / NAO TRANSMITIR",
+        f"Estabelecimento: {cnpj}  |  Competencia: {competencia}",
+        f"CT-e: {len(documentos)}  |  Frete documental: R$ {_moeda(frete).replace('.', ',')}",
+        f"ICMS destacado no XML: R$ {_moeda(destacado).replace('.', ',')}",
+        f"Credito potencial CONDICIONADO: R$ {_moeda(condicionado).replace('.', ',')}",
+        "ICMS efetivamente apropriado: NAO DEFINIDO (nenhum lancamento)",
+        "CST do CT-e no XML NAO e o CST validado para o D190 da filial.",
+        "Confirmacao financeira por declaracao NAO equivale a comprovante.",
+        "",
+    ]
+    if not documentos:
+        return "\n".join([*linhas, "Nenhum CT-e identificado nesta previa."])
+    for idx, doc in enumerate(documentos, 1):
+        t = mapa_triagem[doc.chave]
+        analitico = doc.d190[0] if doc.d190 else {}
+        data = str(doc.d100.get("DT_A_P") or "NAO CONFIRMADA")
+        situacao = str(t.get("situacao", "REVISAR"))
+        valor_potencial = t.get("credito_potencial")
+        potencial = (
+            f"R$ {str(valor_potencial).replace('.', ',')}"
+            if valor_potencial is not None else "NAO ESTIMADO"
+        )
+        custeio = t.get("custeio_frete", "NAO_INFORMADO")
+        nfe_relacionadas = list(doc.nfe_referenciadas)
+        linhas.extend([
+            "=" * 66,
+            f"{idx}. CT-e {doc.d100.get('NUM_DOC') or 'SEM NUMERO'} | {doc.chave}",
+            f"Emissao: {doc.d100.get('DT_DOC') or 'NAO INFORMADA'} | DT_A_P: {data}",
+            f"CFOP candidato D190: {analitico.get('CFOP') or 'REVISAR'}",
+            f"CST original do CT-e (XML): {analitico.get('CST_ORIGINAL_XML') or 'NAO IDENTIFICADO'}",
+            "CST para escrituração D190: PENDENTE DE CONFERENCIA",
+            f"Valor do frete: R$ {str(doc.d100.get('VL_DOC') or '0').replace('.', ',')}",
+            f"Base ICMS informada no XML: R$ {str(analitico.get('BASE_ICMS_XML') or 'NAO INFORMADA').replace('.', ',')}",
+            f"Aliquota informada no XML: {analitico.get('ALIQ_ICMS') or 'NAO INFORMADA'}%",
+            f"ICMS destacado no XML: R$ {str(doc.icms_destacado_xml).replace('.', ',')}",
+            f"Tratamento declarado: {doc.tratamento_credito}",
+            f"Triagem: {situacao} | Potencial: {potencial}",
+            f"Custeio do frete: {custeio} (comprovacao a verificar)",
+            f"NF-e referenciadas no CT-e: {len(nfe_relacionadas)}",
+            "Campos de base e credito no D100/D190: NAO HOMOLOGADOS",
+        ])
+        for chave_nfe in nfe_relacionadas:
+            linhas.append(f"  NF-e: {chave_nfe}")
+        if not nfe_relacionadas:
+            linhas.append("  ALERTA: CT-e sem chave NF-e vinculada.")
+        pendencias = t.get("verificacoes_pendentes") or []
+        alertas = t.get("impedimentos_ou_alertas") or []
+        if pendencias or alertas:
+            linhas.append("PENDENCIAS / ALERTAS DA TRIAGEM:")
+            linhas.extend(f"  - {v}" for v in [*pendencias, *alertas])
+        else:
+            linhas.append("Verificar documentalmente custeio, regime, operacao tributada e possiveis vedacoes.")
+        linhas.append("")
+    linhas.extend([
+        "=" * 66,
+        "PROXIMAS CONFERENCIAS: extratos de repasse, CT-e, NF-e vinculadas,",
+        "tomador efetivo, modalidade de pagamento, tributacao e eventuais estornos.",
+        "NENHUM CREDITO APROPRIADO; E110, D100/D190 E PVA DEFINITIVOS BLOQUEADOS.",
+    ])
+    return "\n".join(linhas)
