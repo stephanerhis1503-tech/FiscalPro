@@ -37,6 +37,7 @@ class DocumentoXML:
     tomador_papel: str = ""
     uf_inicio_prestacao: str = ""
     uf_fim_prestacao: str = ""
+    tipo_nf: str = ""  # tpNF do XML: 0=entrada, 1=saida; inclusive emissao propria
 
 
 @dataclass
@@ -121,6 +122,9 @@ def _parse_documento(
     numero = _campo(ide, "nNF") or _campo(ide, "nCT")
     modelo = _campo(ide, "mod")
     serie = _campo(ide, "serie")
+    tipo_nf = "" if transporte else _campo(ide, "tpNF")
+    if tipo_nf and tipo_nf not in {"0", "1"}:
+        raise ValueError("tpNF da NF-e invalido; esperado 0 (entrada) ou 1 (saida)")
     chave = re.sub(r"\D", "", inf.get("Id", ""))[-44:]
     if not re.fullmatch(r"\d{44}", chave):
         raise ValueError("Chave de acesso ausente ou invalida")
@@ -166,7 +170,10 @@ def _parse_documento(
         else:
             raise ValueError("CNPJ da empresa nao e o prestador nem o tomador do CT-e")
     elif emitente == cnpj:
-        direcao = "SAIDA"
+        # NF-e de entrada emitida pelo proprio depositante, por exemplo
+        # retorno simbolico de operador logistico (tpNF=0, CFOP 2.907).
+        # A mera titularidade da emissao NAO prova que seja venda/saida.
+        direcao = "ENTRADA" if tipo_nf == "0" else "SAIDA"
         uf_xml = _campo(emit, "enderEmit/UF")
     elif destinatario == cnpj:
         direcao = "ENTRADA"
@@ -237,6 +244,7 @@ def _parse_documento(
         data_entrada_efetiva=data_entrada_efetiva,
         tomador_cnpj=tomador_cnpj, tomador_papel=tomador_papel,
         uf_inicio_prestacao=uf_inicio, uf_fim_prestacao=uf_fim,
+        tipo_nf=tipo_nf,
     )
 
 
