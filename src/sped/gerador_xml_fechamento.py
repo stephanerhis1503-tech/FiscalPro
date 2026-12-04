@@ -143,14 +143,25 @@ def diagnosticar_pre_fechamento(
         tipos_pendentes = info_catalogo.get("qtd_tipos_pendentes")
         unidades_pendentes = info_catalogo.get("unidades_0190_descricao_pendente", [])
         if tipos_pendentes == 0:
-            mensagem_catalogo = "TIPO_ITEM dos produtos confirmado; catalogo interno e unidades pendentes de homologacao"
-            proxima_acao_catalogo = (
-                "Conciliar COD_ITEM com cadastro de estoque, conferir NCM/CEST e unidade 0190."
-                + (
-                    f" Unidades sem descricao: {', '.join(unidades_pendentes)}."
-                    if unidades_pendentes else ""
+            if unidades_pendentes:
+                mensagem_catalogo = (
+                    "TIPO_ITEM confirmado; descricao 0190 e codigos internos "
+                    "pendentes de conferencia"
                 )
-            )
+                proxima_acao_catalogo = (
+                    "Confirmar descricoes das unidades "
+                    + ", ".join(unidades_pendentes)
+                    + "; depois conciliar COD_ITEM do XML com cadastro interno, NCM/CEST e estoque."
+                )
+            else:
+                mensagem_catalogo = (
+                    "TIPO_ITEM e descricoes 0190 confirmados; "
+                    "catalogo interno ainda nao conciliado"
+                )
+                proxima_acao_catalogo = (
+                    "Conferir se COD_ITEM da NF-e equivale ao codigo interno do "
+                    "estoque da filial; validar NCM/CEST e demais dados do 0200."
+                )
         else:
             mensagem_catalogo = "Codigos de produtos, unidades e tipo de item ainda nao homologados"
             proxima_acao_catalogo = "Conciliar codigos das NF-e com cadastro interno e conferir NCM, unidade e TIPO_ITEM."
