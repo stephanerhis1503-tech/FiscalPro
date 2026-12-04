@@ -277,6 +277,14 @@ def montar_previa_sped_xml(
             if total is None:
                 raise ValueError("ICMSTot ausente")
             entrada = doc.direcao == "ENTRADA"
+            # Retorno simbolico 2.907 na emissao propria: nao equivale
+            # a uma compra, venda, movimentacao fisica ou credito.
+            retorno_simbolico = (
+                entrada and doc.emitente == inventario.cnpj_empresa
+                and doc.tipo_nf == "0"
+                and all(_campo(item, "prod/CFOP") == "2907" for item in inf.findall("det"))
+                and bool(inf.findall("det"))
+            )
             v_nf = _valor(_campo(total, "vNF"))
             v_icms = _valor(_campo(total, "vICMS"))
             if entrada:
@@ -288,7 +296,7 @@ def montar_previa_sped_xml(
 
             c100 = {
                 "REG": "C100", "IND_OPER": "0" if entrada else "1",
-                "IND_EMIT": "1" if entrada else "0",
+                "IND_EMIT": "0" if doc.emitente == inventario.cnpj_empresa else "1",
                 "COD_PART": cod_part, "COD_MOD": doc.modelo,
                 "COD_SIT": "00" if doc.situacao == "AUTORIZADA" else "REVISAR",
                 "SER": doc.serie, "NUM_DOC": doc.numero, "CHV_NFE": doc.chave,
@@ -315,6 +323,13 @@ def montar_previa_sped_xml(
                     if referencia.text and len(referencia.text.strip()) == 44
                     and referencia.text.strip().isdigit()
                 })
+            if retorno_simbolico:
+                registro.alertas.append(
+                    "RETORNO_SIMBOLICO_2907: NF-e propria de entrada do "
+                    "operador logistico. Conferir regime especial, vinculo "
+                    "com venda, data de entrada e escrituracao; sem compra, "
+                    "credito ou movimentacao fisica automatica."
+                )
             if entrada and not doc.data_entrada_efetiva:
                 registro.alertas.append("Data efetiva de entrada sem confirmacao; C100 incompleto")
             if doc.situacao != "AUTORIZADA":
@@ -379,7 +394,7 @@ def montar_previa_sped_xml(
                         "REG": "C170", "NUM_ITEM": det.get("nItem", str(idx)),
                         "COD_ITEM": cod_prod, "QTD": _campo(prod, "qCom"),
                         "UNID": unidade, "VL_ITEM": _moeda(valor_merc),
-                        "VL_DESC": _moeda(valor_desc), "IND_MOV": "0",
+                        "VL_DESC": _moeda(valor_desc), "IND_MOV": "1" if retorno_simbolico else "0",
                         "CST_ICMS": cst, "CFOP": cfop,
                         "ALIQ_ICMS": aliquota,
                         "VL_BC_ICMS": _moeda(_valor(imp["VL_BC_ICMS"])),
