@@ -170,8 +170,8 @@ def aplicar_tipos_item_confirmados(
         "codigo_interno_conciliado": False,
         "catalogo_homologado": False,
         "observacao": (
-            "TIPO_ITEM confirmado pelo usuario na previa. "
-            "COD_ITEM interno, unidade 0190, NCM/CEST e cadastro do estoque "
-            "ainda precisam de conciliacao; nao gera TXT."
+            "TIPO_ITEM declarado no lote; a descricao 0190 fica pendente apenas "
+            "quando nao foi confirmada. Validar correspondencia COD_ITEM com "
+            "cadastro interno, NCM/CEST e estoque antes da homologacao; nao gera TXT."
         ),
     }
