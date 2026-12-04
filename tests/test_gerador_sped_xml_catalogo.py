@@ -134,3 +134,65 @@ def test_0190_unidade_confirmada_mensagem_nao_diz_que_descricao_pendente(tmp_pat
     assert "pendentes de homologacao" not in pend.mensagem
     assert "COD_ITEM" in pend.proxima_acao
     assert fechamento.pronto_para_txt is False
+
+
+def test_catalogo_olist_compartilhado_18_skus_confere_sem_liberar_txt(tmp_path):
+    from src.sped.gerador_xml_catalogo import (
+        aplicar_descricoes_unidades_confirmadas,
+        conferir_catalogo_olist_compartilhado,
+    )
+    p=montar(tmp_path)
+    aplicar_descricoes_unidades_confirmadas(p, {"UNID":"UNIDADE"})
+    codigos=codigos_revenda_transferencia(p,CHAVE)
+    p.diagnostico_catalogo=aplicar_tipos_item_confirmados(
+        p,{CHAVE:dict.fromkeys(codigos,"00")}
+    )
+    evidencia={
+        "cnpj_estabelecimento":CNPJ,
+        "origem":"OLIST_ERP_COMPARTILHADO",
+        "filial_utiliza_mesmos_skus":True,
+        "arquivo_fonte":"cadastro_olist.xls",
+        "itens":{
+            prod["COD_ITEM"]:{
+                "ean":prod["COD_BARRA"],"ncm":prod["COD_NCM"],
+                "cest":prod["CEST"],"unidade":"UN","situacao":"Ativo",
+            } for prod in p.produtos_0200
+        }
+    }
+    p.diagnostico_catalogo=conferir_catalogo_olist_compartilhado(p,evidencia)
+    assert p.diagnostico_catalogo["qtd_skus_conciliados_olist"]==18
+    assert p.diagnostico_catalogo["qtd_produtos_nao_conciliados_olist"]==0
+    assert p.diagnostico_catalogo["codigo_interno_conciliado"] is True
+    assert p.diagnostico_catalogo["catalogo_homologado"] is False
+    assert p.apto_gerar_txt is False
+
+
+def test_catalogo_olist_nao_aceita_outro_cnpj_ou_ean_falso(tmp_path):
+    from src.sped.gerador_xml_catalogo import (
+        aplicar_descricoes_unidades_confirmadas,
+        conferir_catalogo_olist_compartilhado,
+    )
+    p=montar(tmp_path)
+    aplicar_descricoes_unidades_confirmadas(p, {"UNID":"UNIDADE"})
+    codigos=codigos_revenda_transferencia(p,CHAVE)
+    p.diagnostico_catalogo=aplicar_tipos_item_confirmados(
+        p,{CHAVE:dict.fromkeys(codigos,"00")}
+    )
+    evidencia={
+        "cnpj_estabelecimento":"11111111000111",
+        "origem":"OLIST_ERP_COMPARTILHADO",
+        "filial_utiliza_mesmos_skus":True,
+        "arquivo_fonte":"catalogo.xls",
+        "itens":{},
+    }
+    with pytest.raises(ValueError):
+        conferir_catalogo_olist_compartilhado(p,evidencia)
+    evidencia["cnpj_estabelecimento"]=CNPJ
+    evidencia["itens"]={prod["COD_ITEM"]:{
+        "ean":"CODIGO_ERRADO","ncm":prod["COD_NCM"],"cest":prod["CEST"],
+        "unidade":"UN","situacao":"Ativo"
+    } for prod in p.produtos_0200}
+    diag=conferir_catalogo_olist_compartilhado(p,evidencia)
+    assert diag["qtd_skus_conciliados_olist"]==0
+    assert diag["qtd_produtos_nao_conciliados_olist"]==18
+    assert diag["catalogo_homologado"] is False
