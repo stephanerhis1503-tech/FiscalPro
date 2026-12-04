@@ -122,3 +122,31 @@ def test_aliquota_d190_formatada_com_virgula():
     linha = next(x for x in texto.splitlines() if x.startswith("|D190|"))
     assert "|2353|12|" in linha or "|2353|12,00|" in linha
     assert "12.00" not in linha
+
+
+def test_diagnostico_campos_pendentes_cte_sem_supor_zeros():
+    from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
+    p = previa()
+    d = diagnosticar_campos_txt_rascunho(p)
+    assert d["apto_pva"] is False
+    assert d["campos_a_conferir"]["0000.COD_FIN"] == 1
+    assert d["campos_a_conferir"]["D100.TP_CTE"] == 1
+    assert d["campos_a_conferir"]["D100.COD_MUN_ORIG"] == 1
+    assert d["campos_a_conferir"]["D190.CST_ICMS"] == 1
+    assert d["campos_a_conferir"]["D190.VL_ICMS"] == 1
+    texto = montar_rascunho_txt(p)
+    assert "# - D190.CST_ICMS: 1 registro(s) pendente(s)" in texto
+    assert "|E110|" not in texto
+
+
+def test_diagnostico_nao_aponta_municipios_cte_preenchidos():
+    from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
+    p = previa()
+    p["transportes_d100"][0]["d100"].update({
+        "TP_CTE": "0", "COD_MUN_ORIG": "3509205", "COD_MUN_DEST": "3550308"
+    })
+    d = diagnosticar_campos_txt_rascunho(p)
+    assert "D100.TP_CTE" not in d["campos_a_conferir"]
+    assert "D100.COD_MUN_ORIG" not in d["campos_a_conferir"]
+    assert "D100.COD_MUN_DEST" not in d["campos_a_conferir"]
+    assert d["campos_a_conferir"]["D190.CST_ICMS"] == 1
