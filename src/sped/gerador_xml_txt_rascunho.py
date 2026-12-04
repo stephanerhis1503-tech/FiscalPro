@@ -103,14 +103,14 @@ def _valor(valor: object, campo: str, alertas: set[str]) -> str:
         return ""
     if any(c in raw for c in ("|", "\r", "\n", "\x00")):
         raise ValueError(f"Caracter proibido em {campo}")
-    if campo in _DECIMAL_FIELDS or campo in _QTD_FIELDS or campo in _ALIQUOTA_FIELDS:
+    if campo in _DECIMAL_FIELDS or campo in _QTD_FIELDS or campo in _ALIQUOTA_FIELDS or campo in CAMPOS_E110_SAIDA:
         try:
             d = Decimal(raw.replace(",", "."))
         except (InvalidOperation, ValueError) as exc:
             raise ValueError(f"Campo {campo} numerico invalido: {raw!r}") from exc
         if not d.is_finite() or d < 0:
             raise ValueError(f"Campo {campo} numerico invalido")
-        if campo in _DECIMAL_FIELDS:
+        if campo in _DECIMAL_FIELDS or campo in CAMPOS_E110_SAIDA:
             if d != d.quantize(Decimal("0.01")):
                 raise ValueError(f"Campo {campo}: mais de duas casas decimais")
             return format(d, ".2f").replace(".", ",")
