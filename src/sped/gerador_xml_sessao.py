@@ -28,6 +28,7 @@ class EstadoTesteXML:
     custeio_frete_cte_declarado: dict[str, str]
     tipos_item_confirmados: dict[str, dict[str, str]]
     descricoes_unidades_confirmadas: dict[str, str]
+    conferencia_catalogo_olist: dict[str, object]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -134,6 +135,19 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
             raise ValueError("Descricao da unidade 0190 invalida")
         descricoes_unidades_confirmadas[unidade] = descricao.strip()
 
+    conferencia_catalogo_olist = payload.get("conferencia_catalogo_olist") or {}
+    if not isinstance(conferencia_catalogo_olist, dict):
+        raise ValueError("Evidencia de catalogo Olist deve ser objeto")
+    if conferencia_catalogo_olist:
+        if conferencia_catalogo_olist.get("cnpj_estabelecimento") != cnpj:
+            raise ValueError("Evidencia Olist pertence a outro estabelecimento")
+        if conferencia_catalogo_olist.get("origem") != "OLIST_ERP_COMPARTILHADO":
+            raise ValueError("Origem de evidencia Olist desconhecida")
+        if conferencia_catalogo_olist.get("filial_utiliza_mesmos_skus") is not True:
+            raise ValueError("Evidencia exige declaracao explicita de SKUs compartilhados")
+        if not isinstance(conferencia_catalogo_olist.get("itens"), dict):
+            raise ValueError("Itens de evidencia Olist invalidos")
+
     datas: dict[str, str] = {}
     informadas = payload.get("datas_entrada") or {}
     if not isinstance(informadas, dict):
@@ -181,6 +195,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         custeio_frete_cte_declarado=custeio_frete_cte_declarado,
         tipos_item_confirmados=tipos_item_confirmados,
         descricoes_unidades_confirmadas=descricoes_unidades_confirmadas,
+        conferencia_catalogo_olist=conferencia_catalogo_olist,
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
