@@ -75,7 +75,7 @@ def analisar_credito_cte(
             "O tomador informou que o frete e descontado dos repasses do marketplace; extrato nao analisado."
         )
         pendencias.append(
-            "Obter demonstrativo financeiro da plataforma que comprove desconto do frete suportado pelo tomador."
+            "Obter extrato ou demonstrativo financeiro da plataforma que comprove o desconto do frete suportado pelo tomador."
         )
     nfe_relacionadas = list(cte.nfe_referenciadas)
     resultado = TriagemCreditoCTe(
