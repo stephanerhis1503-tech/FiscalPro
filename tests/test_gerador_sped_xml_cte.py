@@ -296,3 +296,45 @@ def test_d100_municipios_ausentes_nao_sao_inventados(tmp_path: Path):
         "cMunIni/cMunFim" in s
         for s in previa.transportes_d100[0].observacoes
     )
+
+
+def test_painel_cte_apresenta_evidencias_e_pendencias_sem_apropriar(tmp_path: Path):
+    from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    (tmp_path / "saida.xml").write_bytes(nfe_saida())
+    res = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        datas_entrada_confirmadas={CHAVE_CTE: "25/11/2026"},
+        creditos_cte_classificados={CHAVE_CTE: "CREDITO_A_CONFERIR"},
+        custeio_frete_cte_declarado={CHAVE_CTE: "DESCONTO_REPASSE_DECLARADO"},
+    )
+    painel = montar_painel_conferencia_cte(
+        res.transportes_d100, res.triagem_creditos_cte,
+        cnpj=res.cnpj, competencia=res.competencia,
+    )
+    assert "CT-e 177224433" in painel
+    assert CHAVE_CTE in painel and CHAVE_NFE in painel
+    assert "DT_A_P: 25112026" in painel
+    assert "CST original do CT-e (XML): 00" in painel
+    assert "CST para escrituração D190: PENDENTE" in painel
+    assert "R$ 26,05" in painel and "R$ 3,13" in painel
+    assert "POTENCIAL_CONDICIONADO" in painel
+    assert "DESCONTO_REPASSE_DECLARADO" in painel
+    assert "extrato" in painel.lower()
+    assert "NENHUM CREDITO APROPRIADO" in painel
+    assert res.transportes_d100[0].d100["VL_ICMS"] == "REVISAR_CREDITO"
+    assert res.resumo_creditos_cte["credito_apropriado"] is None
+    assert res.apto_gerar_txt is False
+
+
+def test_painel_cte_sem_documentos_e_triagem_divergente():
+    import pytest
+    from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
+    vazio = montar_painel_conferencia_cte([], [], cnpj=EMPRESA, competencia="11/2026")
+    assert "Nenhum CT-e identificado" in vazio
+    assert "ICMS efetivamente apropriado: NAO DEFINIDO" in vazio
+    with pytest.raises(ValueError, match="nao corresponde"):
+        montar_painel_conferencia_cte(
+            [], [{"chave": CHAVE_CTE}],
+            cnpj=EMPRESA, competencia="11/2026",
+        )
