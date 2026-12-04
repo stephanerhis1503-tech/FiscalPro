@@ -34,8 +34,8 @@ jobs:
           python -m pip install -r requirements.txt pytest
       - name: Sintaxe e imports da interface
         run: |
-          python -m compileall -q src/sped/gerador_xml_inventario.py src/sped/gerador_xml_previa.py src/sped/gerador_xml_apuracao.py src/sped/gerador_xml_cte.py src/sped/gerador_xml_fechamento.py src/sped/gerador_xml_cadastro.py src/sped/gerador_xml_sessao.py src/sped/gerador_xml_datas_cte.py src/ui/janela_gerador_sped_xml.py src/ui/janela_principal.py
+          python -m compileall -q src/sped/gerador_xml_inventario.py src/sped/gerador_xml_previa.py src/sped/gerador_xml_apuracao.py src/sped/gerador_xml_cte.py src/sped/gerador_xml_fechamento.py src/sped/gerador_xml_cadastro.py src/sped/gerador_xml_sessao.py src/sped/gerador_xml_datas_cte.py src/sped/gerador_xml_pre_apuracao_e110.py src/ui/janela_gerador_sped_xml.py src/ui/janela_principal.py
       - name: Verificar abertura isolada sem banco principal
         run: python tools/abrir_gerador_sped_xml_teste.py --smoke
       - name: Testes gerador XML e bloqueio de TXT
-        run: python -m pytest -q tests/test_gerador_sped_xml_inventario.py tests/test_gerador_sped_xml_previa.py tests/test_gerador_sped_xml_apuracao.py tests/test_gerador_sped_xml_cte.py tests/test_gerador_sped_xml_fechamento.py tests/test_gerador_sped_xml_cadastro.py tests/test_gerador_sped_xml_sessao.py tests/test_gerador_sped_xml_datas_cte.py
+        run: python -m pytest -q tests/test_gerador_sped_xml_inventario.py tests/test_gerador_sped_xml_previa.py tests/test_gerador_sped_xml_apuracao.py tests/test_gerador_sped_xml_cte.py tests/test_gerador_sped_xml_fechamento.py tests/test_gerador_sped_xml_cadastro.py tests/test_gerador_sped_xml_sessao.py tests/test_gerador_sped_xml_datas_cte.py tests/test_gerador_sped_xml_pre_apuracao_e110.py
