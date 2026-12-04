@@ -60,6 +60,13 @@ _DECIMAL_FIELDS = frozenset(
 )
 _QTD_FIELDS = {"QTD", "QUANT_BC_PIS", "QUANT_BC_COFINS"}
 _ALIQUOTA_FIELDS = {"ALIQ_ICMS", "ALIQ_ST", "ALIQ_IPI", "ALIQ_PIS", "ALIQ_COFINS", "ALIQ_PIS_QUANT", "ALIQ_COFINS_QUANT"}
+_PIS_COFINS_C100 = frozenset({"VL_PIS", "VL_COFINS", "VL_PIS_ST", "VL_COFINS_ST"})
+_PIS_COFINS_C170 = frozenset({
+    "CST_PIS", "VL_BC_PIS", "ALIQ_PIS_QUANT", "QUANT_BC_PIS",
+    "ALIQ_PIS", "VL_PIS", "CST_COFINS", "VL_BC_COFINS",
+    "ALIQ_COFINS_QUANT", "QUANT_BC_COFINS", "ALIQ_COFINS", "VL_COFINS",
+})
+
 
 
 def _dados(preview) -> Mapping[str, object]:
@@ -110,7 +117,18 @@ def _linha(reg: str, fonte: Mapping[str, object] | None,
     dados = fonte or {}
     if not isinstance(dados, Mapping):
         raise ValueError(f"Registro {reg} nao contem objeto")
-    valores = [_valor(dados.get(c), c, alertas) for c in campos]
+    # EFD-ICMS/IPI: manter campos PIS/COFINS vazios sem alterar
+    # os valores capturados dos XMLs na previa usada para auditoria.
+    if reg == "C100":
+        campos_sem_informar = _PIS_COFINS_C100
+    elif reg == "C170":
+        campos_sem_informar = _PIS_COFINS_C170
+    else:
+        campos_sem_informar = frozenset()
+    valores = [
+        "" if c in campos_sem_informar else _valor(dados.get(c), c, alertas)
+        for c in campos
+    ]
     return "|" + "|".join([reg, *valores]) + "|"
 
 
@@ -141,7 +159,13 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
         faltantes["0000.CADASTRO_EFD"] = 1
     # COD_FIN em branco por seguranca ate verificacao de original/retificadora.
     faltantes["0000.COD_FIN"] = 1
-    d190_criticos = ("CST_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS")
+    d190_criticos = ("CST_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC")
+    for documento in documentos:
+        for analitico in documento.get("c190") or []:
+            valor = analitico.get("VL_RED_BC")
+            if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
+                nome = "C190.VL_RED_BC"
+                faltantes[nome] = faltantes.get(nome, 0) + 1
     for transporte in transportes:
         if not isinstance(transporte, Mapping):
             raise ValueError("CT-e malformado na previa")
@@ -199,6 +223,7 @@ def montar_rascunho_txt(preview) -> str:
     alertas.add("COD_FIN do 0000 NAO confirmado; campo em branco")
     alertas.add("Dados de participacao 0150 devem ser completados e validados")
     alertas.add("D100/D190 de CT-e: ICMS a apropriar/CST ainda sob revisao")
+    alertas.add("Campos PIS/COFINS C100/C170 mantidos vazios na EFD-ICMS/IPI; valores preservados na previa JSON")
     alertas.add("E110, ajustes, DIFAL, demais blocos e encerramentos 9 NAO gerados")
     alertas.add("Nao importar no PVA, nao assinar, nao transmitir")
 
