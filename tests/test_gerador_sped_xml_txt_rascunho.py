@@ -113,3 +113,12 @@ def test_cadastro_de_outra_empresa_rejeitado():
     p["cadastro_preliminar"]["cnpj_empresa"] = "99999999000199"
     with pytest.raises(ValueError, match="CNPJ"):
         montar_rascunho_txt(p)
+
+
+def test_aliquota_d190_formatada_com_virgula():
+    p = previa()
+    p["transportes_d100"][0]["d190"][0]["ALIQ_ICMS"] = "12.00"
+    texto = montar_rascunho_txt(p)
+    linha = next(x for x in texto.splitlines() if x.startswith("|D190|"))
+    assert "|2353|12|" in linha or "|2353|12,00|" in linha
+    assert "12.00" not in linha
