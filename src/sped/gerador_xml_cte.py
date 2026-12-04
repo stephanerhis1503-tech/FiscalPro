@@ -116,6 +116,17 @@ def criar_previa_cte(
     imposto_doc = _monetario(_campo(grupo_icms, "vICMS"))
     ini = documento.uf_inicio_prestacao
     fim = documento.uf_fim_prestacao
+    tipo_cte = _campo(ide, "tpCTe")
+    if tipo_cte and tipo_cte not in {"0", "1", "2", "3", "4", "5", "6"}:
+        raise ValueError("tpCTe invalido no XML")
+    municipio_inicio = _campo(ide, "cMunIni")
+    municipio_fim = _campo(ide, "cMunFim")
+    # Nao deduzir municipio apenas pela UF ou endereco do transportador.
+    for campo, valor in (
+        ("cMunIni", municipio_inicio), ("cMunFim", municipio_fim)
+    ):
+        if valor and not re.fullmatch(r"\\d{7}", valor):
+            raise ValueError(f"{campo} invalido no CT-e")
     # 1353: transporte tomado internamente por comercio;
     # 2353: transporte tomado em prestacao interestadual por comercio.
     # Somente candidato, revisar a atividade do estabelecimento e CFOP.
@@ -134,6 +145,9 @@ def criar_previa_cte(
         "COD_MOD": "57", "COD_SIT": situacao,
         "SER": documento.serie, "NUM_DOC": documento.numero,
         "CHV_CTE": documento.chave, "DT_DOC": _data_emissao(documento.emissao),
+        "TP_CTE": tipo_cte,
+        "COD_MUN_ORIG": municipio_inicio,
+        "COD_MUN_DEST": municipio_fim,
         "DT_A_P": _data_emissao(documento.data_entrada_efetiva) if documento.data_entrada_efetiva else "",
         "VL_DOC": valor_total,
         "VL_BC_ICMS": "REVISAR_CREDITO",
@@ -179,6 +193,10 @@ def criar_previa_cte(
         avisos.append("CT-e nao tomado pelo estabelecimento; conferir sentido da operacao.")
     if not ini or not fim:
         avisos.append("UF de inicio ou fim da prestacao ausente.")
+    if not municipio_inicio or not municipio_fim:
+        avisos.append("Municipios de origem/destino (cMunIni/cMunFim) ausentes no CT-e; D100 pendente.")
+    if not tipo_cte:
+        avisos.append("Tipo do CT-e (tpCTe) nao informado no XML; D100 pendente.")
     if not chaves_nfe:
         avisos.append("Sem chaves NF-e vinculadas no CT-e.")
     if situacao != "00":
