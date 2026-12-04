@@ -110,6 +110,8 @@ class PreviaSpedXML:
     participantes_0150: list[dict[str, str]] = field(default_factory=list)
     unidades_0190: list[dict[str, str]] = field(default_factory=list)
     produtos_0200: list[dict[str, str]] = field(default_factory=list)
+    tipos_item_confirmados: dict[str, dict[str, str]] = field(default_factory=dict)
+    diagnostico_catalogo: dict[str, object] = field(default_factory=dict)
     documentos: list[DocumentoPrevia] = field(default_factory=list)
     transportes_d100: list[PreviaCTe] = field(default_factory=list)
     conciliacao_cte: dict[str, object] = field(default_factory=dict)
@@ -141,6 +143,8 @@ class PreviaSpedXML:
                 "participantes_0150": self.participantes_0150,
                 "unidades_0190": self.unidades_0190,
                 "produtos_0200": self.produtos_0200,
+                "tipos_item_confirmados": self.tipos_item_confirmados,
+                "diagnostico_catalogo": self.diagnostico_catalogo,
                 "documentos": [asdict(d) for d in self.documentos],
                 "transportes_d100": [asdict(d) for d in self.transportes_d100],
                 "conciliacao_cte": self.conciliacao_cte,
