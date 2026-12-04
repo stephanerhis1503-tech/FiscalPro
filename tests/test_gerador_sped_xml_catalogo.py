@@ -80,3 +80,29 @@ def test_tipo_item_confirma_mesmo_com_data_entrada_ainda_pendente(tmp_path):
     assert not resultado["catalogo_homologado"]
     assert all(prod["TIPO_ITEM"] == "00" for prod in previa.produtos_0200)
     assert not previa.apto_gerar_txt
+
+
+def test_descricao_unid_confirmada_preserva_tipo00_e_nao_homologa(tmp_path):
+    from src.sped.gerador_xml_catalogo import aplicar_descricoes_unidades_confirmadas
+    p=montar(tmp_path)
+    codigos=codigos_revenda_transferencia(p,CHAVE)
+    info=aplicar_descricoes_unidades_confirmadas(p,{"UNID":"UNIDADE"})
+    p.diagnostico_catalogo=aplicar_tipos_item_confirmados(p,{CHAVE:dict.fromkeys(codigos,"00")})
+    assert p.unidades_0190==[{"REG":"0190","UNID":"UNID","DESCR":"UNIDADE"}]
+    assert p.diagnostico_catalogo["unidades_0190_descricao_pendente"] == []
+    assert p.diagnostico_catalogo["qtd_descricoes_0190_confirmadas"] == 1
+    assert p.diagnostico_catalogo["codigo_interno_conciliado"] is False
+    assert p.diagnostico_catalogo["catalogo_homologado"] is False
+    assert info["catalogo_homologado"] is False
+    assert p.apto_gerar_txt is False
+    dados=json.loads(p.salvar_json(tmp_path/"teste_saida.json").read_text(encoding="utf-8"))
+    assert dados["descricoes_unidades_confirmadas"] == {"UNID":"UNIDADE"}
+
+
+def test_descricao_unid_revisar_ou_unidade_desconhecida_rejeitada(tmp_path):
+    from src.sped.gerador_xml_catalogo import aplicar_descricoes_unidades_confirmadas
+    p=montar(tmp_path)
+    for informadas in ({"UNID":"REVISAR"},{"UNID":""},{"CAIXA":"CAIXA"}):
+        with pytest.raises(ValueError):
+            aplicar_descricoes_unidades_confirmadas(p,informadas)
+    assert p.unidades_0190[0]["DESCR"] == "REVISAR"
