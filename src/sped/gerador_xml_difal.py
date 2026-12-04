@@ -196,6 +196,7 @@ def formatar_painel_difal_nfe(
     *,
     cnpj: str,
     competencia: str,
+    uf_origem: str = "A CONFERIR",
 ) -> str:
     """Texto legivel de conferencia, preservado na previa JSON."""
     itens = sorted(list(triagens), key=lambda x: (str(x["uf_destino"]), str(x["numero"]), str(x["chave"])))
@@ -243,10 +244,10 @@ def formatar_painel_difal_nfe(
         "Arquivo TXT definitivo permanece bloqueado para PVA/transmissao.",
         "",
         formatar_checklist_e300_e310(
-            preparar_memoria_e300_e310_por_uf(itens, uf_origem="SP" if cnpj == "68119724000273" else "A CONFERIR"),
+            preparar_memoria_e300_e310_por_uf(itens, uf_origem=uf_origem),
         ),
     ]
-    return "\\n".join(linhas)
+    return "\n".join(linhas)
 
 
 def preparar_memoria_e300_e310_por_uf(
