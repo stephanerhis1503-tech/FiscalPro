@@ -53,6 +53,44 @@ def checklist_e110(registro: Mapping[str, str]) -> list[dict[str, str]]:
     ]
 
 
+
+def formatar_checklist_e110_para_tela(memoria: Mapping[str, object]) -> str:
+    """Representacao somente leitura do checklist, sem apuracao de tributo."""
+    registro = memoria.get("registro_e110_candidato", {})
+    itens = memoria.get("checklist_conferencia_e110", [])
+    if not isinstance(registro, Mapping) or not isinstance(itens, list):
+        raise ValueError("Memoria E110 invalida para exibicao")
+    confirmados = sum(1 for item in itens if item["situacao"] == "CONFIRMADO")
+    linhas = [
+        "BLOCO E - CHECKLIST DOCUMENTAL DO E110 (SOMENTE CONFERENCIA)",
+        f"Campos declarados: {confirmados} de {len(CAMPOS_E110_SAIDA)}",
+        "Declarado nao significa homologado. Campos vazios NAO sao zero.",
+        "Nenhum valor aqui autoriza credito de CT-e, calculo de recolhimento ou PVA.",
+        "",
+    ]
+    for item in itens:
+        campo = item["campo"]
+        valor = registro.get(campo) or ""
+        exibir_valor = f"R$ {str(valor).replace('.', ',')}" if valor else "NAO INFORMADO"
+        linhas.extend((
+            f"{campo} - {item['situacao']} | {exibir_valor}",
+            f"  Conferir: {item['conferencia']}",
+            "",
+        ))
+    saidas = memoria.get("icms_saida_xml_para_conferencia")
+    cte = memoria.get("credito_cte_potencial_nao_apropriado")
+    linhas.extend((
+        "VALORES DOCUMENTAIS (NAO LEVAR AUTOMATICAMENTE AO E110):",
+        "ICMS destacado nas saidas: "
+        + (f"R$ {str(saidas).replace('.', ',')}" if saidas is not None else "NAO INFORMADO"),
+        "ICMS potencial de CT-e, NAO APROPRIADO: "
+        + (f"R$ {str(cte).replace('.', ',')}" if cte is not None else "NAO INFORMADO"),
+        "",
+        "SPED TXT DEFINITIVO BLOQUEADO. Conferir E111/E116, demais blocos e PVA.",
+    ))
+    return "\n".join(linhas)
+
+
 def _confirmar_valor(texto: object, campo: str) -> str:
     if isinstance(texto, bool) or texto is None:
         raise ValueError(f"{campo}: valor nao declarado")
