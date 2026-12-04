@@ -133,3 +133,17 @@ def test_retomada_recusa_tipo_item_nao_confirmado(tmp_path: Path):
     payload["tipos_item_confirmados"] = {CHAVE: {"CAP-488VM": "01"}}
     with pytest.raises(ValueError):
         carregar_estado_teste(escrever(tmp_path, payload))
+
+
+def test_retomada_descricao_unidade_0190_sem_assumir_homologacao(tmp_path: Path):
+    payload = base()
+    payload["descricoes_unidades_confirmadas"] = {"UNID": "UNIDADE"}
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.descricoes_unidades_confirmadas == {"UNID":"UNIDADE"}
+
+
+def test_retomada_descricao_0190_ainda_revisar_nao_e_confirmacao(tmp_path: Path):
+    payload = base()
+    payload["descricoes_unidades_confirmadas"] = {"UNID": "REVISAR"}
+    with pytest.raises(ValueError):
+        carregar_estado_teste(escrever(tmp_path, payload))
