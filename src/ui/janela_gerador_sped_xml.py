@@ -22,7 +22,7 @@ from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
-    aplicar_descricoes_unidades_confirmadas,
+    aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
 )
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
@@ -53,6 +53,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.custeio_frete_cte_declarado: dict[str, str] = {}
         self.tipos_item_confirmados: dict[str, dict[str, str]] = {}
         self.descricoes_unidades_confirmadas: dict[str, str] = {}
+        self.conferencia_catalogo_olist: dict[str, object] = {}
         self.previa: PreviaSpedXML | None = None
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
@@ -302,6 +303,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             resultado.diagnostico_catalogo = aplicar_tipos_item_confirmados(
                 resultado, self.tipos_item_confirmados,
             )
+            resultado.diagnostico_catalogo = conferir_catalogo_olist_compartilhado(
+                resultado, self.conferencia_catalogo_olist,
+            )
+            resultado.conferencia_catalogo_olist = dict(self.conferencia_catalogo_olist)
         except ValueError as exc:
             self._invalidar_previa()
             messagebox.showerror("Classificacao de produtos invalida", str(exc), parent=self)
@@ -377,6 +382,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"CT-e com credito potencial condicionado: {credito_fretes.get('qtd_credito_potencial_condicionado', 0)}\n"
             f"CT-e com desconto nos repasses declarado: {credito_fretes.get('qtd_custeio_desconto_repasses_declarado', 0)} (comprovacao pendente)\n"
             f"Produtos 0200 com TIPO_ITEM 00 confirmado: {resultado.diagnostico_catalogo.get('qtd_itens_tipo_00_confirmados', 0)}\n"
+            f"Catalogo compartilhado Olist: {resultado.diagnostico_catalogo.get('qtd_skus_conciliados_olist', 0)} SKU(s) conciliados, {resultado.diagnostico_catalogo.get('qtd_produtos_nao_conciliados_olist', 0)} divergencia(s)\n"
             f"Unidades 0190 sem descricao homologada: {', '.join(resultado.diagnostico_catalogo.get('unidades_0190_descricao_pendente', [])) or 'nenhuma'}\n"
             f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
             f"ICMS saidas C190 (memoria documental): R$ {previa_e110['total_icms_c190_saidas_xml']}\n"
@@ -779,6 +785,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
         self.tipos_item_confirmados.update(estado.tipos_item_confirmados)
         self.descricoes_unidades_confirmadas.update(estado.descricoes_unidades_confirmadas)
+        self.conferencia_catalogo_olist = dict(estado.conferencia_catalogo_olist)
         if self.previa is not None:
             self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
         self.status_var.set(
