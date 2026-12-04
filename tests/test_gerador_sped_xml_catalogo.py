@@ -116,5 +116,21 @@ def test_diagnostico_reconhece_18_tipos_confirmados_mas_mantem_catalogo_bloquead
     fechamento=diagnosticar_pre_fechamento(p)
     pend=next(x for x in fechamento.pendencias if x.codigo=="CATALOGO_NAO_CONFERIDO")
     assert "TIPO_ITEM dos produtos confirmado" in pend.mensagem
-    assert "UNID" in pend.proxima_acao
+    assert "descricao 0190" in pend.mensagem and "UNID" in pend.proxima_acao
+    assert fechamento.pronto_para_txt is False
+
+
+def test_0190_unidade_confirmada_mensagem_nao_diz_que_descricao_pendente(tmp_path):
+    from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
+    from src.sped.gerador_xml_catalogo import aplicar_descricoes_unidades_confirmadas
+    p=montar(tmp_path)
+    codigos=codigos_revenda_transferencia(p,CHAVE)
+    aplicar_descricoes_unidades_confirmadas(p,{"UNID":"UNIDADE"})
+    p.diagnostico_catalogo=aplicar_tipos_item_confirmados(p,{CHAVE:dict.fromkeys(codigos,"00")})
+    fechamento=diagnosticar_pre_fechamento(p)
+    pend=next(x for x in fechamento.pendencias if x.codigo=="CATALOGO_NAO_CONFERIDO")
+    assert "descricoes 0190 confirmados" in pend.mensagem
+    assert "catalogo interno ainda nao conciliado" in pend.mensagem
+    assert "pendentes de homologacao" not in pend.mensagem
+    assert "COD_ITEM" in pend.proxima_acao
     assert fechamento.pronto_para_txt is False
