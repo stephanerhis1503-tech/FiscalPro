@@ -106,3 +106,15 @@ def test_descricao_unid_revisar_ou_unidade_desconhecida_rejeitada(tmp_path):
         with pytest.raises(ValueError):
             aplicar_descricoes_unidades_confirmadas(p,informadas)
     assert p.unidades_0190[0]["DESCR"] == "REVISAR"
+
+
+def test_diagnostico_reconhece_18_tipos_confirmados_mas_mantem_catalogo_bloqueado(tmp_path):
+    from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
+    p=montar(tmp_path)
+    codigos=codigos_revenda_transferencia(p,CHAVE)
+    p.diagnostico_catalogo=aplicar_tipos_item_confirmados(p,{CHAVE:dict.fromkeys(codigos,"00")})
+    fechamento=diagnosticar_pre_fechamento(p)
+    pend=next(x for x in fechamento.pendencias if x.codigo=="CATALOGO_NAO_CONFERIDO")
+    assert "TIPO_ITEM dos produtos confirmado" in pend.mensagem
+    assert "UNID" in pend.proxima_acao
+    assert fechamento.pronto_para_txt is False
