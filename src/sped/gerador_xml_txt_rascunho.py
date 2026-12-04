@@ -59,6 +59,7 @@ _DECIMAL_FIELDS = frozenset(
     }
 )
 _QTD_FIELDS = {"QTD", "QUANT_BC_PIS", "QUANT_BC_COFINS"}
+_ALIQUOTA_FIELDS = {"ALIQ_ICMS", "ALIQ_ST", "ALIQ_IPI", "ALIQ_PIS", "ALIQ_COFINS", "ALIQ_PIS_QUANT", "ALIQ_COFINS_QUANT"}
 
 
 def _dados(preview) -> Mapping[str, object]:
@@ -89,7 +90,7 @@ def _valor(valor: object, campo: str, alertas: set[str]) -> str:
         return ""
     if any(c in raw for c in ("|", "\r", "\n", "\x00")):
         raise ValueError(f"Caracter proibido em {campo}")
-    if campo in _DECIMAL_FIELDS or campo in _QTD_FIELDS:
+    if campo in _DECIMAL_FIELDS or campo in _QTD_FIELDS or campo in _ALIQUOTA_FIELDS:
         try:
             d = Decimal(raw.replace(",", "."))
         except (InvalidOperation, ValueError) as exc:
