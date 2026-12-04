@@ -115,6 +115,7 @@ class PreviaSpedXML:
     conciliacao_cte: dict[str, object] = field(default_factory=dict)
     triagem_creditos_cte: list[dict[str, object]] = field(default_factory=list)
     resumo_creditos_cte: dict[str, object] = field(default_factory=dict)
+    memoria_pre_apuracao_e110: dict[str, object] = field(default_factory=dict)
     custeio_frete_cte_declarado: dict[str, str] = field(default_factory=dict)
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
@@ -145,6 +146,7 @@ class PreviaSpedXML:
                 "conciliacao_cte": self.conciliacao_cte,
                 "triagem_creditos_cte": self.triagem_creditos_cte,
                 "resumo_creditos_cte": self.resumo_creditos_cte,
+                "memoria_pre_apuracao_e110": self.memoria_pre_apuracao_e110,
                 "custeio_frete_cte_declarado": self.custeio_frete_cte_declarado,
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
