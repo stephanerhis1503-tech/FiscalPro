@@ -181,7 +181,8 @@ def conferir_catalogo_olist_compartilhado(
         "codigos_olist_conciliados": sorted(conferidos),
         "divergencias_olist": divergencias,
         "codigo_interno_conciliado": aprovado,
-        "catalogo_homologado": aprovado,
+        "catalogo_homologado": False,
+        "catalogo_validacao_fiscal_pendente": True,
         "observacao": (
             "Identificacao documental 0190/0200 conciliada com snapshot Olist e "
             "declaracao de cadastro compartilhado; nao valida enquadramento "
