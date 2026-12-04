@@ -63,6 +63,49 @@ def codigos_revenda_transferencia(preview: "PreviaSpedXML", chave_nf: str) -> li
     return sorted(set(codigos))
 
 
+
+def aplicar_descricoes_unidades_confirmadas(
+    preview: "PreviaSpedXML",
+    descricoes: Mapping[str, str] | None,
+) -> dict[str, object]:
+    """Confirma DESCR de 0190 somente para unidades existentes no lote.
+
+    Nao classifica mercadoria nem comprova estoque, catalogo ou codigo interno.
+    Nenhum valor e presumido do codigo UNID; requer entrada explicita.
+    """
+    informadas = descricoes or {}
+    if not isinstance(informadas, Mapping):
+        raise ValueError("Descricoes do 0190 devem ser mapa UNID -> DESCR")
+    unidades = {p.get("UNID"): p for p in preview.unidades_0190}
+    atualizacoes: dict[str, str] = {}
+    for unidade, descricao in informadas.items():
+        if not isinstance(unidade, str) or unidade not in unidades:
+            raise ValueError(f"Unidade {unidade!r} nao encontrada no 0190 do lote")
+        if not isinstance(descricao, str):
+            raise ValueError(f"Descricao da unidade {unidade} deve ser texto")
+        valor = descricao.strip()
+        if (not valor or len(valor) > 255 or valor.upper() == "REVISAR"
+                or any(ord(c) < 32 or ord(c) == 127 for c in valor)):
+            raise ValueError(f"Descricao 0190 invalida para a unidade {unidade}")
+        anterior = unidades[unidade].get("DESCR", "")
+        if anterior not in {"", "REVISAR", valor}:
+            raise ValueError(f"Descricao 0190 existente diverge para {unidade}")
+        atualizacoes[unidade] = valor
+    for unidade, descricao in atualizacoes.items():
+        unidades[unidade]["DESCR"] = descricao
+    preview.descricoes_unidades_confirmadas = dict(atualizacoes)
+    pendentes = [
+        p["UNID"] for p in preview.unidades_0190
+        if not p.get("DESCR") or p.get("DESCR") == "REVISAR"
+    ]
+    return {
+        "qtd_descricoes_confirmadas": len(atualizacoes),
+        "unidades_pendentes": sorted(pendentes),
+        "catalogo_homologado": False,
+    }
+
+
+
 def aplicar_tipos_item_confirmados(
     preview: "PreviaSpedXML",
     confirmacoes_por_nf: Mapping[str, Mapping[str, str]] | None,
@@ -119,6 +162,7 @@ def aplicar_tipos_item_confirmados(
     return {
         "qtd_itens_tipo_00_confirmados": len(aplicar),
         "qtd_produtos_0200": len(preview.produtos_0200),
+        "qtd_descricoes_0190_confirmadas": len(preview.descricoes_unidades_confirmadas),
         "qtd_tipos_pendentes": len(pendentes),
         "codigos_tipo_pendentes": sorted(pendentes),
         "unidades_0190_descricao_pendente": sorted(unidades_pendentes),
