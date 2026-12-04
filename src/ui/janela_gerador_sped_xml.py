@@ -1,6 +1,6 @@
 """Tela de pre-escrituracao EFD ICMS/IPI a partir de XMLs.
 
-Fase experimental: consulta e exportacao de previa, NUNCA SPED TXT.
+Fase experimental: consulta, previa JSON e rascunho TXT NAO TRANSMITIR.
 Integracao independente do SPED Inteligente para evitar regressao.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
+from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
@@ -145,8 +146,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             state="disabled",
         )
         self.btn_exportar.pack(side=LEFT, padx=(7, 0))
-        # Nunca habilitar enquanto nao existir gerador completo com apuracao/PVA.
-        self.btn_txt = ttk.Button(acoes, text="Gerar SPED TXT (indisponivel)", state="disabled")
+        self.btn_txt = ttk.Button(
+            acoes, text="Exportar TXT DE TESTE (nao transmitir)",
+            command=self.exportar_txt_teste, state="disabled",
+        )
         self.btn_txt.pack(side=RIGHT)
 
         acoes_lote = Frame(self, bg=COR_FUNDO)
@@ -230,6 +233,7 @@ class JanelaGeradorSPEDXML(Toplevel):
     def _invalidar_previa(self) -> None:
         self.previa = None
         self.btn_exportar.configure(state="disabled")
+        self.btn_txt.configure(state="disabled")
         self.btn_data.configure(state="disabled")
         self.btn_credito_transf.configure(state="disabled")
         self.btn_credito_cte.configure(state="disabled")
@@ -418,6 +422,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         resultado.diagnostico_fechamento = fechamento.como_dict()
         self._set_texto_pendencias(texto)
         self.btn_exportar.configure(state="normal")
+        self.btn_txt.configure(state="normal")
         self.status_var.set(
             f"Previa concluida: {len(resultado.inventario.documentos)} documento(s). "
             "TXT desabilitado ate validacao integral."
@@ -890,6 +895,45 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         if self.previa is not None:
             self.gerar_previa()
+
+    def exportar_txt_teste(self) -> None:
+        """Exporta somente rascunho nao importavel: NUNCA EFD pronta para PVA."""
+        if self.previa is None:
+            messagebox.showwarning("Sem previa", "Gere a previa antes de exportar.", parent=self)
+            return
+        if not messagebox.askyesno(
+            "TXT experimental — NAO TRANSMITIR",
+            "Este arquivo e um RASCUNHO dos blocos 0/C/D, nao uma EFD completa.\\n\\n"
+            "Faltam E110, outros registros, encerramentos e validacao fiscal.\\n"
+            "O arquivo possui linhas de aviso e nao pode ser importado no PVA.\\n\\n"
+            "Deseja exportar apenas para conferencia e desenvolvimento?",
+            icon="warning", default="no", parent=self,
+        ):
+            return
+        padrao = (
+            f"FISCALPRO_RASCUNHO_NAO_TRANSMITIR_{self.previa.cnpj}_"
+            f"{self.previa.competencia.replace('/', '-')}.txt"
+        )
+        destino = filedialog.asksaveasfilename(
+            parent=self, title="Salvar rascunho TXT - NAO TRANSMITIR",
+            defaultextension=".txt", initialfile=padrao,
+            filetypes=[("TXT de rascunho", "*.txt")],
+        )
+        if not destino:
+            return
+        try:
+            salvo = salvar_rascunho_txt(self.previa, destino)
+        except (ValueError, OSError, KeyError) as exc:
+            messagebox.showerror("Erro ao exportar rascunho", str(exc), parent=self)
+            return
+        self.status_var.set(f"Rascunho de teste: {salvo}")
+        messagebox.showinfo(
+            "Rascunho exportado",
+            f"Arquivo salvo em:\\n{salvo}\\n\\n"
+            "NAO importar no PVA, assinar ou transmitir. "
+            "Os campos fiscais e blocos ainda precisam ser completados.",
+            parent=self,
+        )
 
     def exportar_json(self) -> None:
         if self.previa is None:
