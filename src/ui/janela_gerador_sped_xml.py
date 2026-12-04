@@ -407,6 +407,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self._set_texto_difal(formatar_painel_difal_nfe(
             resultado.triagem_difal_nfe, resultado.resumo_difal_nfe,
             cnpj=resultado.cnpj, competencia=resultado.competencia,
+            uf_origem=resultado.uf,
         ))
         self._set_texto_ctes(montar_painel_conferencia_cte(
             resultado.transportes_d100, resultado.triagem_creditos_cte,
