@@ -106,6 +106,95 @@ def aplicar_descricoes_unidades_confirmadas(
 
 
 
+
+def conferir_catalogo_olist_compartilhado(
+    preview: "PreviaSpedXML",
+    declaracao: Mapping[str, object] | None,
+) -> dict[str, object]:
+    """Confronta 0200 com snapshot Olist e declaracao do uso comum matriz/filial.
+
+    Essa evidencia documental se aplica ao CNPJ informado e aos SKUs do lote,
+    nao transfere cadastros de outra empresa nem valida ICMS, CEST legal,
+    entradas, saldos, creditos ou disponibilidade de estoque.
+    """
+    base = dict(preview.diagnostico_catalogo)
+    if not declaracao:
+        return base
+    if not isinstance(declaracao, Mapping):
+        raise ValueError("Conferencia Olist deve ser um objeto de evidencia")
+    if declaracao.get("cnpj_estabelecimento") != preview.cnpj:
+        raise ValueError("Cadastro Olist declarado pertence a outro estabelecimento")
+    if declaracao.get("origem") != "OLIST_ERP_COMPARTILHADO":
+        raise ValueError("Origem do cadastro compartilhado Olist nao reconhecida")
+    if declaracao.get("filial_utiliza_mesmos_skus") is not True:
+        raise ValueError("Uso de SKUs compartilhados exige declaracao explicita")
+    if not str(declaracao.get("arquivo_fonte", "")).strip():
+        raise ValueError("Evidencia deve informar o nome do arquivo Olist conferido")
+    itens = declaracao.get("itens")
+    if not isinstance(itens, Mapping) or not itens:
+        raise ValueError("Evidencia Olist precisa de registros por SKU")
+    if len(itens) > 50000:
+        raise ValueError("Quantidade de itens na evidencia Olist acima do limite")
+    produtos = {p["COD_ITEM"]: p for p in preview.produtos_0200}
+    if len(produtos) != len(preview.produtos_0200):
+        raise ValueError("COD_ITEM duplicado na previa 0200; nao homologar")
+    conferidos: list[str] = []
+    divergencias: dict[str, list[str]] = {}
+    for cod, produto in produtos.items():
+        registro = itens.get(cod)
+        if not isinstance(registro, Mapping):
+            divergencias[cod] = ["SKU nao encontrado na evidencia Olist"]
+            continue
+        erros = []
+        ean = str(registro.get("ean", "")).strip()
+        if not ean or ean != str(produto.get("COD_BARRA", "")).strip():
+            erros.append("EAN distinto ou ausente")
+        ncm = re.sub(r"\D", "", str(registro.get("ncm", "")))
+        if not ncm or ncm != str(produto.get("COD_NCM", "")).strip():
+            erros.append("NCM distinto ou ausente")
+        cest = re.sub(r"\D", "", str(registro.get("cest", "")))
+        if not cest or cest != str(produto.get("CEST", "")).strip():
+            erros.append("CEST distinto ou ausente")
+        if str(registro.get("situacao", "")).strip().upper() != "ATIVO":
+            erros.append("Situacao do cadastro Olist nao confirmada como ativa")
+        unidade = str(registro.get("unidade", "")).strip().upper()
+        if not (unidade == "UN" and produto.get("UNID_INV") == "UNID"
+                and any(
+                    u.get("UNID") == "UNID" and u.get("DESCR") == "UNIDADE"
+                    for u in preview.unidades_0190
+                )):
+            erros.append("De-para UN (Olist) / UNID (0190) nao confirmado")
+        if produto.get("TIPO_ITEM") != "00":
+            erros.append("TIPO_ITEM do 0200 ainda sem confirmacao 00")
+        if erros:
+            divergencias[cod] = erros
+        else:
+            conferidos.append(cod)
+    total = len(produtos)
+    aprovado = bool(total and len(conferidos) == total)
+    base.update({
+        "fonte_catalogo": "OLIST_ERP_COMPARTILHADO",
+        "arquivo_fonte_olist": str(declaracao["arquivo_fonte"]),
+        "filial_usa_skus_matriz_confirmado": True,
+        "qtd_skus_conciliados_olist": len(conferidos),
+        "qtd_produtos_nao_conciliados_olist": len(divergencias),
+        "codigos_olist_conciliados": sorted(conferidos),
+        "divergencias_olist": divergencias,
+        "codigo_interno_conciliado": aprovado,
+        "catalogo_homologado": aprovado,
+        "observacao": (
+            "Identificacao documental 0190/0200 conciliada com snapshot Olist e "
+            "declaracao de cadastro compartilhado; nao valida enquadramento "
+            "tributario, credito, estoque ou SPED TXT."
+            if aprovado else
+            "Cadastro Olist compartilhado declarado, mas existem divergencias "
+            "ou produtos sem evidencia; catalogo 0200 ainda nao homologado."
+        ),
+    })
+    return base
+
+
+
 def aplicar_tipos_item_confirmados(
     preview: "PreviaSpedXML",
     confirmacoes_por_nf: Mapping[str, Mapping[str, str]] | None,
