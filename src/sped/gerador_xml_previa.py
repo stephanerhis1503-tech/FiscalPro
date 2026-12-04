@@ -23,6 +23,42 @@ from src.sped.gerador_xml_credito_cte import analisar_credito_cte, resumir_credi
 
 CENTAVO = Decimal("0.01")
 
+# Dois primeiros digitos do codigo IBGE de municipio por UF.
+_IBGE_POR_UF = {
+    "RO": "11", "AC": "12", "AM": "13", "RR": "14", "PA": "15",
+    "AP": "16", "TO": "17", "MA": "21", "PI": "22", "CE": "23",
+    "RN": "24", "PB": "25", "PE": "26", "AL": "27", "SE": "28",
+    "BA": "29", "MG": "31", "ES": "32", "RJ": "33", "SP": "35",
+    "PR": "41", "SC": "42", "RS": "43", "MS": "50", "MT": "51",
+    "GO": "52", "DF": "53",
+}
+
+
+def _completar_cod_pais_brasil_0150(participante: dict[str, str]) -> bool:
+    """Preenche 1058 apenas quando identificador nacional, municipio e UF coincidem.
+
+    Cotejo destinado ao 0150 preliminar, com trilha no resumo. Nao altera XML.
+    Nao atribui pais se houver informacao conflitante ou insuficiente.
+    """
+    if participante.get("COD_PAIS"):
+        return False
+    cnpj = str(participante.get("CNPJ") or "")
+    cpf = str(participante.get("CPF") or "")
+    ibge = str(participante.get("COD_MUN") or "")
+    uf = str(participante.get("UF_CONFERENCIA") or "")
+    identificador_nacional = (
+        (len(cnpj) == 14 and cnpj.isdecimal())
+        or (len(cpf) == 11 and cpf.isdecimal())
+    )
+    if (
+        identificador_nacional
+        and len(ibge) == 7 and ibge.isdecimal()
+        and _IBGE_POR_UF.get(uf) == ibge[:2]
+    ):
+        participante["COD_PAIS"] = "1058"
+        return True
+    return False
+
 
 def _valor(texto: str) -> Decimal:
     try:
@@ -416,6 +452,10 @@ def montar_previa_sped_xml(
     for chave in previa.conciliacao_cte["nfes_referenciadas_no_cte_fora_lote"]:
         previa.pendencias.append(f"CT-e referencia NF-e fora do lote: {chave}")
     previa.participantes_0150 = sorted(participantes.values(), key=lambda r: r["COD_PART"])
+    cod_pais_inferidos = [
+        p["COD_PART"] for p in previa.participantes_0150
+        if _completar_cod_pais_brasil_0150(p)
+    ]
     previa.unidades_0190 = sorted(unidades.values(), key=lambda r: r["UNID"])
     previa.produtos_0200 = sorted(produtos.values(), key=lambda r: r["COD_ITEM"])
     previa.resumo = {
@@ -426,6 +466,8 @@ def montar_previa_sped_xml(
         "icms_destacado_saidas_xml": _moeda(icms_saidas),
         "icms_destacado_entradas_xml": _moeda(icms_entradas_documentado),
         "transferencias_entrada": transferencias,
+        "cod_pais_0150_brasil_completados_por_ibge": sorted(cod_pais_inferidos),
+        "qtd_cod_pais_0150_brasil_completados": len(cod_pais_inferidos),
         "nfe_referenciadas_fora_lote": referencias_ausentes,
         "quantidade_referencias_fora_lote": len(referencias_ausentes),
         "quantidades_por_registro_previa": {
