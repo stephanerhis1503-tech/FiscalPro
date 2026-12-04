@@ -294,7 +294,9 @@ def montar_previa_sped_xml(
                     uf_emitente=previa.uf,
                     uf_destino=dest_uf,
                     ind_final=_campo(ide, "indFinal"),
-                    ind_ie_dest=_campo(ide, "indIEDest"),
+                    # indIEDest pertence ao grupo dest da NF-e (MOC 7.0, E16a).
+                    # Nao inferir do CPF, da UF ou dos valores do DIFAL.
+                    ind_ie_dest=_campo(destinatario, "indIEDest"),
                     id_dest=_campo(ide, "idDest"),
                     valores_total_xml={
                         chave: _campo(total_difal, chave)
