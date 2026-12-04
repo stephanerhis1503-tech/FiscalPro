@@ -295,6 +295,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         resultado.cadastro_preliminar = cadastro.como_dict() if cadastro else {}
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         conciliacao_fretes = resultado.conciliacao_cte
+        credito_fretes = resultado.resumo_creditos_cte
         texto = (
             f"PREVIA, NAO TRANSMITIR  |  {resultado.cnpj}  |  {resultado.competencia}  |  {resultado.uf}\n"
             f"Apontamentos: {len(pend)}\n"
@@ -302,6 +303,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"CT-e identificados: {conciliacao_fretes.get('qtd_ctes', 0)}\n"
             f"Frete CT-e nos XMLs: R$ {conciliacao_fretes.get('valor_frete_ctes_xml', '0.00')}\n"
             f"ICMS destacado no CT-e (NAO e credito automatico): R$ {conciliacao_fretes.get('icms_destacado_ctes_xml', '0.00')}\n"
+            f"Credito potencial de CT-e, sujeito a comprovacao: R$ {credito_fretes.get('credito_potencial_condicionado', '0.00')}\n"
+            f"CT-e com credito potencial condicionado: {credito_fretes.get('qtd_credito_potencial_condicionado', 0)}\n"
             f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
             f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
             f"Pre-fechamento EFD: {fechamento.qtd_bloqueios} bloqueio(s)\n"
