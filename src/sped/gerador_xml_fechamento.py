@@ -142,7 +142,19 @@ def diagnosticar_pre_fechamento(
         info_catalogo = previa.diagnostico_catalogo
         tipos_pendentes = info_catalogo.get("qtd_tipos_pendentes")
         unidades_pendentes = info_catalogo.get("unidades_0190_descricao_pendente", [])
-        if tipos_pendentes == 0:
+        if (
+            info_catalogo.get("codigo_interno_conciliado") is True
+            and info_catalogo.get("qtd_produtos_nao_conciliados_olist") == 0
+        ):
+            mensagem_catalogo = (
+                "18 SKUs e codigos internos conciliados com Olist compartilhado; "
+                "validacao fiscal do catalogo ainda pendente"
+            )
+            proxima_acao_catalogo = (
+                "Conferir a adequacao do cadastro 0200 ao SPED, classificacao fiscal "
+                "NCM/CEST e demais obrigacoes antes de homologar; sem alterar XMLs."
+            )
+        elif tipos_pendentes == 0:
             if unidades_pendentes:
                 mensagem_catalogo = (
                     "TIPO_ITEM confirmado; descricao 0190 e codigos internos "
