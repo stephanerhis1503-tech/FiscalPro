@@ -111,3 +111,51 @@ def test_cod_pais_0150_nao_substitui_valor_informado():
     }
     assert _completar_cod_pais_brasil_0150(prestador) is False
     assert prestador["COD_PAIS"] == "1058"
+
+
+def test_retorno_simbolico_emitido_pela_filial_e_entrada_sem_credito(tmp_path: Path):
+    """NF-e 158 de entrada propria (tpNF=0), nao confundir com venda 159."""
+    from src.sped.gerador_xml_inventario import inventariar_xmls
+    chave = "35261168119724000273550020000001581981783797"
+    xml = nfe(
+        chave, CNPJ, "03007331019837", "2026-11-29T15:25:32-03:00",
+        "2907", "65.69", "0",
+    )
+    xml = xml.replace(b"<ide>", b"<ide><tpNF>0</tpNF>")
+    xml = xml.replace(
+        b"<ICMS00><orig>0</orig><CST>00</CST>",
+        b"<ICMS40><orig>0</orig><CST>41</CST>",
+    ).replace(b"</ICMS00>", b"</ICMS40>")
+    (tmp_path / "nf158.xml").write_bytes(xml)
+    inv = inventariar_xmls([tmp_path], CNPJ, "11/2026", uf_estabelecimento="SP")
+    assert len(inv.documentos) == 1
+    assert inv.documentos[0].direcao == "ENTRADA"
+    assert inv.documentos[0].tipo_nf == "0"
+    resultado = montar_previa_sped_xml(
+        [tmp_path], CNPJ, "11/2026", "SP",
+        {chave: "29/11/2026"},
+    )
+    assert resultado.resumo["documentos_saida"] == 0
+    assert resultado.resumo["documentos_entrada"] == 1
+    reg = resultado.documentos[0]
+    assert reg.c100["IND_OPER"] == "0"
+    assert reg.c100["IND_EMIT"] == "0"
+    assert reg.c100["COD_PART"] == "03007331019837"
+    assert reg.c170[0]["IND_MOV"] == "1"
+    assert reg.c170[0]["CFOP"] == "2907"
+    assert reg.c190[0]["CFOP"] == "2907"
+    assert reg.c100["VL_ICMS"] == "0.00"
+    assert resultado.resumo["credito_aproveitavel"] is None
+    assert any("RETORNO_SIMBOLICO_2907" in a for a in reg.alertas)
+    assert resultado.apto_gerar_txt is False
+
+
+def test_emissao_propria_saida_tp_nf_1_preservada(tmp_path: Path):
+    xml = nfe(CHAVE_SAIDA, CNPJ, "12345678909", "2026-11-25T10:00:00-03:00", "6106", "129.99", "15.60")
+    xml = xml.replace(b"<ide>", b"<ide><tpNF>1</tpNF>")
+    (tmp_path / "saida.xml").write_bytes(xml)
+    resultado = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert resultado.documentos[0].c100["IND_OPER"] == "1"
+    assert resultado.documentos[0].c100["IND_EMIT"] == "0"
+    assert resultado.resumo["documentos_saida"] == 1
+    assert not resultado.documentos[0].c170
