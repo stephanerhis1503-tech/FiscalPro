@@ -71,7 +71,7 @@ def test_txt_contem_e001_e100_e110_incompleto_e990_sem_9999():
     assert "|E001|0|" in txt
     assert "|E100|01112026|30112026|" in txt
     linha = next(x for x in txt.splitlines() if x.startswith("|E110|"))
-    partes = linha.strip("|").split("|")
+    partes = linha[1:-1].split("|")  # Preservar campos E110 vazios no final do registro
     assert len(partes) == 15
     assert partes[9] == "0,00"
     assert all(v == "" for ix, v in enumerate(partes) if ix not in (0, 9))
