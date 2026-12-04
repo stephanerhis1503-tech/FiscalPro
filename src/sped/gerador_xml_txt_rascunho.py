@@ -12,6 +12,7 @@ from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 from src.sped.gerador_xml_bloco_e import (
     CAMPOS_E110_SAIDA, montar_memoria_e110_rascunho,
 )
@@ -163,8 +164,12 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
         codigo_efd = {}
     if not codigo_efd.get("cadastro_efd"):
         faltantes["0000.CADASTRO_EFD"] = 1
-    # COD_FIN em branco por seguranca ate verificacao de original/retificadora.
-    faltantes["0000.COD_FIN"] = 1
+    # Confirmacao explicita por estabelecimento e competencia.
+    if not obter_cod_fin_efd_confirmado(
+        p.get("confirmacoes_apuracao"), cnpj=str(p.get("cnpj", "")),
+        competencia=str(p.get("competencia", "")),
+    ):
+        faltantes["0000.COD_FIN"] = 1
     memoria = montar_memoria_e110_rascunho(
         confirmacoes=p.get("confirmacoes_apuracao"),
         memoria_documental=p.get("memoria_pre_apuracao_e110"),
@@ -232,8 +237,13 @@ def montar_rascunho_txt(preview) -> str:
         alertas.add("Contabilista 0100 nao confirmado")
     if not dados_comp:
         alertas.add("Dados complementares 0005 ainda nao confirmados")
-    # COD_FIN deve ser informado a partir do historico de entrega e da finalidade.
-    alertas.add("COD_FIN do 0000 NAO confirmado; campo em branco")
+    # COD_FIN depende apenas da declaracao referente ao periodo em elaboracao.
+    codigo_finalidade = obter_cod_fin_efd_confirmado(
+        p.get("confirmacoes_apuracao"), cnpj=cnpj,
+        competencia=str(p.get("competencia", "")),
+    )
+    if not codigo_finalidade:
+        alertas.add("COD_FIN do 0000 NAO confirmado; campo em branco")
     alertas.add("Dados de participacao 0150 devem ser completados e validados")
     alertas.add("D100/D190 de CT-e: ICMS a apropriar/CST ainda sob revisao")
     alertas.add("Campos PIS/COFINS C100/C170 mantidos vazios na EFD-ICMS/IPI; valores preservados na previa JSON")
@@ -242,7 +252,7 @@ def montar_rascunho_txt(preview) -> str:
 
     cadastro_0000 = {
         "COD_VER": "020",   # leiaute de 2026, nao versao de aplicativo.
-        "COD_FIN": "",     # nao presumir remessa original ou substituta.
+        "COD_FIN": codigo_finalidade,  # confirmado somente para o periodo.
         "DT_INI": inicio,
         "DT_FIN": fim,
         "NOME": dados_efd.get("razao_social", ""),
