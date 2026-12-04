@@ -150,3 +150,31 @@ def test_diagnostico_nao_aponta_municipios_cte_preenchidos():
     assert "D100.COD_MUN_ORIG" not in d["campos_a_conferir"]
     assert "D100.COD_MUN_DEST" not in d["campos_a_conferir"]
     assert d["campos_a_conferir"]["D190.CST_ICMS"] == 1
+
+
+def test_pis_cofins_c100_c170_somente_na_previa_nao_no_txt():
+    p = previa()
+    p["documentos"][1]["c100"].update({
+        "VL_PIS": "1.76", "VL_COFINS": "8.10",
+        "VL_PIS_ST": "0.00", "VL_COFINS_ST": "0.00",
+    })
+    p["documentos"][0]["c170"][0].update({
+        "CST_PIS": "01", "VL_BC_PIS": "788.28", "VL_PIS": "13.01",
+        "CST_COFINS": "01", "VL_BC_COFINS": "788.28", "VL_COFINS": "60.06",
+    })
+    texto = montar_rascunho_txt(p)
+    linha_c100 = next(x for x in texto.splitlines() if x.startswith("|C100|1|"))
+    linha_c170 = next(x for x in texto.splitlines() if x.startswith("|C170|"))
+    # O leiaute preserva os campos, mas os deixa vazios na EFD-ICMS/IPI.
+    assert linha_c100.split("|")[-5:-1] == ["", "", "", ""]
+    assert "13,01" not in linha_c170 and "60,06" not in linha_c170
+    assert p["documentos"][1]["c100"]["VL_PIS"] == "1.76"
+    assert p["documentos"][0]["c170"][0]["VL_COFINS"] == "60.06"
+
+
+def test_prechecagem_conta_vl_red_bc_ausente_sem_inventar_zero():
+    from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
+    diagnostico = diagnosticar_campos_txt_rascunho(previa())
+    assert diagnostico["campos_a_conferir"]["C190.VL_RED_BC"] == 2
+    assert diagnostico["campos_a_conferir"]["D190.VL_RED_BC"] == 1
+    assert diagnostico["apto_pva"] is False
