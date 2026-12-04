@@ -19,6 +19,7 @@ from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
+from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
 from .layout_responsivo import dimensionar_janela
 
@@ -276,6 +277,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         self.previa = resultado
         self._aplicar_confirmacoes_na_previa()
+        resultado.memoria_pre_apuracao_e110 = montar_pre_apuracao_e110(resultado).como_dict()
         self.btn_datas_cte_lote.configure(
             state="normal" if sugerir_datas_cte_emissao(
                 resultado.inventario.documentos, resultado.competencia, self.datas_entrada,
@@ -323,6 +325,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         conciliacao_fretes = resultado.conciliacao_cte
         credito_fretes = resultado.resumo_creditos_cte
+        previa_e110 = resultado.memoria_pre_apuracao_e110
         texto = (
             f"PREVIA, NAO TRANSMITIR  |  {resultado.cnpj}  |  {resultado.competencia}  |  {resultado.uf}\n"
             f"Apontamentos: {len(pend)}\n"
@@ -334,12 +337,20 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"CT-e com credito potencial condicionado: {credito_fretes.get('qtd_credito_potencial_condicionado', 0)}\n"
             f"CT-e com desconto nos repasses declarado: {credito_fretes.get('qtd_custeio_desconto_repasses_declarado', 0)} (comprovacao pendente)\n"
             f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
+            f"ICMS saidas C190 (memoria documental): R$ {previa_e110['total_icms_c190_saidas_xml']}\n"
+            f"NF-e saidas conferidas C100 x C190: {previa_e110['quantidade_nfes_saida_conferidas']}/{previa_e110['quantidade_nfes_saida_encontradas']}\n"
+            f"E110: debitos/creditos finais nao apurados; credito CT-e condicionado R$ {previa_e110['credito_potencial_cte_condicionado']}\n"
             f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
             f"Pre-fechamento EFD: {fechamento.qtd_bloqueios} bloqueio(s)\n"
             f"Saldo credor anterior declarado: {confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
             f"Créditos de transferência declarados: {len(confirmacoes.creditos_transferencia_por_chave)} documento(s)\n"
             f"Campos E110 a confirmar/documentar: {', '.join(memoria.campos_pendentes)}\n\n"
             + "\n".join(f"{i}. {item}" for i, item in enumerate(pend, 1))
+            + "\n\nPRE-APURACAO ICMS POR CFOP (C190 - NAO E E110 FINAL):\n"
+            + "\n".join(
+                f"CFOP {cfop}: ICMS R$ {dados['vl_icms']} em {dados['registros_c190']} C190"
+                for cfop, dados in previa_e110['icms_c190_por_cfop'].items()
+            )
             + "\n\nPRE-FECHAMENTO POR REGISTRO:\n"
             + "\n".join(f"[{p.registro}] {p.mensagem} - {p.proxima_acao}" for p in fechamento.pendencias)
             + "\n\nBLOQUEIO DE TXT: apuracao, ajustes, creditos, saldos, perfil, "
