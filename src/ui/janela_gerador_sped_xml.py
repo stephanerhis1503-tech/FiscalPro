@@ -340,6 +340,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.btn_data.configure(state="disabled")
             self.btn_credito_transf.configure(state="disabled")
             self.btn_credito_cte.configure(state="disabled")
+            self.btn_custeio_cte.configure(state="disabled")
             return
         chave = self.tabela.selection()[0]
         doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
@@ -481,9 +482,9 @@ class JanelaGeradorSPEDXML(Toplevel):
         atual = self.custeio_frete_cte_declarado.get(chave, "NAO_INFORMADO")
         resposta = simpledialog.askstring(
             "Custeio do transporte",
-            f"CT-e {doc.numero} - atual: {atual}\\n"
-            "1 = Marketplace desconta frete dos repasses da filial (declarado)\\n"
-            "2 = Remover declaracao e deixar pendente\\n\\n"
+            f"CT-e {doc.numero} - atual: {atual}\n"
+            "1 = Marketplace desconta frete dos repasses da filial (declarado)\n"
+            "2 = Remover declaracao e deixar pendente\n\n"
             "O extrato financeiro continua necessario como comprovacao.",
             parent=self,
         )
