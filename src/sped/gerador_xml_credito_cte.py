@@ -14,6 +14,7 @@ from src.sped.gerador_xml_cte import PreviaCTe
 from src.sped.gerador_xml_inventario import DocumentoXML
 
 FONTE_SEFAZ_SP = "https://legislacao.fazenda.sp.gov.br/Paginas/RC32506_2025.aspx"
+CUSTEIO_FRETE_CTE = frozenset({"NAO_INFORMADO", "DESCONTO_REPASSE_DECLARADO"})
 
 
 def _dec(valor: str) -> Decimal:
@@ -37,6 +38,8 @@ class TriagemCreditoCTe:
     icms_destacado_xml: str
     credito_potencial: str | None
     credito_apropriado: None = None
+    custeio_frete: str = "NAO_INFORMADO"
+    informacoes_declaradas: list[str] = field(default_factory=list)
     nfe_vinculadas: list[str] = field(default_factory=list)
     requisitos_atendidos_xml: list[str] = field(default_factory=list)
     verificacoes_pendentes: list[str] = field(default_factory=list)
@@ -52,6 +55,7 @@ def analisar_credito_cte(
     doc_cte: DocumentoXML,
     nfes_saida_previas: Iterable[object],
     cnpj_estabelecimento: str,
+    custeio_frete: str = "NAO_INFORMADO",
 ) -> TriagemCreditoCTe:
     """Triagem conservadora: nenhum caminho altera E110 ou D100/D190.
 
@@ -59,14 +63,25 @@ def analisar_credito_cte(
     regularidade do transportador ou a manutencao do credito em casos de ST,
     isencao, reducao de base ou operacoes nao tributadas.
     """
+    if custeio_frete not in CUSTEIO_FRETE_CTE:
+        raise ValueError("Modalidade de custeio do CT-e nao reconhecida")
     icms = _dec(cte.icms_destacado_xml)
     requisitos: list[str] = []
     pendencias: list[str] = []
     alertas: list[str] = []
+    declaracoes: list[str] = []
+    if custeio_frete == "DESCONTO_REPASSE_DECLARADO":
+        declaracoes.append(
+            "O tomador informou que o frete e descontado dos repasses do marketplace; extrato nao analisado."
+        )
+        pendencias.append(
+            "Obter demonstrativo financeiro da plataforma que comprove desconto do frete suportado pelo tomador."
+        )
     nfe_relacionadas = list(cte.nfe_referenciadas)
     resultado = TriagemCreditoCTe(
         chave=cte.chave, situacao="REVISAR",
         icms_destacado_xml=_moeda(icms), credito_potencial=None,
+        custeio_frete=custeio_frete, informacoes_declaradas=declaracoes,
         nfe_vinculadas=nfe_relacionadas,
         requisitos_atendidos_xml=requisitos,
         verificacoes_pendentes=pendencias,
@@ -152,7 +167,7 @@ def analisar_credito_cte(
     resultado.situacao = "POTENCIAL_CONDICIONADO"
     resultado.credito_potencial = _moeda(icms)
     pendencias.extend((
-        "Comprovar que a Rota contratou e suportou o pagamento do frete.",
+        "Conferir contratacao e responsabilidade pelo pagamento do frete, inclusive comprovantes do marketplace.",
         "Confirmar regime/regularidade do prestador e validade do credito no CT-e.",
         "Revisar ST, incentivos e eventuais vedacoes/estornos da mercadoria e do frete.",
         "Conferir valores admitidos e autorizacao fiscal antes de escriturar D100/D190/E110.",
@@ -169,6 +184,7 @@ def resumir_creditos_cte(analises: Iterable[TriagemCreditoCTe]) -> dict:
     return {
         "qtd_cte_analisados": len(itens),
         "qtd_credito_potencial_condicionado": sum(x.situacao == "POTENCIAL_CONDICIONADO" for x in itens),
+        "qtd_custeio_desconto_repasses_declarado": sum(x.custeio_frete == "DESCONTO_REPASSE_DECLARADO" for x in itens),
         "icms_destacado_xml": _moeda(destacado),
         "credito_potencial_condicionado": _moeda(potencial),
         "credito_apropriado": None,
