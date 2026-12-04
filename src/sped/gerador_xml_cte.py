@@ -125,7 +125,7 @@ def criar_previa_cte(
     for campo, valor in (
         ("cMunIni", municipio_inicio), ("cMunFim", municipio_fim)
     ):
-        if valor and not re.fullmatch(r"\\d{7}", valor):
+        if valor and not re.fullmatch(r"\d{7}", valor):
             raise ValueError(f"{campo} invalido no CT-e")
     # 1353: transporte tomado internamente por comercio;
     # 2353: transporte tomado em prestacao interestadual por comercio.
