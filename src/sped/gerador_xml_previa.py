@@ -115,6 +115,7 @@ class PreviaSpedXML:
     conciliacao_cte: dict[str, object] = field(default_factory=dict)
     triagem_creditos_cte: list[dict[str, object]] = field(default_factory=list)
     resumo_creditos_cte: dict[str, object] = field(default_factory=dict)
+    custeio_frete_cte_declarado: dict[str, str] = field(default_factory=dict)
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
     confirmacoes_apuracao: dict[str, object] = field(default_factory=dict)
@@ -144,6 +145,7 @@ class PreviaSpedXML:
                 "conciliacao_cte": self.conciliacao_cte,
                 "triagem_creditos_cte": self.triagem_creditos_cte,
                 "resumo_creditos_cte": self.resumo_creditos_cte,
+                "custeio_frete_cte_declarado": self.custeio_frete_cte_declarado,
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
                 "confirmacoes_apuracao": self.confirmacoes_apuracao,
@@ -161,6 +163,7 @@ def montar_previa_sped_xml(
     uf_estabelecimento: str,
     datas_entrada_confirmadas: Mapping[str, str] | None = None,
     creditos_cte_classificados: Mapping[str, str] | None = None,
+    custeio_frete_cte_declarado: Mapping[str, str] | None = None,
 ) -> PreviaSpedXML:
     """Monta memoria preliminar C100/C170/C190 e cadastros para conferencia.
 
@@ -383,11 +386,18 @@ def montar_previa_sped_xml(
     previa.conciliacao_cte = conciliar_ctes_nfes(inventario.documentos, previa.transportes_d100)
     documentos_cte = {doc.chave: doc for doc in inventario.documentos if doc.modelo == "57"}
     analises_credito = [
-        analisar_credito_cte(cte, documentos_cte[cte.chave], previa.documentos, inventario.cnpj_empresa)
+        analisar_credito_cte(
+            cte, documentos_cte[cte.chave], previa.documentos, inventario.cnpj_empresa,
+            (custeio_frete_cte_declarado or {}).get(cte.chave, "NAO_INFORMADO"),
+        )
         for cte in previa.transportes_d100 if cte.chave in documentos_cte
     ]
     previa.triagem_creditos_cte = [analise.como_dict() for analise in analises_credito]
     previa.resumo_creditos_cte = resumir_creditos_cte(analises_credito)
+    previa.custeio_frete_cte_declarado = {
+        c.chave: (custeio_frete_cte_declarado or {}).get(c.chave, "NAO_INFORMADO")
+        for c in previa.transportes_d100
+    }
     for chave in previa.conciliacao_cte["nfes_sem_cte_correspondente_no_lote"]:
         if previa.transportes_d100:
             previa.pendencias.append(
