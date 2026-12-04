@@ -17,7 +17,7 @@ from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
-from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
+from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_catalogo import (
@@ -166,6 +166,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.confirmar_descricao_unid, state="disabled",
         )
         self.btn_descricao_unid.pack(side=LEFT, padx=(8, 0))
+        self.btn_cte_credito_lote = ttk.Button(
+            acoes_lote, text="CT-e: credito a conferir (lote)",
+            command=self.classificar_ctes_credito_lote, state="disabled",
+        )
+        self.btn_cte_credito_lote.pack(side=LEFT, padx=(8, 0))
         ttk.Label(
             acoes_lote,
             text="Usa dhEmi como sugestao. Confirme somente se coincide com a data de aquisicao/prestacao.",
@@ -232,6 +237,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_datas_cte_lote.configure(state="disabled")
         self.btn_revenda_transferencia.configure(state="disabled")
         self.btn_descricao_unid.configure(state="disabled")
+        self.btn_cte_credito_lote.configure(state="disabled")
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
 
@@ -326,6 +332,11 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_datas_cte_lote.configure(
             state="normal" if sugerir_datas_cte_emissao(
                 resultado.inventario.documentos, resultado.competencia, self.datas_entrada,
+            ) else "disabled"
+        )
+        self.btn_cte_credito_lote.configure(
+            state="normal" if sugerir_ctes_credito_a_conferir(
+                resultado.inventario.documentos, self.classificacoes_credito_cte,
             ) else "disabled"
         )
         self.tabela.delete(*self.tabela.get_children())
@@ -517,6 +528,43 @@ class JanelaGeradorSPEDXML(Toplevel):
             "Classificacao preliminar registrada",
             f"{len(codigos)} mercadorias da NF-e 329 receberam TIPO_ITEM 00 "
             "na previa. Unidade 0190 e codigos internos continuam em conferencia.",
+            parent=self,
+        )
+
+    def classificar_ctes_credito_lote(self) -> None:
+        """Marca CT-e nao classificados para revisao, sem apropriar credito."""
+        if self.previa is None:
+            return
+        propostas = sugerir_ctes_credito_a_conferir(
+            self.previa.inventario.documentos, self.classificacoes_credito_cte,
+        )
+        if not propostas:
+            messagebox.showinfo(
+                "Sem CT-e novos",
+                "Nao ha CT-e autorizado e tomado sem classificacao.", parent=self,
+            )
+            return
+        if not messagebox.askyesno(
+            "Classificacao de CT-e para conferencia",
+            f"Marcar {len(propostas)} CT-e como CREDITO_A_CONFERIR?\\n\\n"
+            "Isso NAO confirma o direito ao credito, NAO altera valores "
+            "de imposto e NAO apropria ICMS no E110. O extrato do Mercado Livre "
+            "e a revisao fiscal permanecem pendentes.\\n\\n"
+            "As classificacoes anteriores serao preservadas.",
+            icon="warning", default="no", parent=self,
+        ):
+            return
+        anteriores = dict(self.classificacoes_credito_cte)
+        self.classificacoes_credito_cte.update(propostas)
+        self.gerar_previa()
+        if self.previa is None:
+            self.classificacoes_credito_cte = anteriores
+            return
+        messagebox.showinfo(
+            "CT-e marcados para revisao",
+            f"{len(propostas)} CT-e classificados como CREDITO_A_CONFERIR. "
+            "O valor de ICMS continua fora do E110; a revisao documental "
+            "e o TXT permanecem pendentes.",
             parent=self,
         )
 
