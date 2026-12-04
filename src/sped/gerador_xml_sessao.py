@@ -27,6 +27,7 @@ class EstadoTesteXML:
     classificacoes_credito_cte: dict[str, str]
     custeio_frete_cte_declarado: dict[str, str]
     tipos_item_confirmados: dict[str, dict[str, str]]
+    descricoes_unidades_confirmadas: dict[str, str]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -121,6 +122,18 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
                 raise ValueError("A confirmacao aceita somente mercadoria para revenda (00)")
         tipos_item_confirmados[str(chave_nf)] = dict(codigos)
 
+    descricoes_unidades_confirmadas: dict[str, str] = {}
+    descricao_registros = payload.get("descricoes_unidades_confirmadas") or {}
+    if not isinstance(descricao_registros, dict):
+        raise ValueError("Descricoes de unidades 0190 invalidas")
+    for unidade, descricao in descricao_registros.items():
+        if not isinstance(unidade, str) or not unidade.strip():
+            raise ValueError("Codigo da unidade 0190 invalido")
+        if (not isinstance(descricao, str) or not descricao.strip()
+                or descricao.strip().upper() == "REVISAR" or len(descricao.strip()) > 255):
+            raise ValueError("Descricao da unidade 0190 invalida")
+        descricoes_unidades_confirmadas[unidade] = descricao.strip()
+
     datas: dict[str, str] = {}
     informadas = payload.get("datas_entrada") or {}
     if not isinstance(informadas, dict):
@@ -167,6 +180,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         datas_entrada=datas, classificacoes_credito_cte=classificacoes_credito_cte,
         custeio_frete_cte_declarado=custeio_frete_cte_declarado,
         tipos_item_confirmados=tipos_item_confirmados,
+        descricoes_unidades_confirmadas=descricoes_unidades_confirmadas,
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
