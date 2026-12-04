@@ -23,9 +23,38 @@ def codigos_revenda_transferencia(preview: "PreviaSpedXML", chave_nf: str) -> li
         raise ValueError("NF-e selecionada nao existe uma unica vez nesta previa")
     doc = docs[0]
     c100 = doc.c100
-    if (c100.get("IND_OPER") != "0" or c100.get("COD_MOD") != "55"
-            or c100.get("COD_SIT") != "00" or not doc.c170):
-        raise ValueError("Classificacao em lote permitida apenas para NF-e de entrada autorizada com itens")
+    origens = [
+        d for d in preview.inventario.documentos
+        if d.chave == chave_nf and d.modelo == "55" and d.direcao == "ENTRADA"
+    ]
+    if len(origens) != 1:
+        raise ValueError("Nao foi possivel conferir a NF-e de entrada no inventario XML")
+    origem = origens[0]
+    # Data de entrada ainda nao confirmada pode tornar COD_SIT=REVISAR
+    # na previa, embora o cStat do documento original seja 100 ou 150.
+    # TIPO_ITEM e independente de DT_E_S. Nao validar como AUTORIZADA
+    # quando houver ausencia de protocolo, denegacao ou cancelamento.
+    situacoes_documento_autorizado = {
+        "AUTORIZADA", "REVISAR_DATA_ENTRADA", "REVISAR_DIA_ENTRADA",
+    }
+    if c100.get("IND_OPER") != "0" or c100.get("COD_MOD") != "55":
+        raise ValueError(
+            "A NF-e de transferencia deve ser entrada modelo 55; "
+            f"IND_OPER={c100.get('IND_OPER')}, MOD={c100.get('COD_MOD')}."
+        )
+    if origem.situacao not in situacoes_documento_autorizado:
+        raise ValueError(
+            "Protocolo ou situacao da NF-e exige revisao antes de classificar itens: "
+            f"{origem.situacao}."
+        )
+    if c100.get("COD_SIT") not in {"00", "REVISAR"}:
+        raise ValueError(f"Situacao fiscal da NF-e nao esperada: {c100.get('COD_SIT')}")
+    if not doc.c170:
+        raise ValueError(
+            "A NF-e foi identificada, mas os itens C170 nao foram carregados. "
+            "Confira se o ZIP de saídas inclui ENTRADA TRANSFERENCIA.xml "
+            "e gere novamente a previa."
+        )
     if any(i.get("CFOP") != "2152" for i in doc.c170):
         raise ValueError("A transferencia deve ter somente itens com CFOP de entrada 2152")
     codigos = [str(i.get("COD_ITEM", "")).strip() for i in doc.c170]
