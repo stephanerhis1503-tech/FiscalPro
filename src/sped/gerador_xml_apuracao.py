@@ -80,6 +80,8 @@ class ConfirmacoesICMSXML:
         self.origem_cod_fin_efd = "DECLARADO_PELO_USUARIO"
         self.efd_anterior_recepcionada = codigo == "1"
 
+    def remover_credito_transferencia(self, chave: str) -> None:
+        """Remove somente o credito informado para uma chave da NF-e."""
         self.creditos_transferencia_por_chave.pop(chave, None)
 
     def como_dict(self) -> dict:
