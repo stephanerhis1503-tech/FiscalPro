@@ -104,3 +104,19 @@ def test_retomada_classificacao_cte_de_previa_antiga(tmp_path: Path):
     estado = carregar_estado_teste(escrever(tmp_path, payload))
     assert estado.classificacoes_credito_cte[chave_cte] == "SEM_CREDITO"
     assert estado.datas_entrada[chave_cte] == "27/11/2026"
+
+
+def test_retomada_custeio_por_desconto_de_repasse(tmp_path: Path):
+    payload = base()
+    chave_cte = "35261103007331007405570011772244331890431970"
+    payload["custeio_frete_cte_declarado"] = {chave_cte: "DESCONTO_REPASSE_DECLARADO"}
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.custeio_frete_cte_declarado == {chave_cte: "DESCONTO_REPASSE_DECLARADO"}
+
+
+def test_retomada_rejeita_custeio_desconhecido(tmp_path: Path):
+    payload = base()
+    chave_cte = "35261103007331007405570011772244331890431970"
+    payload["custeio_frete_cte_declarado"] = {chave_cte: "PAGO_COMPROVADO"}
+    with pytest.raises(ValueError):
+        carregar_estado_teste(escrever(tmp_path, payload))
