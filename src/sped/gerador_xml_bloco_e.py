@@ -1,0 +1,91 @@
+"""Preparacao documental do Bloco E para TXT de desenvolvimento, NAO TRANSMITIR.
+
+Guia Pratico EFD-ICMS/IPI 3.2.4, secao Bloco E, registros E001, E100,
+E110 e E990. O E110 exige todos os campos monetarios; exportar um deles
+sem comprovacao nao equivale a informar valor zero ou homologar apuracao.
+
+Esta etapa documenta um unico periodo mensal candidato para verificacao.
+Nao se destina a importacao no PVA; nao produz E111/E116 nem credito
+ICMS dos CT-e, DIFAL/FCP, ST, ajustes ou recolhimentos presumidos.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
+import re
+
+# Campos na ordem exata do E110 (apos REG), Guia 3.2.4, pagina 226.
+CAMPOS_E110_SAIDA = (
+    "VL_TOT_DEBITOS", "VL_AJ_DEBITOS", "VL_TOT_AJ_DEBITOS",
+    "VL_ESTORNOS_CRED", "VL_TOT_CREDITOS", "VL_AJ_CREDITOS",
+    "VL_TOT_AJ_CREDITOS", "VL_ESTORNOS_DEB", "VL_SLD_CREDOR_ANT",
+    "VL_SLD_APURADO", "VL_TOT_DED", "VL_ICMS_RECOLHER",
+    "VL_SLD_CREDOR_TRANSPORTAR", "DEB_ESP",
+)
+
+
+def _confirmar_valor(texto: object, campo: str) -> str:
+    if isinstance(texto, bool) or texto is None:
+        raise ValueError(f"{campo}: valor nao declarado")
+    try:
+        numero = Decimal(str(texto).replace(",", "."))
+    except (ValueError, InvalidOperation, TypeError) as exc:
+        raise ValueError(f"{campo}: valor nao numerico") from exc
+    if not numero.is_finite() or numero < 0 or numero != numero.quantize(Decimal("0.01")):
+        raise ValueError(f"{campo}: valor nao negativo com ate duas casas decimais")
+    return f"{numero:.2f}"
+
+
+def montar_memoria_e110_rascunho(
+    *,
+    confirmacoes: Mapping[str, object] | None,
+    memoria_documental: Mapping[str, object] | None,
+    cnpj: str,
+    competencia: str,
+) -> dict[str, object]:
+    """Transfere somente o saldo anterior declarado, nunca o ICMS das vendas.
+
+    O valor total de debitos (188,50 na conferencia Rota) e evidencia dos
+    documentos, nao prova a completude da apuracao.
+    """
+    if not re.fullmatch(r"\d{14}", cnpj) or not re.fullmatch(r"(0[1-9]|1[0-2])/\d{4}", competencia):
+        raise ValueError("Identificacao de apuracao invalida")
+    dados = confirmacoes or {}
+    fonte = memoria_documental or {}
+    if not isinstance(dados, Mapping) or not isinstance(fonte, Mapping):
+        raise ValueError("Confirmacoes e memoria do E110 precisam ser objetos")
+    if dados and (
+        dados.get("cnpj_empresa") != cnpj or dados.get("competencia") != competencia
+    ):
+        raise ValueError("Confirmacoes E110 de outro estabelecimento/competencia")
+    if fonte and (
+        fonte.get("cnpj") != cnpj or fonte.get("competencia") != competencia
+    ):
+        raise ValueError("Memoria E110 de outro estabelecimento/competencia")
+    e110: dict[str, str] = {campo: "" for campo in CAMPOS_E110_SAIDA}
+    saldo = dados.get("saldo_credor_anterior_informado")
+    if saldo is not None:
+        if dados.get("origem") != "DECLARADO_PELO_USUARIO":
+            raise ValueError("Saldo anterior E110 sem origem de declaracao validada")
+        e110["VL_SLD_CREDOR_ANT"] = _confirmar_valor(saldo, "VL_SLD_CREDOR_ANT")
+
+    # Somente informativo, nao vai ao E110.
+    icms_documental = fonte.get("total_icms_c190_saidas_xml")
+    if icms_documental is not None:
+        icms_documental = _confirmar_valor(icms_documental, "ICMS documental das vendas")
+    credito_cte = fonte.get("credito_potencial_cte_condicionado")
+    if credito_cte is not None:
+        credito_cte = _confirmar_valor(credito_cte, "Credito potencial de CT-e")
+
+    pendentes = [campo for campo in CAMPOS_E110_SAIDA if not e110[campo]]
+    return {
+        "registro_e110_candidato": e110,
+        "campos_pendentes": pendentes,
+        "campos_confirmados": sorted(set(CAMPOS_E110_SAIDA) - set(pendentes)),
+        "icms_saida_xml_para_conferencia": icms_documental,
+        "credito_cte_potencial_nao_apropriado": credito_cte,
+        "periodicidade": "MENSAL_PRELIMINAR_A_CONFERIR",
+        "situacao": "RASCUNHO_APURACAO_INCOMPLETA",
+        "apto_pva": False,
+        "apto_transmitir": False,
+    }
