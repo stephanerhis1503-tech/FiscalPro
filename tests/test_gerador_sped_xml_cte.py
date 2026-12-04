@@ -245,3 +245,24 @@ def test_aviso_data_cte_some_apos_confirmacao(tmp_path: Path):
     assert com_data.transportes_d100[0].d100["DT_A_P"] == "25112026"
     assert not any("DT_A_P nao informada" in x for x in com_data.transportes_d100[0].observacoes)
     assert not any("DT_A_P nao informada" in x for x in com_data.pendencias)
+
+
+def test_classificacao_lote_conservadora_so_cte_autorizado_e_tomado(tmp_path: Path):
+    from src.sped.gerador_xml_cte import sugerir_ctes_credito_a_conferir
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    inv = inventariar_xmls([tmp_path], EMPRESA, "11/2026", uf_estabelecimento="SP")
+    propostas = sugerir_ctes_credito_a_conferir(inv.documentos, {})
+    assert propostas == {CHAVE_CTE: "CREDITO_A_CONFERIR"}
+    assert not sugerir_ctes_credito_a_conferir(
+        inv.documentos, {CHAVE_CTE: "SEM_CREDITO"}
+    )
+    assert not sugerir_ctes_credito_a_conferir(
+        inv.documentos, {CHAVE_CTE: "CREDITO_A_CONFERIR"}
+    )
+    previa = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP", creditos_cte_classificados=propostas
+    )
+    assert previa.transportes_d100[0].tratamento_credito == "CREDITO_A_CONFERIR"
+    assert previa.transportes_d100[0].d100["VL_ICMS"] == "REVISAR_CREDITO"
+    assert previa.resumo_creditos_cte["credito_apropriado"] is None
+    assert previa.apto_gerar_txt is False
