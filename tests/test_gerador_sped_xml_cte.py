@@ -232,3 +232,16 @@ def test_desconto_frete_nos_repasses_e_somente_declaracao(tmp_path: Path):
     assert any("extrato" in p.lower() for p in triagem["verificacoes_pendentes"])
     assert res.resumo_creditos_cte["qtd_custeio_desconto_repasses_declarado"] == 1
     assert res.apto_gerar_txt is False
+
+
+def test_aviso_data_cte_some_apos_confirmacao(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    sem_data = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    assert any("DT_A_P nao informada" in x for x in sem_data.transportes_d100[0].observacoes)
+    com_data = montar_previa_sped_xml(
+        [tmp_path], EMPRESA, "11/2026", "SP",
+        datas_entrada_confirmadas={CHAVE_CTE: "25/11/2026"},
+    )
+    assert com_data.transportes_d100[0].d100["DT_A_P"] == "25112026"
+    assert not any("DT_A_P nao informada" in x for x in com_data.transportes_d100[0].observacoes)
+    assert not any("DT_A_P nao informada" in x for x in com_data.pendencias)
