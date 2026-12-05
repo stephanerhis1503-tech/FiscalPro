@@ -598,7 +598,21 @@ class JanelaGeradorSPEDXML(Toplevel):
                 cnpj=cnpj, competencia=competencia,
                 uf_origem=uf, ufs_destino=destinos,
             )
-        return self.difal_por_periodo[chave]
+        dados = self.difal_por_periodo[chave]
+        # Ao regenerar XMLs, acrescentar destinos descobertos posteriormente
+        # sem perder declaracoes existentes na sessao.
+        if self.previa is not None:
+            destinos = {
+                item["uf_destino"] for item in self.previa.triagem_difal_nfe
+            }
+            ausentes = destinos - set(dados["ufs"])
+            if ausentes:
+                modelo = modelo_conferencia_difal(
+                    cnpj=cnpj, competencia=competencia, uf_origem=uf,
+                    ufs_destino=sorted(ausentes),
+                )
+                dados["ufs"].update(modelo["ufs"])
+        return dados
 
     def _atualizar_memoria_difal(self) -> None:
         if self.previa is None:
@@ -726,7 +740,7 @@ class JanelaGeradorSPEDXML(Toplevel):
                 return
             if not messagebox.askyesno(
                 "Confirmar revisao por UF",
-                f"Confirma a revisao documental de {uf}, 11/2026 ou competencia selecionada?\n"
+                f"Confirma a revisao documental de {uf}, {dados['competencia']}?\n"
                 "Notas, devolucoes, saldos, codigos e guias precisam estar completos.",
                 default="no", parent=self,
             ):
