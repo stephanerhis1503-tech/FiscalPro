@@ -343,11 +343,19 @@ def montar_previa_sped_xml(
                 total_saidas += v_nf
                 icms_saidas += v_icms
 
+            # O inventario pode sinalizar DATA DE ENTRADA pendente mesmo
+            # quando o protocolo de autorizacao NF-e ja foi comprovado.
+            # Essa pendencia afeta DT_E_S, nao o COD_SIT da nota regular.
+            # Uma NF-e sem protocolo/autorizacao continua em REVISAR.
+            autorizada_xml = doc.situacao in {
+                "AUTORIZADA", "AUTORIZADA_DEVOLUCAO",
+                "REVISAR_DIA_ENTRADA", "REVISAR_DATA_ENTRADA",
+            }
             c100 = {
                 "REG": "C100", "IND_OPER": "0" if entrada else "1",
                 "IND_EMIT": "0" if doc.emitente == inventario.cnpj_empresa else "1",
                 "COD_PART": cod_part, "COD_MOD": doc.modelo,
-                "COD_SIT": "00" if doc.situacao == "AUTORIZADA" else "REVISAR",
+                "COD_SIT": "00" if autorizada_xml else "REVISAR",
                 "SER": doc.serie, "NUM_DOC": doc.numero, "CHV_NFE": doc.chave,
                 "DT_DOC": _data_sped(doc.emissao),
                 "DT_E_S": _data_sped(doc.data_entrada_efetiva) if entrada and doc.data_entrada_efetiva else (
@@ -396,8 +404,10 @@ def montar_previa_sped_xml(
                 )
             if entrada and not doc.data_entrada_efetiva:
                 registro.alertas.append("Data efetiva de entrada sem confirmacao; C100 incompleto")
-            if doc.situacao != "AUTORIZADA":
-                registro.alertas.append(f"Situacao do documento exige revisao: {doc.situacao}")
+            if not autorizada_xml:
+                registro.alertas.append(
+                    f"Autorizacao ou situacao fiscal do documento exige revisao: {doc.situacao}"
+                )
             if registro.referencias_nfe:
                 registro.alertas.append(
                     "NF-e referenciada: conferir natureza da operacao e documento relacionado"
