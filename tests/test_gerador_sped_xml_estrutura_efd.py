@@ -61,3 +61,22 @@ def test_movimento_nao_pode_ser_inferido_apenas_de_xml():
     analise = diagnosticar_estrutura_efd(registros)
     assert "IND_MOV_DIVERGENTE" in {x["codigo"] for x in analise["achados"]}
     assert analise["apto_transmitir"] is False
+
+
+def test_bloco_b_vazio_sp_ainda_precisa_abertura_e_encerramento():
+    registros = _completo()
+    assert "|B001|1|" in registros
+    assert "|B990|2|" in registros
+    assert diagnosticar_estrutura_efd(registros)["total_achados"] == 0
+
+
+def test_registro_b470_df_com_movimento_exige_totalizacao_b_corrigida():
+    registros = _completo()
+    pos = registros.index("|B990|2|")
+    registros.insert(pos, "|B470|0|")
+    registros[registros.index("|B001|1|")] = "|B001|0|"
+    registros[registros.index("|B990|2|")] = "|B990|3|"
+    # Regerar apenas memoria de Bloco 9; nunca copiar totais anteriores.
+    anteriores = [linha for linha in registros if not linha.startswith("|9")]
+    registros = anteriores + memorizar_bloco_9(anteriores)["candidato_bloco_9"]
+    assert diagnosticar_estrutura_efd(registros)["total_achados"] == 0
