@@ -161,6 +161,7 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
     documentos = p.get("documentos") or []
     transportes = p.get("transportes_d100") or []
     faltantes: dict[str, int] = {}
+    detalhes_analiticos: list[dict[str, str]] = []
     codigo_efd = p.get("cadastro_preliminar") or {}
     if not isinstance(codigo_efd, Mapping):
         codigo_efd = {}
@@ -186,6 +187,12 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
             if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
                 nome = "C190.VL_RED_BC"
                 faltantes[nome] = faltantes.get(nome, 0) + 1
+                detalhes_analiticos.append({
+                    "registro": "C190", "chave_documento": str(documento.get("chave", "")),
+                    "campo": "VL_RED_BC", "cst_icms": str(analitico.get("CST_ICMS") or ""),
+                    "cfop": str(analitico.get("CFOP") or ""),
+                    "motivo": "NAO_INFORMADO_OU_EM_REVISAO",
+                })
     for transporte in transportes:
         if not isinstance(transporte, Mapping):
             raise ValueError("CT-e malformado na previa")
@@ -200,11 +207,18 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
                 if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
                     nome = f"D190.{chave}"
                     faltantes[nome] = faltantes.get(nome, 0) + 1
+                    detalhes_analiticos.append({
+                        "registro": "D190", "chave_documento": str(transporte.get("chave", "")),
+                        "campo": chave, "cst_icms": str(analitico.get("CST_ICMS") or ""),
+                        "cfop": str(analitico.get("CFOP") or ""),
+                        "motivo": "NAO_INFORMADO_OU_EM_REVISAO",
+                    })
     return {
         "tipo": "DIAGNOSTICO_PRE_PVA_NAO_HOMOLOGADO",
         "documentos_c100": len(documentos),
         "documentos_d100": len(transportes),
         "campos_a_conferir": dict(sorted(faltantes.items())),
+        "detalhes_analiticos": detalhes_analiticos,
         "pendencia_e110": True,
         "pendencia_encerramentos": True,
         "apto_pva": False,
