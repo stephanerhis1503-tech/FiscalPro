@@ -32,6 +32,7 @@ from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
+from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_previa_historica, formatar_auditoria_previa_historica)
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
 from src.sped.gerador_xml_triagem_pendencias import formatar_triagem_prioritaria_efd
 from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, aplicar_correcoes_cde, validar_correcoes_cde)
@@ -206,6 +207,11 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
         ttk.Button(acoes_cde, text="Retirar ultima correcao C/D", command=self.retirar_correcao_cde).pack(side=LEFT, padx=(7, 0))
+
+        ttk.Button(
+            acoes_cde, text="Auditar previa JSON antiga (somente leitura)",
+            command=self.auditar_json_historico,
+        ).pack(side=LEFT, padx=(7, 0))
 
         acoes_e110 = Frame(self, bg=COR_FUNDO)
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
@@ -466,6 +472,32 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_pendencias.delete("1.0", END)
         self.txt_pendencias.insert(END, texto)
         self.txt_pendencias.configure(state="disabled")
+
+    def auditar_json_historico(self) -> None:
+        """Audita snapshot historico sem mexer na sessao atual ou nos XMLs."""
+        nome = filedialog.askopenfilename(
+            parent=self, title="Auditar previa historica (somente leitura)",
+            filetypes=[("Previa SPED XML", "*.json")],
+        )
+        if not nome:
+            return
+        try:
+            diagnostico = auditar_arquivo_previa_historica(nome)
+            # O relatorio historico nao aplica correcoes ao preview atual:
+            # apenas exibe as conclusoes do JSON que foi selecionado.
+            self._set_texto_auditoria_cde(
+                formatar_auditoria_previa_historica(diagnostico)
+            )
+            self.status_var.set(
+                "Auditoria historica concluida em memoria: "
+                f"{diagnostico['bloqueios_historicos']} bloqueios originais; "
+                f"{diagnostico['reauditoria_cde']['bloqueios']} na reauditoria C/D/E. "
+                "Nao modifica a sessao nem libera PVA."
+            )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror(
+                "Previa historica invalida", str(exc), parent=self,
+            )
 
     def _declaracoes_cde(self) -> dict[str, object]:
         if self.previa is None:
