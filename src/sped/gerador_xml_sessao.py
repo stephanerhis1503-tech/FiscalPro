@@ -16,6 +16,7 @@ from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar, UFS_BR
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
 from src.sped.gerador_xml_credito_cte import CUSTEIO_FRETE_CTE
+from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 
 
 @dataclass
@@ -29,6 +30,7 @@ class EstadoTesteXML:
     tipos_item_confirmados: dict[str, dict[str, str]]
     descricoes_unidades_confirmadas: dict[str, str]
     conferencia_catalogo_olist: dict[str, object]
+    confirmacoes_bloco_e: dict[str, object]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -96,6 +98,15 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
                     "efd_anterior_recepcionada", False,
                 ),
             )
+
+    confirmacoes_bloco_e = payload.get("confirmacoes_bloco_e") or {}
+    if not isinstance(confirmacoes_bloco_e, dict):
+        raise ValueError("Declaracoes de Bloco E invalidas")
+    # Revalidar identidade e todos os itens antes de recuperar a sessao.
+    preparar_e111_e116(
+        confirmacoes=confirmacoes_bloco_e, registro_e110={},
+        cnpj=cnpj, competencia=competencia,
+    )
 
     classificacoes_credito_cte: dict[str, str] = {}
     tratamentos = payload.get("classificacoes_credito_cte") or {}
@@ -206,6 +217,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         tipos_item_confirmados=tipos_item_confirmados,
         descricoes_unidades_confirmadas=descricoes_unidades_confirmadas,
         conferencia_catalogo_olist=conferencia_catalogo_olist,
+        confirmacoes_bloco_e=dict(confirmacoes_bloco_e),
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
