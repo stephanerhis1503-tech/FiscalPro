@@ -112,8 +112,32 @@ def test_formatador_checklist_para_aba_sem_apropriar_creditos():
     )
     tela = formatar_checklist_e110_para_tela(memoria)
     assert "Campos declarados: 1 de 14" in tela
-    assert "VL_SLD_CREDOR_ANT - CONFIRMADO | R$ 0,00" in tela
+    assert "VL_SLD_CREDOR_ANT - DECLARADO_SEM_COMPROVACAO | R$ 0,00" in tela
     assert "VL_TOT_CREDITOS - PENDENTE | NAO INFORMADO" in tela
     assert "R$ 188,50" in tela
     assert "R$ 26,86" in tela
     assert "SPED TXT DEFINITIVO BLOQUEADO" in tela
+
+
+def test_e110_documentado_aparece_com_referencia_e_nao_apropria_cte():
+    dados = {
+        "cnpj_empresa": CNPJ, "competencia": PERIODO,
+        "origem": "DECLARADO_PELO_USUARIO",
+        "saldo_credor_anterior_informado": "0.00",
+        "campos_e110_documentados": {
+            "VL_TOT_DEBITOS": {
+                "valor": "188.50", "referencia": "Relatorio fiscal 11/2026",
+            },
+        },
+    }
+    memoria = montar_memoria_e110_rascunho(
+        confirmacoes=dados, memoria_documental={
+            "cnpj": CNPJ, "competencia": PERIODO,
+            "credito_potencial_cte_condicionado": "26.86",
+        }, cnpj=CNPJ, competencia=PERIODO,
+    )
+    assert memoria["registro_e110_candidato"]["VL_TOT_DEBITOS"] == "188.50"
+    assert memoria["registro_e110_candidato"]["VL_TOT_CREDITOS"] == ""
+    assert memoria["campos_documentados"] == ["VL_TOT_DEBITOS"]
+    assert "DOCUMENTADO_A_CONFERIR" in formatar_checklist_e110_para_tela(memoria)
+    assert not memoria["apto_pva"]
