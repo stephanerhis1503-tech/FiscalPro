@@ -10,7 +10,7 @@ def test_bloco9_conta_proprios_totalizadores_e_linhas():
     assert memoria["quantidades_por_registro"]["C100"] == 1
     assert memoria["quantidades_por_registro"]["9900"] == 10
     assert "|9900|9900|10|" in memoria["linhas_9900"]
-    assert memoria["candidato_bloco_9"][-2] == "|9990|12|"
+    assert memoria["candidato_bloco_9"][-2] == "|9990|13|"
     assert memoria["candidato_bloco_9"][-1] == "|9999|19|"
     assert memoria["apto_pva"] is False
 
