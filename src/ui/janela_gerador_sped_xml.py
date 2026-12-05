@@ -1163,6 +1163,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self._set_texto_ctes(montar_painel_conferencia_cte(
             resultado.transportes_d100, resultado.triagem_creditos_cte,
             cnpj=resultado.cnpj, competencia=resultado.competencia,
+            documentos_inventario=resultado.inventario.documentos,
         ))
         self.btn_datas_cte_lote.configure(
             state="normal" if sugerir_datas_cte_emissao(
