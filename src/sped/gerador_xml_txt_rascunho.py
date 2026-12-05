@@ -26,6 +26,7 @@ _C100 = (
     "VL_FRT VL_SEG VL_OUT_DA VL_BC_ICMS VL_ICMS VL_BC_ICMS_ST VL_ICMS_ST "
     "VL_IPI VL_PIS VL_COFINS VL_PIS_ST VL_COFINS_ST"
 ).split()
+_C101 = "VL_FCP_UF_DEST VL_ICMS_UF_DEST VL_ICMS_UF_REM".split()
 _C170 = (
     "NUM_ITEM COD_ITEM DESCR_COMPL QTD UNID VL_ITEM VL_DESC IND_MOV "
     "CST_ICMS CFOP COD_NAT VL_BC_ICMS ALIQ_ICMS VL_ICMS VL_BC_ICMS_ST "
@@ -61,6 +62,7 @@ _DECIMAL_FIELDS = frozenset(
         "VL_ICMS_ST", "VL_IPI", "VL_PIS", "VL_COFINS", "VL_PIS_ST",
         "VL_COFINS_ST", "VL_ITEM", "VL_OPR", "VL_RED_BC", "VL_SERV",
         "VL_NT", "VL_BC_IPI", "VL_BC_PIS", "VL_BC_COFINS",
+        "VL_FCP_UF_DEST", "VL_ICMS_UF_DEST", "VL_ICMS_UF_REM",
     }
 )
 _QTD_FIELDS = {"QTD", "QUANT_BC_PIS", "QUANT_BC_COFINS"}
@@ -295,12 +297,28 @@ def montar_rascunho_txt(preview) -> str:
     documentos = p.get("documentos") or []
     transportes = p.get("transportes_d100") or []
     bloco_c = [f"|C001|{'0' if documentos else '1'}|"]
+    qtd_c101 = 0
     for doc in documentos:
         bloco_c.append(_linha("C100", doc["c100"], _C100, alertas))
+        candidato = doc.get("c101_candidato")
+        if candidato is not None:
+            if doc["c100"].get("IND_OPER") != "1":
+                raise ValueError("C101 candidato vinculado a NF-e nao classificada como saida")
+            if not isinstance(candidato, Mapping) or any(
+                candidato.get(campo) is None or candidato.get(campo) == ""
+                for campo in _C101
+            ):
+                raise ValueError("C101 candidato incompleto; nao converter ausencia em zero")
+            # NAO e registro homologado, nem apuracao E300/E310.
+            # Este TXT contem avisos # e nao pode ser importado no PVA.
+            bloco_c.append(_linha("C101", candidato, _C101, alertas))
+            qtd_c101 += 1
         for item in doc.get("c170") or []:
             bloco_c.append(_linha("C170", item, _C170, alertas))
         for grupo in doc.get("c190") or []:
             bloco_c.append(_linha("C190", grupo, _C190, alertas))
+    if qtd_c101:
+        alertas.add(f"{qtd_c101} registro(s) C101 somente CANDIDATOS de conferencia, sem homologacao fiscal")
     bloco_c.append(f"|C990|{len(bloco_c)+1}|")
 
     bloco_d = [f"|D001|{'0' if transportes else '1'}|"]
