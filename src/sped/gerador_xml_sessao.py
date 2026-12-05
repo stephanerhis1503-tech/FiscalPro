@@ -18,6 +18,7 @@ from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE
 from src.sped.gerador_xml_credito_cte import CUSTEIO_FRETE_CTE
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 from src.sped.gerador_xml_aplicabilidade_blocos import analisar_aplicabilidade_blocos
+from src.sped.gerador_xml_e300_e310_e316 import preparar_e300_e310_e316
 
 
 @dataclass
@@ -33,6 +34,7 @@ class EstadoTesteXML:
     conferencia_catalogo_olist: dict[str, object]
     confirmacoes_bloco_e: dict[str, object]
     confirmacoes_aplicabilidade: dict[str, object]
+    confirmacoes_difal_por_uf: dict[str, object]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -123,6 +125,12 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
     analisar_aplicabilidade_blocos(
         cnpj=cnpj, competencia=competencia, uf=uf,
         declaracoes=confirmacoes_aplicabilidade,
+    )
+
+    confirmacoes_difal_por_uf = payload.get("confirmacoes_difal_por_uf") or {}
+    preparar_e300_e310_e316(
+        cnpj=cnpj, competencia=competencia, uf_origem=uf,
+        declaracoes=confirmacoes_difal_por_uf,
     )
 
     classificacoes_credito_cte: dict[str, str] = {}
@@ -236,6 +244,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         conferencia_catalogo_olist=conferencia_catalogo_olist,
         confirmacoes_bloco_e=dict(confirmacoes_bloco_e),
         confirmacoes_aplicabilidade=dict(confirmacoes_aplicabilidade),
+        confirmacoes_difal_por_uf=dict(confirmacoes_difal_por_uf),
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
