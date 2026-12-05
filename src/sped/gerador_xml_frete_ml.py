@@ -144,6 +144,10 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
             "chave": d.chave, "numero": d.c100.get("NUM_DOC", ""),
             "envio": id_envio, "frete_ml": ml["frete_vendedor"] if ml else None,
             "status": status,
+            "sku_xml": sorted(set(getattr(d, "codigos_itens_xml", []))),
+            "sku_ml": ml["skus"] if ml else [],
+            "operacoes_ml": ml["operacoes"] if ml else [],
+            "linhas_planilha": ml["linhas"] if ml else [],
         }
     ctes = []
     for c in previa.transportes_d100:
@@ -151,19 +155,39 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
         chave_nfe = chaves[0] if len(chaves) == 1 else None
         nfe = nfes.get(chave_nfe) if chave_nfe else None
         status = nfe["status"] if nfe else "NFE_SEM_VINCULO_UNICO"
-        if nfe and status == "COBRANCA_LOCALIZADA_SEM_HOMOLOGACAO":
-            status = (
-                "FRETE_CTE_E_ML_CONFEREM_SEM_HOMOLOGACAO"
-                if Decimal(nfe["frete_ml"]) == Decimal(str(c.d100.get("VL_DOC", "0")))
-                else "VALOR_FRETE_DIVERGENTE"
+        match_financeiro = False
+        if nfe and status in {
+            "COBRANCA_LOCALIZADA_SEM_HOMOLOGACAO", "SKU_DIVERGENTE_REVISAR"
+        }:
+            match_financeiro = (
+                Decimal(nfe["frete_ml"]) ==
+                Decimal(str(c.d100.get("VL_DOC", "0")))
             )
+            if not match_financeiro:
+                # Nunca aprovar valor divergente so porque o SKU confere.
+                status = "VALOR_FRETE_DIVERGENTE"
+            elif status == "COBRANCA_LOCALIZADA_SEM_HOMOLOGACAO":
+                status = "FRETE_CTE_E_ML_CONFEREM_SEM_HOMOLOGACAO"
+        if status == "ENVIO_LOCALIZADO_SEM_COBRANCA":
+            status = "ENVIO_LOCALIZADO_SEM_COBRANCA_NO_RELATORIO"
         ctes.append({
             "numero_cte": c.d100.get("NUM_DOC", ""), "chave_cte": c.chave,
-            "chave_nfe": chave_nfe, "envio": nfe["envio"] if nfe else None,
+            "chave_nfe": chave_nfe, "numero_nfe": nfe["numero"] if nfe else "",
+            "envio": nfe["envio"] if nfe else None,
             "frete_cte": c.d100.get("VL_DOC", ""),
-            "frete_ml": nfe["frete_ml"] if nfe else None, "status": status,
+            "frete_ml": nfe["frete_ml"] if nfe else None,
+            "status": status,
+            "id_e_valor_conferem": match_financeiro,
+            "sku_xml": nfe["sku_xml"] if nfe else [],
+            "sku_ml": nfe["sku_ml"] if nfe else [],
+            "operacoes_ml": nfe["operacoes_ml"] if nfe else [],
+            "linhas_planilha": nfe["linhas_planilha"] if nfe else [],
         })
     com_cte = {ch for c in previa.transportes_d100 for ch in c.nfe_referenciadas}
+    valor_cte_com_cobranca_identificada = sum(
+        (Decimal(c["frete_ml"]) for c in ctes if c["id_e_valor_conferem"]),
+        Decimal("0"),
+    ).quantize(Decimal(".01"))
     return {
         "tipo": "CONCILIACAO_FRETE_ML_NAO_TRANSMITIR",
         "arquivo": relatorio["arquivo"], "cnpj_previa": previa.cnpj,
@@ -171,8 +195,16 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
         "qtd_envios_cobrados_planilha": relatorio["qtd_envios_cobrados"],
         "total_fretes_planilha": relatorio["total_frete_cobrado"],
         "qtd_cte": len(ctes),
+        # Compativel com a versao anterior: somente 3 sem alerta SKU.
         "qtd_cte_com_frete_ml_vinculado": sum(
             c["status"] == "FRETE_CTE_E_ML_CONFEREM_SEM_HOMOLOGACAO" for c in ctes),
+        # Evidencia financeira separada da conferência dos codigos dos produtos.
+        "qtd_cte_id_e_valor_conferem": sum(c["id_e_valor_conferem"] for c in ctes),
+        "frete_cte_com_id_e_valor_conferidos": str(valor_cte_com_cobranca_identificada),
+        "qtd_cte_com_sku_divergente": sum(
+            c["status"] == "SKU_DIVERGENTE_REVISAR" for c in ctes),
+        "qtd_cte_sem_cobranca_no_relatorio": sum(
+            c["status"] == "ENVIO_LOCALIZADO_SEM_COBRANCA_NO_RELATORIO" for c in ctes),
         "ctes": ctes,
         "nfes_sem_cte": [n for ch, n in nfes.items() if ch not in com_cte],
         "credito_icms_apropriado": None,
@@ -180,6 +212,12 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
             "CNPJ titular da conciliacao ML nao identificado; conferir filial/matriz.",
             "Cobranca comercial nao equivale a credito fiscal; D190/E110 inalterados.",
             "SKU, data e valor sem ID de envio nao comprovam vinculo.",
+            "SKU divergente nao desfaz match de ID e valor, mas exige conferencia "
+            "NF-e x anuncio antes de homologar qualquer credito.",
+            "Envio com valor zero neste periodo nao prova frete gratuito: "
+            "conferir cobrancas e ajustes em periodos seguintes.",
+            "Totais gerais do relatorio ML incluem outras vendas; nao atribuir "
+            "todo o valor ao estabelecimento em apuracao.",
         ],
     }
 
@@ -190,17 +228,28 @@ def formatar_painel_fretes_ml(dados: Mapping[str, object]) -> str:
         f"CNPJ EFD: {dados['cnpj_previa']} | Planilha: {dados['arquivo']}",
         f"Envios com cobranca: {dados['qtd_envios_cobrados_planilha']}",
         f"Fretes ML do relatorio: R$ {str(dados['total_fretes_planilha']).replace('.', ',')}",
-        f"CT-e analisados: {dados['qtd_cte']}; vinculados pelo ID: {dados['qtd_cte_com_frete_ml_vinculado']}",
+        f"CT-e analisados: {dados['qtd_cte']}; sem divergencia de SKU: {dados['qtd_cte_com_frete_ml_vinculado']}",
+        f"ID de envio + valor do frete coincidem: {dados['qtd_cte_id_e_valor_conferem']} CT-e"
+        f" (R$ {str(dados['frete_cte_com_id_e_valor_conferidos']).replace('.', ',')})",
+        f"Desse grupo, SKU divergente: {dados['qtd_cte_com_sku_divergente']}; "
+        f"envio sem cobranca identificada no periodo: {dados['qtd_cte_sem_cobranca_no_relatorio']}",
+        "Os totais do relatorio ML abrangem todas as vendas, nao apenas os 9 CT-e.",
         "CNPJ da conta ML: NAO INFORMADO; conferir titularidade.",
         "Nenhum credito de ICMS apropriado.",
         "",
     ]
     for c in dados["ctes"]:
         linhas.append(
-            f"CT-e {c['numero_cte']} | envio {c['envio'] or 'SEM ID'}"
-            f" | frete CT-e {c['frete_cte']} | frete ML {c['frete_ml'] or 'A CONFERIR'}"
-            f" | {c['status']}"
+            f"CT-e {c['numero_cte']} / NF-e {c['numero_nfe']} | envio {c['envio'] or 'SEM ID'}"
+            f" | frete CT-e {c['frete_cte']} | frete ML {c['frete_ml'] if c['frete_ml'] is not None else 'A CONFERIR'}"
+            f" | ID+VALOR {'OK' if c['id_e_valor_conferem'] else 'PENDENTE'} | {c['status']}"
         )
+        if c["status"] == "SKU_DIVERGENTE_REVISAR":
+            linhas.append(
+                f"  SKU NF-e: {', '.join(c['sku_xml']) or 'NAO INFORMADO'}"
+                f" | SKU ML: {', '.join(c['sku_ml']) or 'NAO INFORMADO'}"
+                f" | operacao ML: {', '.join(c['operacoes_ml']) or '-'}"
+            )
     linhas.append("NF-e sem CT-e no lote:")
     for n in dados["nfes_sem_cte"]:
         linhas.append(
