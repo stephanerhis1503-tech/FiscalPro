@@ -140,6 +140,7 @@ class DocumentoPrevia:
     referencias_nfe: list[str] = field(default_factory=list)
     ids_envio_ml: list[str] = field(default_factory=list)
     codigos_itens_xml: list[str] = field(default_factory=list)
+    descricoes_itens_xml: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -361,6 +362,10 @@ def montar_previa_sped_xml(
                 registro.codigos_itens_xml = sorted({
                     _campo(item, "prod/cProd") for item in inf.findall("det")
                     if _campo(item, "prod/cProd")
+                })
+                registro.descricoes_itens_xml = sorted({
+                    _campo(item, "prod/xProd") for item in inf.findall("det")
+                    if _campo(item, "prod/xProd")
                 })
             # Registro C101 documental candidato, jamais apuracao E300/E310.
             # Dados vieram da triagem e dos campos totais do XML, nao de
