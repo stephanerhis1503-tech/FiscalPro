@@ -89,3 +89,45 @@ def test_d190_cst_000_nao_presume_zero_na_reducao():
                    and x["classificacao"] == "BLOQUEIO" for x in r["achados"])
     assert p["transportes_d100"][0]["d190"][0].get("VL_RED_BC") in ("", None)
     assert r["apto_pva"] is False
+
+
+def test_cte_pai_pendente_nao_e_considerado_validado_pelo_d190():
+    p = previa()
+    p["transportes_d100"][0]["d190"][0].update({
+        "VL_BC_ICMS": "10.00", "VL_ICMS": "1.20",
+    })
+    r = auditar_registros_cde(p)
+    achados = [x for x in r["achados"] if x["codigo"] == "VALOR_PAI_NAO_CONFERIDO"]
+    assert {x["campo"] for x in achados} == {"VL_BC_ICMS", "VL_ICMS"}
+    assert all(x["registro"] == "D100/D190" for x in achados)
+    assert p["transportes_d100"][0]["d100"]["VL_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_cte_pai_filhos_divergentes_com_valores_declarados():
+    p = previa()
+    p["transportes_d100"][0]["d100"].update({
+        "VL_BC_ICMS": "20.00", "VL_ICMS": "2.40",
+    })
+    p["transportes_d100"][0]["d190"][0].update({
+        "VL_BC_ICMS": "10.00", "VL_ICMS": "1.20",
+    })
+    r = auditar_registros_cde(p)
+    divergencias = [x for x in r["achados"]
+                    if x["codigo"] == "VALOR_PAI_FILHO_DIVERGENTE"]
+    assert {x["campo"] for x in divergencias} == {"VL_BC_ICMS", "VL_ICMS"}
+    assert not r["apto_pva"]
+
+
+def test_cte_pai_filhos_iguais_nao_criam_bloqueio_adicional():
+    p = previa()
+    p["transportes_d100"][0]["d100"].update({
+        "VL_BC_ICMS": "10.00", "VL_ICMS": "1.20",
+    })
+    p["transportes_d100"][0]["d190"][0].update({
+        "VL_BC_ICMS": "10.00", "VL_ICMS": "1.20",
+    })
+    r = auditar_registros_cde(p)
+    assert not any(x["codigo"] in (
+        "VALOR_PAI_NAO_CONFERIDO", "VALOR_PAI_FILHO_DIVERGENTE",
+    ) for x in r["achados"])
+    assert r["apto_transmitir"] is False
