@@ -69,7 +69,9 @@ def test_exporta_declaracao_mantendo_xml_original(tmp_path):
 def test_tipo_item_confirma_mesmo_com_data_entrada_ainda_pendente(tmp_path):
     (tmp_path / "transferencia.xml").write_bytes(xml())
     previa = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
-    assert previa.documentos[0].c100["COD_SIT"] == "REVISAR"
+    # O protocolo confirma COD_SIT=00 mesmo com recebimento pendente.
+    # O bloqueio da data permanece em DT_E_S e no inventario.
+    assert previa.documentos[0].c100["COD_SIT"] == "00"
     assert previa.documentos[0].c100["DT_E_S"] == ""
     assert previa.inventario.documentos[0].situacao == "REVISAR_DATA_ENTRADA"
     codigos = codigos_revenda_transferencia(previa, CHAVE)
