@@ -209,3 +209,25 @@ def test_retomada_rejeita_e110_documentado_sem_referencia(tmp_path: Path):
     }
     with pytest.raises(ValueError, match="referencia documental"):
         carregar_estado_teste(escrever(tmp_path, payload))
+
+
+def test_retomada_aplicabilidade_bloco_h_com_revisao(tmp_path: Path):
+    payload=base()
+    payload["confirmacoes_aplicabilidade"]={
+        "cnpj_empresa":CNPJ,"competencia":"11/2026","uf":"SP",
+        "origem":"DECLARADO_PELO_USUARIO",
+        "blocos":{"H":{"revisado":True,"situacao":"INVENTARIO_A_ESCRITURAR",
+                       "referencia":"Relatorio inventario novembro 2026"}},
+    }
+    estado=carregar_estado_teste(escrever(tmp_path,payload))
+    assert estado.confirmacoes_aplicabilidade["blocos"]["H"]["situacao"]=="INVENTARIO_A_ESCRITURAR"
+
+
+def test_retomada_aplicabilidade_rejeita_uf_diferente(tmp_path: Path):
+    payload=base()
+    payload["confirmacoes_aplicabilidade"]={
+        "cnpj_empresa":CNPJ,"competencia":"11/2026","uf":"MG",
+        "origem":"DECLARADO_PELO_USUARIO","blocos":{},
+    }
+    with pytest.raises(ValueError,match="outro CNPJ"):
+        carregar_estado_teste(escrever(tmp_path,payload))
