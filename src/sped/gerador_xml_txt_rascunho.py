@@ -12,6 +12,7 @@ from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 from src.sped.gerador_xml_bloco_e import (
     CAMPOS_E110_SAIDA, montar_memoria_e110_rascunho,
@@ -247,6 +248,7 @@ def montar_rascunho_txt(preview) -> str:
     contador = cadastro.get("registro_0100_previa") or {}
     alertas: set[str] = set()
     auditoria_campos = diagnosticar_campos_txt_rascunho(p)
+    integridade = conferir_integridade_documental(p)
     if not dados_efd:
         alertas.add("Cadastro 0000/0100 ainda nao carregado")
     if not contador:
@@ -368,6 +370,11 @@ def montar_rascunho_txt(preview) -> str:
         f"# E110: {len(memoria_e['campos_confirmados'])} campo(s) declarado(s); {len(memoria_e['campos_pendentes'])} pendente(s)",
         "# Alerta: campos fiscais ainda nao homologados",
         "# PRE-CHECAGEM CAMPOS NAO VALIDOS PARA PVA (nao sao zeros):",
+        f"# Integridade documental: {integridade['quantidade_achados']} achado(s); nenhum resultado libera PVA.",
+        *[
+            f"# Integridade {item['codigo']} {item['registro']}: {item['detalhe']}"
+            for item in integridade["achados"]
+        ],
         *[
             f"# - {nome}: {quantidade} registro(s) pendente(s)"
             for nome, quantidade in auditoria_campos["campos_a_conferir"].items()
