@@ -248,9 +248,16 @@ def preparar_e300_e310_e316(
         if total_obrigacoes != recolher:
             apontar(uf, "E316_E310_DIVERGENTE",
                     f"E316 soma R$ {total_obrigacoes:.2f} vs E310 R$ {recolher:.2f}.")
-        if indicador == "0" and any(v > ZERO for v in numeros.values()):
+        if indicador == "0" and any(
+            numeros[campo] > ZERO for campo in (
+                "VL_TOT_DEBITOS_DIFAL", "VL_OUT_DEB_DIFAL", "VL_TOT_CREDITOS_DIFAL",
+                "VL_OUT_CRED_DIFAL", "VL_TOT_DEB_FCP", "VL_OUT_DEB_FCP",
+                "VL_TOT_CRED_FCP", "VL_OUT_CRED_FCP", "DEB_ESP_DIFAL", "DEB_ESP_FCP",
+            )
+        ):
             apontar(uf, "IND_MOV_DIFAL_INCONSISTENTE",
-                    "IND_MOV=0 indica sem operacoes, mas existem valores positivos.")
+                    "IND_MOV=0 exige revisar os debitos, creditos e ajustes do periodo; "
+                    "saldo anterior positivo nao constitui operacao corrente.")
         for sufixo in ("DIFAL", "FCP"):
             # Validacoes do Guia Pratico: saldo devedor antes de deducoes
             # e saldo credor a transportar dependem dos debitos e creditos
