@@ -33,6 +33,7 @@ from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
+from src.sped.gerador_xml_triagem_pendencias import formatar_triagem_prioritaria_efd
 from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, aplicar_correcoes_cde, validar_correcoes_cde)
 from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
@@ -499,7 +500,10 @@ class JanelaGeradorSPEDXML(Toplevel):
                 cadastro_efd=cadastro.cadastro_efd if cadastro else {},
                 apuracao_icms=memoria,
             )
-            self._set_texto_pendencias(formatar_bloqueios_sped_xml(painel))
+            self._set_texto_pendencias(
+                formatar_triagem_prioritaria_efd(painel["triagem_prioritaria"])
+                + "\n\n" + formatar_bloqueios_sped_xml(painel)
+            )
 
     def corrigir_cde(self) -> None:
         try:
@@ -1247,7 +1251,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self._atualizar_auditoria_cde()
         self._set_texto_pendencias(
-            formatar_bloqueios_sped_xml(painel_unificado)
+            formatar_triagem_prioritaria_efd(painel_unificado["triagem_prioritaria"])
+            + "\n\n" + formatar_bloqueios_sped_xml(painel_unificado)
             + "\n\nDETALHAMENTO DA PREVIA:\n" + texto
         )
         self.btn_exportar.configure(state="normal")
