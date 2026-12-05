@@ -88,6 +88,15 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
             raise ValueError("Creditos de transferencia precisam ser por chave NF-e")
         for chave, valor in chaves.items():
             confirmacoes.informar_credito_transferencia(str(chave), valor)
+        documentados = dados_confirmados.get("campos_e110_documentados") or {}
+        if not isinstance(documentados, dict):
+            raise ValueError("Comprovacoes E110 precisam ser objeto por campo")
+        for campo, item in documentados.items():
+            if not isinstance(item, dict) or set(item) != {"valor", "referencia"}:
+                raise ValueError("Comprovacao E110 exige valor e referencia")
+            confirmacoes.informar_campo_e110_documentado(
+                campo, item["valor"], item["referencia"],
+            )
         finalidade = dados_confirmados.get("cod_fin_efd")
         if finalidade is not None:
             if dados_confirmados.get("origem_cod_fin_efd") != "DECLARADO_PELO_USUARIO":
