@@ -394,3 +394,41 @@ def test_painel_cte_sinaliza_trajeto_sem_mudar_cfop_original(tmp_path: Path):
     assert "DIVERGENCIA_CFOP_TRAJETO: conferir 2353" in painel
     assert res.transportes_d100[0].d190[0]["CFOP"] == "1353"
     assert res.transportes_d100[0].d190[0]["VL_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_resumo_trajetos_cte_separa_cfop_e_pendencias_credito(tmp_path: Path):
+    from src.sped.gerador_xml_resumo_trajetos_cte import (
+        consolidar_trajetos_cte, formatar_resumo_trajetos_cte,
+    )
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    (tmp_path / "saida.xml").write_bytes(nfe_saida())
+    previa = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    r = consolidar_trajetos_cte(
+        previa.transportes_d100, previa.inventario.documentos,
+    )
+    assert r["cfops_compativeis"] == 1
+    assert r["cfops_divergentes"] == 0
+    assert r["cst_nao_homologado"] == 1
+    assert r["base_nao_homologada"] == 1
+    assert r["icms_nao_homologado"] == 1
+    assert r["por_trajeto"]["SP -> MG"]["frete_documental"] == "26.05"
+    assert r["por_trajeto"]["SP -> MG"]["icms_destacado_xml"] == "3.13"
+    assert r["credito_apropriado"] is None
+    assert r["apto_pva"] is False
+    painel = formatar_resumo_trajetos_cte(r)
+    assert "CFOP compativel com trajeto: 1 de 1" in painel
+    assert "NENHUM CREDITO E110 FOI APROPRIADO" in painel
+
+
+def test_resumo_cte_sinaliza_cfop_incompativel_sem_alterar_documento(tmp_path: Path):
+    from src.sped.gerador_xml_resumo_trajetos_cte import consolidar_trajetos_cte
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    previa = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    previa.transportes_d100[0].d190[0]["CFOP"] = "1353"
+    r = consolidar_trajetos_cte(
+        previa.transportes_d100, previa.inventario.documentos,
+    )
+    assert r["cfops_divergentes"] == 1
+    assert r["cfops_compativeis"] == 0
+    assert previa.transportes_d100[0].d190[0]["CFOP"] == "1353"
+    assert previa.transportes_d100[0].d190[0]["VL_ICMS"] == "REVISAR_CREDITO"
