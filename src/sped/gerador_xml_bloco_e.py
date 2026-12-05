@@ -68,12 +68,19 @@ def formatar_checklist_e110_para_tela(memoria: Mapping[str, object]) -> str:
         "Nenhum valor aqui autoriza credito de CT-e, calculo de recolhimento ou PVA.",
         "",
     ]
+    referencias = memoria.get("referencias_documentais") or {}
     for item in itens:
         campo = item["campo"]
         valor = registro.get(campo) or ""
         exibir_valor = f"R$ {str(valor).replace('.', ',')}" if valor else "NAO INFORMADO"
+        situacao = (
+            "DOCUMENTADO_A_CONFERIR" if campo in referencias else
+            "DECLARADO_SEM_COMPROVACAO" if valor else "PENDENTE"
+        )
         linhas.extend((
-            f"{campo} - {item['situacao']} | {exibir_valor}",
+            f"{campo} - {situacao} | {exibir_valor}",
+            f"  Referencia: {referencias[campo]}" if campo in referencias else
+            "  Referencia documental nao registrada.",
             f"  Conferir: {item['conferencia']}",
             "",
         ))
