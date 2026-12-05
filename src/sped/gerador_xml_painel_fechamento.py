@@ -6,6 +6,7 @@ duplicar regras tributarias ou preencher dados indisponiveis.
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import asdict
 from typing import Any
 
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
