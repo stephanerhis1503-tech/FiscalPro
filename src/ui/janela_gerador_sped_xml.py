@@ -21,6 +21,7 @@ from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
 from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
+from src.sped.gerador_xml_frete_ml import conciliar_fretes_ml, formatar_painel_fretes_ml
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
@@ -52,6 +53,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.status_var = StringVar(master=self, value="Selecione a empresa e os XMLs.")
         self.resumo_var = StringVar(master=self, value="Nenhuma previa gerada.")
         self.fontes: list[str] = []
+        self.planilha_fretes_ml: str = ""
         self.datas_entrada: dict[str, str] = {}
         self.classificacoes_credito_cte: dict[str, str] = {}
         self.custeio_frete_cte_declarado: dict[str, str] = {}
@@ -123,6 +125,11 @@ class JanelaGeradorSPEDXML(Toplevel):
         ).pack(side=LEFT, padx=(7, 0))
         ttk.Button(
             acoes, text="Retomar teste JSON", command=self.retomar_teste_json,
+        ).pack(side=LEFT, padx=(7, 0))
+
+        ttk.Button(
+            acoes, text="Importar conciliação ML (Excel)",
+            command=self.importar_conciliacao_frete_ml,
         ).pack(side=LEFT, padx=(7, 0))
 
         acoes_finalidade = Frame(self, bg=COR_FUNDO)
@@ -232,6 +239,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         barra_ctes.pack(side=RIGHT, fill=Y)
         self._set_texto_ctes("Gere a previa para conferir os CT-e por chave.")
 
+        aba_ml = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_ml, text="Conciliação fretes ML")
+        self.txt_frete_ml = Text(aba_ml, wrap="word", font=("Consolas", 10))
+        barra_ml = ttk.Scrollbar(aba_ml, command=self.txt_frete_ml.yview)
+        self.txt_frete_ml.configure(yscrollcommand=barra_ml.set)
+        self.txt_frete_ml.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_ml.pack(side=RIGHT, fill=Y)
+        self._set_texto_frete_ml("Selecione a planilha ML e gere a prévia. Não atribuir créditos automaticamente.")
+
         aba_e110 = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_e110, text="Checklist Bloco E")
         self.txt_e110 = Text(aba_e110, wrap="word", font=("Consolas", 10))
@@ -296,6 +312,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.tabela.delete(*self.tabela.get_children())
         self._set_texto_e110("Gere uma nova previa para consultar o E110.")
         self._set_texto_ctes("Gere uma nova previa para conferir os CT-e.")
+        self._set_texto_frete_ml("Selecione conciliação ML e gere uma nova prévia.")
         self._set_texto_difal("Gere uma nova previa para conferir DIFAL/FCP.")
 
     def adicionar_arquivos(self) -> None:
@@ -342,6 +359,25 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_difal.insert(END, texto)
         self.txt_difal.configure(state="disabled")
 
+    def _set_texto_frete_ml(self, texto: str) -> None:
+        self.txt_frete_ml.configure(state="normal")
+        self.txt_frete_ml.delete("1.0", END)
+        self.txt_frete_ml.insert(END, texto)
+        self.txt_frete_ml.configure(state="disabled")
+
+    def importar_conciliacao_frete_ml(self) -> None:
+        nome = filedialog.askopenfilename(
+            parent=self, title="Conciliação por vendas Mercado Livre",
+            filetypes=[("Planilha Excel", "*.xlsx")],
+        )
+        if not nome:
+            return
+        self.planilha_fretes_ml = nome
+        if self.previa is not None:
+            self.gerar_previa()
+        else:
+            self.status_var.set("Planilha Mercado Livre selecionada. Gere a prévia dos XMLs.")
+
     def _set_texto_ctes(self, texto: str) -> None:
         self.txt_ctes.configure(state="normal")
         self.txt_ctes.delete("1.0", END)
@@ -377,6 +413,20 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         self.previa = resultado
         self._aplicar_confirmacoes_na_previa()
+        if self.planilha_fretes_ml:
+            try:
+                resultado.conciliacao_frete_ml = conciliar_fretes_ml(
+                    resultado, self.planilha_fretes_ml,
+                )
+                self._set_texto_frete_ml(formatar_painel_fretes_ml(
+                    resultado.conciliacao_frete_ml,
+                ))
+            except (OSError, ValueError) as exc:
+                resultado.conciliacao_frete_ml = {}
+                self._set_texto_frete_ml(f"Falha na conciliação ML: {exc}")
+                messagebox.showwarning("Conciliação ML não carregada", str(exc), parent=self)
+        else:
+            self._set_texto_frete_ml("Conciliação ML não selecionada. O crédito continua em análise.")
         try:
             aplicar_descricoes_unidades_confirmadas(
                 resultado, self.descricoes_unidades_confirmadas,
