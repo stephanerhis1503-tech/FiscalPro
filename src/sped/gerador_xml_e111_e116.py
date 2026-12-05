@@ -13,7 +13,9 @@ from decimal import Decimal, InvalidOperation
 import re
 
 # Leiaute 020: NT 2025.001; Guia Pratico EFD-ICMS/IPI 3.2.4.
-CAMPOS_E111 = ("COD_AJ_APUR", "DESCR_COMPL_AJ", "VL_AJ_APUR")
+CAMPOS_E111 = ("COD_AJ_APUR", "DESCR_COMPL_AJ", "VL_AJ_APUR", "IND_BENEFICIO")
+_INDICADORES_BENEFICIO = frozenset({"0", "1", "2", "3", "9"})
+_CODIGOS_OBRIGACAO = frozenset({"000", "003", "004", "005", "006", "090"})
 CAMPOS_E116 = (
     "COD_OR", "VL_OR", "DT_VCTO", "COD_REC", "NUM_PROC",
     "IND_PROC", "PROC", "TXT_COMPL", "MES_REF",
@@ -112,6 +114,7 @@ def preparar_e111_e116(
     )
     e111: list[dict[str, str]] = []
     e116: list[dict[str, str]] = []
+    ajustes_sem_indicador = 0
     pendencias: list[dict[str, str]] = []
     totais_por_campo = {campo: Decimal("0.00") for campo in CAMPOS_E110_POR_TIPO_AJUSTE.values()}
 
@@ -125,10 +128,21 @@ def preparar_e111_e116(
         if not re.fullmatch(r"[A-Z0-9]{8}", codigo) or codigo[2] != "0" or codigo[3] not in CAMPOS_E110_POR_TIPO_AJUSTE:
             raise ValueError(f"E111 item {indice}: codigo de ajuste invalido para ICMS proprio")
         valor = _valor(item.get("VL_AJ_APUR"), "E111.VL_AJ_APUR")
+        beneficio = _texto(item.get("IND_BENEFICIO"), "E111.IND_BENEFICIO", maximo=1)
+        if beneficio and beneficio not in _INDICADORES_BENEFICIO:
+            raise ValueError(f"E111 item {indice}: IND_BENEFICIO deve ser 0, 1, 2, 3 ou 9")
+        if not beneficio:
+            ajustes_sem_indicador += 1
+            pendente(
+                "E111_IND_BENEFICIO_PENDENTE", "E111",
+                f"Item {indice}: informar IND_BENEFICIO segundo Guia Pratico 3.2.4. "
+                "Nao preencher 0 automaticamente.",
+            )
         e111.append({
             "COD_AJ_APUR": codigo,
             "DESCR_COMPL_AJ": _texto(item.get("DESCR_COMPL_AJ"), "E111.DESCR_COMPL_AJ"),
             "VL_AJ_APUR": valor,
+            "IND_BENEFICIO": beneficio,
         })
         totais_por_campo[CAMPOS_E110_POR_TIPO_AJUSTE[codigo[3]]] += Decimal(valor)
 
@@ -137,8 +151,8 @@ def preparar_e111_e116(
         if not isinstance(item, Mapping) or item.get("documentacao_validada") is not True:
             raise ValueError(f"E116 item {indice}: obrigacao sem comprovacao validada")
         codigo = _texto(item.get("COD_OR"), "E116.COD_OR", maximo=3)
-        if not re.fullmatch(r"\d{3}", codigo):
-            raise ValueError(f"E116 item {indice}: COD_OR deve ter tres digitos")
+        if codigo not in _CODIGOS_OBRIGACAO:
+            raise ValueError(f"E116 item {indice}: COD_OR nao consta da tabela 5.4 do Guia 3.2.4")
         receita = _texto(item.get("COD_REC"), "E116.COD_REC", maximo=32)
         if not receita or not re.fullmatch(r"[A-Za-z0-9./-]+", receita):
             raise ValueError(f"E116 item {indice}: codigo de receita nao validado")
@@ -196,9 +210,9 @@ def preparar_e111_e116(
 
     return {
         "tipo": "MEMORIA_E111_E116_NAO_HOMOLOGADA",
-        "registros_e111_candidatos": e111 if revisao_ajustes else [],
+        "registros_e111_candidatos": e111 if revisao_ajustes and not ajustes_sem_indicador else [],
         "registros_e116_candidatos": e116 if revisao_obrigacoes else [],
-        "rascunhos_e111_nao_revisados": e111 if not revisao_ajustes else [],
+        "rascunhos_e111_nao_revisados": e111 if not revisao_ajustes or ajustes_sem_indicador else [],
         "rascunhos_e116_nao_revisados": e116 if not revisao_obrigacoes else [],
         "revisao_ajustes_declarada": revisao_ajustes,
         "revisao_obrigacoes_declarada": revisao_obrigacoes,
