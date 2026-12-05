@@ -1,0 +1,93 @@
+"""Regressoes: correcao documental C/D atua somente na copia da previa."""
+from copy import deepcopy
+import pytest
+
+from src.sped.gerador_xml_correcoes_cde import (
+    aplicar_correcoes_cde, criar_correcao_cde, validar_correcoes_cde,
+)
+from tests.test_gerador_sped_xml_txt_rascunho import previa
+
+
+def _origem():
+    p = previa()
+    p["documentos"][0]["chave"] = "3" * 44
+    p["documentos"][0]["c100"]["CHV_NFE"] = "3" * 44
+    p["transportes_d100"][0]["chave"] = "4" * 44
+    p["transportes_d100"][0]["d100"]["CHV_CTE"] = "4" * 44
+    return p
+
+
+def _declaracao(p, registro="D190", campo="VL_ICMS", valor="0.00"):
+    chave = "4" * 44 if registro.startswith("D") else "3" * 44
+    item = criar_correcao_cde(
+        p, registro=registro, chave=chave, indice=0,
+        campo=campo, valor=valor,
+        referencia="Documento fiscal de suporte 11/2026",
+        justificativa="Revisao do tratamento tributario conforme suporte",
+    )
+    return {"cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+            "origem": "DECLARADO_PELO_USUARIO", "itens": [item]}
+
+
+def test_aplica_somente_na_copia_e_preserva_xml_original():
+    p = _origem()
+    original = deepcopy(p)
+    d = _declaracao(p)
+    copia, r = aplicar_correcoes_cde(p, d)
+    assert r["quantidade_aplicadas"] == 1
+    assert r["quantidade_bloqueadas"] == 0
+    assert copia["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "0.00"
+    assert p == original
+    assert r["apto_pva"] is False
+
+
+def test_correcao_obsoleta_e_bloqueada_nao_aplicada():
+    p = _origem()
+    d = _declaracao(p)
+    novo = deepcopy(p)
+    novo["transportes_d100"][0]["d190"][0]["CFOP"] = "1353"
+    copia, resultado = aplicar_correcoes_cde(novo, d)
+    assert resultado["quantidade_aplicadas"] == 0
+    assert resultado["quantidade_bloqueadas"] == 1
+    assert copia["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_correcao_duplicada_e_rejeitada():
+    p = _origem()
+    d = _declaracao(p)
+    d["itens"].append(dict(d["itens"][0]))
+    with pytest.raises(ValueError, match="duplicado"):
+        validar_correcoes_cde(cnpj=p["cnpj"], competencia=p["competencia"], declaracoes=d)
+
+
+def test_nao_sobrescreve_icms_confirmado_no_xml():
+    p = _origem()
+    with pytest.raises(ValueError, match="ja possui valor"):
+        _declaracao(p, registro="C190", campo="VL_ICMS", valor="0.00")
+
+
+def test_correcao_fiscal_sem_documento_ou_negativa_rejeitada():
+    p = _origem()
+    with pytest.raises(ValueError):
+        _declaracao(p, registro="D190", campo="VL_ICMS", valor="-1.00")
+    d = _declaracao(p)
+    d["itens"][0]["documentacao_validada"] = False
+    with pytest.raises(ValueError):
+        validar_correcoes_cde(cnpj=p["cnpj"], competencia=p["competencia"], declaracoes=d)
+
+
+def test_campo_d100_documentado_em_vez_de_modificar_cte():
+    p = _origem()
+    d = _declaracao(p, registro="D100", campo="TP_CTE", valor="0")
+    copia, resultado = aplicar_correcoes_cde(p, d)
+    assert resultado["quantidade_aplicadas"] == 1
+    assert copia["transportes_d100"][0]["d100"]["TP_CTE"] == "0"
+    assert "TP_CTE" not in p["transportes_d100"][0]["d100"]
+
+
+def test_correcao_outro_periodo_nao_reutilizada():
+    p = _origem()
+    d = _declaracao(p)
+    d["competencia"] = "10/2026"
+    with pytest.raises(ValueError, match="outro CNPJ"):
+        aplicar_correcoes_cde(p, d)
