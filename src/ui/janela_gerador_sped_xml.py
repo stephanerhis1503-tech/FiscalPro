@@ -31,6 +31,8 @@ from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bl
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
+from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
+from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
     aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
@@ -261,6 +263,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         aba_pend = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_docs, text="Documentos")
         abas.add(aba_pend, text="Pendencias e bloqueios")
+        aba_auditoria_cde = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_auditoria_cde, text="Auditoria C/D/E")
+        self.txt_auditoria_cde = Text(aba_auditoria_cde, wrap="word", font=("Consolas", 10))
+        barra_cde = ttk.Scrollbar(aba_auditoria_cde, command=self.txt_auditoria_cde.yview)
+        self.txt_auditoria_cde.configure(yscrollcommand=barra_cde.set)
+        self.txt_auditoria_cde.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_cde.pack(side=RIGHT, fill=Y)
+        self._set_texto_auditoria_cde("Gere uma previa para auditar C100/C170/C190, D100/D190 e E110.")
+
         aba_difal = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_difal, text="Conferencia DIFAL/FCP")
         self.txt_difal = Text(aba_difal, wrap="word", font=("Consolas", 10))
@@ -403,6 +414,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
         self._set_texto_e110("Gere uma nova previa para consultar o E110.")
+        self._set_texto_auditoria_cde("Fontes alteradas. Gere uma nova previa para auditar C/D/E.")
         self._set_texto_ajustes_e("Gere uma nova previa para consultar E111 e E116.")
         self._set_texto_ctes("Gere uma nova previa para conferir os CT-e.")
         self._set_texto_frete_ml("Selecione conciliação ML e gere uma nova prévia.")
@@ -445,6 +457,12 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_pendencias.delete("1.0", END)
         self.txt_pendencias.insert(END, texto)
         self.txt_pendencias.configure(state="disabled")
+
+    def _set_texto_auditoria_cde(self, texto: str) -> None:
+        self.txt_auditoria_cde.configure(state="normal")
+        self.txt_auditoria_cde.delete("1.0", END)
+        self.txt_auditoria_cde.insert(END, texto)
+        self.txt_auditoria_cde.configure(state="disabled")
 
     def _set_texto_difal(self, texto: str) -> None:
         self.txt_difal.configure(state="normal")
@@ -1101,6 +1119,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             resultado, cadastro_efd=cadastro.cadastro_efd if cadastro else {},
             apuracao_icms=memoria, aplicabilidade=aplicabilidade,
         )
+        auditoria_cde = auditar_registros_cde(_dados(resultado))
+        self._set_texto_auditoria_cde(formatar_auditoria_cde(auditoria_cde))
         self._set_texto_pendencias(
             formatar_bloqueios_sped_xml(painel_unificado)
             + "\n\nDETALHAMENTO DA PREVIA:\n" + texto
