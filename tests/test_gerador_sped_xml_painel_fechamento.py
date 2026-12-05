@@ -31,4 +31,5 @@ def test_painel_preserva_contagens_por_registro(tmp_path: Path):
     )
     painel = consolidar_bloqueios_sped_xml(previa)
     assert "E110" in painel["categorias"]
-    assert painel["qtd_pendencias"] if "qtd_pendencias" in painel else not painel["apto_pva"]
+    assert painel["categorias"]["E110"] >= 1
+    assert painel["apto_pva"] is False
