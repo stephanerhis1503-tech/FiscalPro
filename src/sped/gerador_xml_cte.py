@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Iterable
 from zipfile import ZipFile
@@ -114,6 +114,29 @@ def criar_previa_cte(
     aliquota_doc = _campo(grupo_icms, "pICMS")
     base_doc = _monetario(_campo(grupo_icms, "vBC"))
     imposto_doc = _monetario(_campo(grupo_icms, "vICMS"))
+    # No D190 o CST de transporte usa origem 0 (regra estrutural da EFD),
+    # mas o enquadramento tributario segue sob o enfoque do declarante.
+    # Nunca escrever este candidato no CST_ICMS oficial automaticamente.
+    cst_candidato = "0" + cst_doc if re.fullmatch(r"\\d{2}", cst_doc) else ""
+    conferencia_calculo = "NAO_APLICAVEL"
+    if _campo(grupo_icms, "vBC") and _campo(grupo_icms, "vICMS"):
+        if aliquota_doc:
+            try:
+                aliquota_num = Decimal(aliquota_doc)
+                if not aliquota_num.is_finite() or aliquota_num < 0:
+                    raise InvalidOperation
+                esperado = (Decimal(base_doc) * aliquota_num / 100).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP,
+                )
+                conferencia_calculo = (
+                    "CONFERENCIA_MATEMATICA_OK"
+                    if abs(esperado - Decimal(imposto_doc)) <= Decimal("0.01")
+                    else "DIVERGENCIA_MATEMATICA_XML"
+                )
+            except InvalidOperation:
+                conferencia_calculo = "ALIQUOTA_XML_INVALIDA"
+        else:
+            conferencia_calculo = "ALIQUOTA_XML_A_CONFERIR"
     ini = documento.uf_inicio_prestacao
     fim = documento.uf_fim_prestacao
     tipo_cte = _campo(ide, "tpCTe")
@@ -163,6 +186,8 @@ def criar_previa_cte(
         "CST_ORIGINAL_XML": cst_doc,
         "BASE_ICMS_XML": base_doc,
         "ICMS_DESTACADO_XML": imposto_doc,
+        "CST_EFD_CANDIDATO": cst_candidato,
+        "CONFERENCIA_CALCULO_XML": conferencia_calculo,
     }]
     # Para aquisicoes sem direito a credito, os campos de imposto/base e
     # aliquota nao devem ser preenchidos como credito do tomador.
@@ -177,8 +202,13 @@ def criar_previa_cte(
     avisos = [
         "Registro D100/D190 apenas candidato: confirmar CFOP de aquisicao conforme atividade.",
         "ICMS destacado no XML nao equivale a credito apropriavel; revisar direito a credito.",
-        "CST do CT-e informado sem origem; conferir composicao do CST no D190.",
+        "CST candidato EFD (0 + CST do CT-e) e apenas referencia tecnica; "
+        "confirmar CST conforme enfoque do declarante antes de preencher D190.",
     ]
+    if conferencia_calculo == "DIVERGENCIA_MATEMATICA_XML":
+        avisos.append("Base, aliquota e ICMS do XML do CT-e divergem matematicamente; revisar.")
+    if conferencia_calculo == "ALIQUOTA_XML_INVALIDA":
+        avisos.append("Aliquota do CT-e invalida no grupo ICMS: revisar documento.")
     if not d100["DT_A_P"]:
         avisos.append("DT_A_P nao informada: confirmar data da prestacao/aquisicao para EFD.")
     if tratamento_credito == "SEM_CREDITO":
