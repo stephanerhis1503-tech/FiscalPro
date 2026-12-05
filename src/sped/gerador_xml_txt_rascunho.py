@@ -101,6 +101,8 @@ def _dados(preview) -> Mapping[str, object]:
         "confirmacoes_bloco_e": preview.confirmacoes_bloco_e,
         "confirmacoes_aplicabilidade": preview.confirmacoes_aplicabilidade,
         "memoria_pre_apuracao_e110": preview.memoria_pre_apuracao_e110,
+        "triagem_difal_nfe": preview.triagem_difal_nfe,
+        "resumo_difal_nfe": preview.resumo_difal_nfe,
     }
 
 
