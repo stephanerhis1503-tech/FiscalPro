@@ -14,7 +14,7 @@ from tkinter import (
 
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
-from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms
+from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms, CAMPOS_E110
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
@@ -189,6 +189,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.classificar_ctes_credito_lote, state="disabled",
         )
         self.btn_cte_credito_lote.pack(side=LEFT, padx=(7, 0))
+
+        acoes_e110 = Frame(self, bg=COR_FUNDO)
+        acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT)
+        ttk.Button(acoes_e110, text="Retirar comprovacao E110", command=self.remover_campo_e110).pack(side=LEFT, padx=(7, 0))
 
         acoes_bloco_e = Frame(self, bg=COR_FUNDO)
         acoes_bloco_e.pack(fill=X, padx=12, pady=(1, 2))
@@ -682,7 +687,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         pend = resultado.pendencias
         confirmacoes = self._obter_confirmacoes()
         declarados = confirmacoes.campos_e110_declarados()
-        memoria = conferir_apuracao_icms(declarados, set(declarados))
+        documentados = confirmacoes.campos_e110_com_documentacao()
+        memoria = conferir_apuracao_icms(declarados, documentados)
         chave_cadastro = (resultado.cnpj, resultado.competencia)
         cadastro = self.cadastro_por_periodo.get(chave_cadastro)
         fechamento = diagnosticar_pre_fechamento(
@@ -700,7 +706,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self._atualizar_bloco_e()
         conferencia_bloco_e = diagnosticar_conciliacao_bloco_e(
             cnpj=resultado.cnpj, competencia=resultado.competencia,
-            campos_e110=declarados, campos_documentados=set(declarados),
+            campos_e110=declarados, campos_documentados=documentados,
             declaracoes_e111_e116=resultado.confirmacoes_bloco_e,
         )
         self._set_texto_ajustes_e(
@@ -995,6 +1001,77 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is not None:
             confirmacoes = self._obter_confirmacoes()
             self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def confirmar_campo_e110(self) -> None:
+        """Registra referencia documental; nao considera o campo homologado."""
+        try:
+            confirmacoes = self._obter_confirmacoes()
+            campo = simpledialog.askstring(
+                "Campo E110", "Informe o nome do campo base E110:\\n"
+                + ", ".join(CAMPOS_E110),
+                parent=self,
+            )
+            if campo is None:
+                return
+            campo = campo.strip().upper()
+            if campo not in CAMPOS_E110:
+                raise ValueError("Selecione um dos 11 campos base do E110")
+            valor = simpledialog.askstring(
+                "Valor documentado E110",
+                f"Valor de {campo} (0,00 somente quando comprovado):",
+                initialvalue=confirmacoes.campos_e110_declarados().get(campo, ""),
+                parent=self,
+            )
+            if valor is None:
+                return
+            referencia = simpledialog.askstring(
+                "Referencia documental E110",
+                "Identifique a origem documental conferida (SPED anterior, "
+                "apuração, relatório ou documento). Não informe senhas ou CPFs.",
+                parent=self,
+            )
+            if referencia is None:
+                return
+            if not messagebox.askyesno(
+                "Confirmacao de registro E110",
+                f"Confirma o valor de {campo} com a referencia documental informada?\\n"
+                "Nao conclui a apuracao, nem libera o TXT.",
+                default="no", parent=self,
+            ):
+                return
+            confirmacoes.informar_campo_e110_documentado(campo, valor, referencia)
+            self._aplicar_confirmacoes_na_previa()
+            if self.previa is not None:
+                self.gerar_previa()
+            self.status_var.set(f"{campo} documentado para conferencia. TXT definitivo bloqueado.")
+        except ValueError as exc:
+            messagebox.showerror("E110 invalido", str(exc), parent=self)
+
+    def remover_campo_e110(self) -> None:
+        try:
+            confirmacoes = self._obter_confirmacoes()
+            campo = simpledialog.askstring(
+                "Retirar referencia E110", "Qual campo E110 deseja desdocumentar?",
+                parent=self,
+            )
+            if campo is None:
+                return
+            campo = campo.strip().upper()
+            if campo not in confirmacoes.campos_e110_com_documentacao():
+                raise ValueError("Campo nao possui referencia documental registrada")
+            if not messagebox.askyesno(
+                "Retirar referencia E110",
+                f"Retirar comprovacao declarada de {campo}? O saldo anterior, "
+                "quando informado, permanece como declaracao sem comprovacao.",
+                default="no", parent=self,
+            ):
+                return
+            confirmacoes.remover_campo_e110_documentado(campo)
+            self._aplicar_confirmacoes_na_previa()
+            if self.previa is not None:
+                self.gerar_previa()
+        except ValueError as exc:
+            messagebox.showerror("E110 invalido", str(exc), parent=self)
 
     def confirmar_finalidade_efd(self) -> None:
         """Confirmacao por competencia, sem inferir retificacao de outro mes."""
