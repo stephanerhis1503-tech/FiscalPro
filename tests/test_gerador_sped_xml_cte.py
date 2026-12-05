@@ -362,3 +362,35 @@ def test_d190_alerta_divergencia_matematica_nao_altera_valores(tmp_path: Path):
     assert res.transportes_d100[0].icms_destacado_xml == "2.50"
     assert res.transportes_d100[0].d100["VL_ICMS"] == "REVISAR_CREDITO"
     assert any("divergem matematicamente" in a for a in res.transportes_d100[0].observacoes)
+
+
+def test_painel_cte_confere_uf_inicio_fim_e_cfop_sem_homologar(tmp_path: Path):
+    from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    (tmp_path / "saida.xml").write_bytes(nfe_saida())
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    painel = montar_painel_conferencia_cte(
+        res.transportes_d100, res.triagem_creditos_cte,
+        cnpj=res.cnpj, competencia=res.competencia,
+        documentos_inventario=res.inventario.documentos,
+    )
+    assert "UF inicio/fim da prestacao: SP -> MG" in painel
+    assert "CFOPs candidatos: 2353: 1" in painel
+    assert "Validacao CFOP x trajeto: COMPATIVEL_COM_TRAJETO" in painel
+    assert "CST para escrituração D190: PENDENTE" in painel
+    assert res.resumo_creditos_cte["credito_apropriado"] is None
+
+
+def test_painel_cte_sinaliza_trajeto_sem_mudar_cfop_original(tmp_path: Path):
+    from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    res.transportes_d100[0].d190[0]["CFOP"] = "1353"
+    painel = montar_painel_conferencia_cte(
+        res.transportes_d100, res.triagem_creditos_cte,
+        cnpj=res.cnpj, competencia=res.competencia,
+        documentos_inventario=res.inventario.documentos,
+    )
+    assert "DIVERGENCIA_CFOP_TRAJETO: conferir 2353" in painel
+    assert res.transportes_d100[0].d190[0]["CFOP"] == "1353"
+    assert res.transportes_d100[0].d190[0]["VL_ICMS"] == "REVISAR_CREDITO"
