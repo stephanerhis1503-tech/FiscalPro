@@ -126,3 +126,33 @@ def test_e111_nao_revisado_fica_fora_memoria():
     assert resultado["registros_e_revisados_na_memoria"] == 0
     assert any(x["codigo"] == "DETALHES_E111_E116_EM_REVISAO"
                for x in resultado["pendencias"])
+
+
+def test_difal_fcp_por_uf_mantem_separacao_do_e110():
+    p = declaracoes(previa())
+    p["triagem_difal_nfe"] = [{
+        "chave": "3" * 44,
+        "numero": "127",
+        "uf_destino": "BA",
+        "id_dest": "2",
+        "ind_final": "1",
+        "ind_ie_dest": "9",
+        "status": "C101_CANDIDATO_NAO_HOMOLOGADO",
+        "valores_xml": {
+            "vFCPUFDest": "2.00",
+            "vICMSUFDest": "10.00",
+            "vICMSUFRemet": "0.00",
+        },
+        "c101_candidato": {
+            "VL_FCP_UF_DEST": "2.00",
+            "VL_ICMS_UF_DEST": "10.00",
+            "VL_ICMS_UF_REM": "0.00",
+        },
+        "alertas": [],
+    }]
+    r = diagnosticar_montagem_integrada(p)
+    assert r["difal_fcp_por_uf"]["BA"]["difal_documental"] == "10.00"
+    assert r["difal_fcp_por_uf"]["BA"]["fcp_documental"] == "2.00"
+    assert r["difal_fcp_por_uf"]["BA"]["e300_e310_prontos"] is False
+    assert any(x["codigo"] == "DIFAL_FCP_E300_PENDENTE" for x in r["pendencias"])
+    assert r["apto_pva"] is False
