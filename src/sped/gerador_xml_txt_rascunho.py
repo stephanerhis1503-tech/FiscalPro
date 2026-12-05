@@ -14,6 +14,7 @@ from pathlib import Path
 
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_bloco9_memoria import memorizar_bloco_9
+from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 from src.sped.gerador_xml_bloco_e import (
     CAMPOS_E110_SAIDA, montar_memoria_e110_rascunho,
@@ -357,6 +358,11 @@ def montar_rascunho_txt(preview) -> str:
     ]
     bloco_e.append(f"|E990|{len(bloco_e)+1}|")
 
+    memoria_ajustes = preparar_e111_e116(
+        confirmacoes=p.get("confirmacoes_bloco_e"),
+        registro_e110=memoria_e["registro_e110_candidato"],
+        cnpj=cnpj, competencia=str(p["competencia"]),
+    )
     memoria_bloco9 = memorizar_bloco_9([*bloco0, *bloco_c, *bloco_d, *bloco_e])
     fechamento = p.get("diagnostico_fechamento") or {}
     pendencias = fechamento.get("pendencias", []) if isinstance(fechamento, Mapping) else []
@@ -374,6 +380,10 @@ def montar_rascunho_txt(preview) -> str:
         f"# Memoria Bloco 9: {len(memoria_bloco9['linhas_9900'])} tipos 9900; "
         f"{memoria_bloco9['quantidade_linhas_total_parcial']} linhas totais candidatas, NAO exportadas.",
         "# Bloco 9 NAO adicionado: faltam apuracao e blocos obrigatorios completos.",
+        f"# E111/E116: {len(memoria_ajustes['registros_e111_candidatos'])} ajuste(s) e "
+        f"{len(memoria_ajustes['registros_e116_candidatos'])} obrigacao(oes) sob revisao, NAO exportados.",
+        *[f"# E111/E116 pendente {item['codigo']}: {item['mensagem']}"
+          for item in memoria_ajustes["pendencias"]],
         "# PRE-CHECAGEM CAMPOS NAO VALIDOS PARA PVA (nao sao zeros):",
         f"# Integridade documental: {integridade['quantidade_achados']} achado(s); nenhum resultado libera PVA.",
         *[
