@@ -85,14 +85,16 @@ def ler_envios_conciliacao_ml(arquivo: str | Path) -> dict:
             r = envios.setdefault(envio, {
                 "numero_envio": envio, "valor_frete": Decimal("0"),
                 "skus": set(), "operacoes": set(), "datas": set(),
+                "descricoes": set(), "periodos_faturamento": set(),
                 "linhas": [], "qtd_cobrancas": 0,
             })
             r["valor_frete"] += valor
             if valor != 0:
                 r["qtd_cobrancas"] += 1
             for col, destino in (("SKU", "skus"), ("Número da operação", "operacoes"),
-                                  ("Data da venda", "datas")):
-                dado = str(campo(col) or "").strip()
+                                  ("Data da venda", "datas"), ("Item", "descricoes"),
+                                  ("Período de faturamento", "periodos_faturamento")):
+                dado = str(campo(col) or "").strip() if col in cabecalho else ""
                 if dado: r[destino].add(dado)
             r["linhas"].append(num_linha)
         if cabecalho is None:
@@ -106,6 +108,8 @@ def ler_envios_conciliacao_ml(arquivo: str | Path) -> dict:
             "frete_vendedor": str(r["valor_frete"].quantize(Decimal(".01"))),
             "skus": sorted(r["skus"]), "operacoes": sorted(r["operacoes"]),
             "datas": sorted(r["datas"]), "linhas": r["linhas"],
+            "descricoes": sorted(r["descricoes"]),
+            "periodos_faturamento": sorted(r["periodos_faturamento"]),
             "qtd_cobrancas": r["qtd_cobrancas"],
         }
     return {
@@ -145,6 +149,9 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
             "envio": id_envio, "frete_ml": ml["frete_vendedor"] if ml else None,
             "status": status,
             "sku_xml": sorted(set(getattr(d, "codigos_itens_xml", []))),
+            "descricoes_xml": sorted(set(getattr(d, "descricoes_itens_xml", []))),
+            "descricoes_ml": ml["descricoes"] if ml else [],
+            "periodos_faturamento_ml": ml["periodos_faturamento"] if ml else [],
             "sku_ml": ml["skus"] if ml else [],
             "operacoes_ml": ml["operacoes"] if ml else [],
             "linhas_planilha": ml["linhas"] if ml else [],
@@ -179,6 +186,9 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
             "status": status,
             "id_e_valor_conferem": match_financeiro,
             "sku_xml": nfe["sku_xml"] if nfe else [],
+            "descricoes_xml": nfe["descricoes_xml"] if nfe else [],
+            "descricoes_ml": nfe["descricoes_ml"] if nfe else [],
+            "periodos_faturamento_ml": nfe["periodos_faturamento_ml"] if nfe else [],
             "sku_ml": nfe["sku_ml"] if nfe else [],
             "operacoes_ml": nfe["operacoes_ml"] if nfe else [],
             "linhas_planilha": nfe["linhas_planilha"] if nfe else [],
@@ -249,6 +259,19 @@ def formatar_painel_fretes_ml(dados: Mapping[str, object]) -> str:
                 f"  SKU NF-e: {', '.join(c['sku_xml']) or 'NAO INFORMADO'}"
                 f" | SKU ML: {', '.join(c['sku_ml']) or 'NAO INFORMADO'}"
                 f" | operacao ML: {', '.join(c['operacoes_ml']) or '-'}"
+            )
+        if c["status"] == "SKU_DIVERGENTE_REVISAR":
+            linhas.append(
+                "  Descricao NF-e: " + " / ".join(c["descricoes_xml"] or ["NAO INFORMADA"])
+            )
+            linhas.append(
+                "  Descricao ML: " + " / ".join(c["descricoes_ml"] or ["NAO INFORMADA"])
+            )
+        if c["status"] == "ENVIO_LOCALIZADO_SEM_COBRANCA_NO_RELATORIO":
+            linhas.append(
+                "  Periodo de faturamento ML: " +
+                ", ".join(c["periodos_faturamento_ml"] or ["NAO INFORMADO"]) +
+                " | Sem cobranca neste relatorio nao significa frete gratuito."
             )
     linhas.append("NF-e sem CT-e no lote:")
     for n in dados["nfes_sem_cte"]:
