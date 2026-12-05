@@ -13,9 +13,9 @@ from decimal import Decimal, InvalidOperation
 import re
 
 # Leiaute 020: NT 2025.001; Guia Pratico EFD-ICMS/IPI 3.2.4.
-CAMPOS_E111 = ("COD_AJ_APUR", "DESCR_COMPL_AJ", "VL_AJ_APUR", "IND_BENEFICIO")
+CAMPOS_E111 = ("COD_AJ_APUR", "DESCR_COMPL_AJ", "VL_AJ_APUR")
+CAMPOS_E111_2027 = (*CAMPOS_E111, "IND_BENEFICIO")
 _INDICADORES_BENEFICIO = frozenset({"0", "1", "2", "3", "9"})
-_CODIGOS_OBRIGACAO = frozenset({"000", "003", "004", "005", "006", "090"})
 CAMPOS_E116 = (
     "COD_OR", "VL_OR", "DT_VCTO", "COD_REC", "NUM_PROC",
     "IND_PROC", "PROC", "TXT_COMPL", "MES_REF",
@@ -115,6 +115,8 @@ def preparar_e111_e116(
     e111: list[dict[str, str]] = []
     e116: list[dict[str, str]] = []
     ajustes_sem_indicador = 0
+    ano_competencia = int(competencia[-4:])
+    exige_indicador_2027 = ano_competencia >= 2027
     pendencias: list[dict[str, str]] = []
     totais_por_campo = {campo: Decimal("0.00") for campo in CAMPOS_E110_POR_TIPO_AJUSTE.values()}
 
@@ -131,19 +133,21 @@ def preparar_e111_e116(
         beneficio = _texto(item.get("IND_BENEFICIO"), "E111.IND_BENEFICIO", maximo=1)
         if beneficio and beneficio not in _INDICADORES_BENEFICIO:
             raise ValueError(f"E111 item {indice}: IND_BENEFICIO deve ser 0, 1, 2, 3 ou 9")
-        if not beneficio:
+        if not beneficio and exige_indicador_2027:
             ajustes_sem_indicador += 1
             pendente(
                 "E111_IND_BENEFICIO_PENDENTE", "E111",
-                f"Item {indice}: informar IND_BENEFICIO segundo Guia Pratico 3.2.4. "
+                f"Item {indice}: conferir IND_BENEFICIO conforme leiaute vigente em 2027. "
                 "Nao preencher 0 automaticamente.",
             )
-        e111.append({
+        registro_e111 = {
             "COD_AJ_APUR": codigo,
             "DESCR_COMPL_AJ": _texto(item.get("DESCR_COMPL_AJ"), "E111.DESCR_COMPL_AJ"),
             "VL_AJ_APUR": valor,
-            "IND_BENEFICIO": beneficio,
-        })
+        }
+        if exige_indicador_2027:
+            registro_e111["IND_BENEFICIO"] = beneficio
+        e111.append(registro_e111)
         totais_por_campo[CAMPOS_E110_POR_TIPO_AJUSTE[codigo[3]]] += Decimal(valor)
 
     referencia = competencia.replace("/", "")
@@ -151,8 +155,8 @@ def preparar_e111_e116(
         if not isinstance(item, Mapping) or item.get("documentacao_validada") is not True:
             raise ValueError(f"E116 item {indice}: obrigacao sem comprovacao validada")
         codigo = _texto(item.get("COD_OR"), "E116.COD_OR", maximo=3)
-        if codigo not in _CODIGOS_OBRIGACAO:
-            raise ValueError(f"E116 item {indice}: COD_OR nao consta da tabela 5.4 do Guia 3.2.4")
+        if not re.fullmatch(r"\d{3}", codigo):
+            raise ValueError(f"E116 item {indice}: COD_OR deve ter tres digitos")
         receita = _texto(item.get("COD_REC"), "E116.COD_REC", maximo=32)
         if not receita or not re.fullmatch(r"[A-Za-z0-9./-]+", receita):
             raise ValueError(f"E116 item {indice}: codigo de receita nao validado")
