@@ -159,3 +159,42 @@ def test_emissao_propria_saida_tp_nf_1_preservada(tmp_path: Path):
     assert resultado.documentos[0].c100["IND_EMIT"] == "0"
     assert resultado.resumo["documentos_saida"] == 1
     assert not resultado.documentos[0].c170
+
+
+def test_transferencia_autorizada_sem_dia_entrada_nao_altera_cod_sit(tmp_path: Path):
+    """Protocolo 100 comprova autorizacao, mas nao a data de recebimento."""
+    xml = nfe(
+        CHAVE_ENTRADA, MATRIZ, CNPJ, "2026-10-20T14:22:26-03:00",
+        "6152", "37049.16", "0",
+    )
+    (tmp_path / "entrada.xml").write_bytes(xml)
+    previa = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert previa.documentos[0].c100["COD_SIT"] == "00"
+    assert previa.documentos[0].c100["DT_E_S"] == ""
+    assert any("Data efetiva de entrada sem confirmacao" in a
+               for a in previa.documentos[0].alertas)
+    assert previa.apto_gerar_txt is False
+
+
+def test_transferencia_sem_protocolo_nao_presume_cod_sit_regular(tmp_path: Path):
+    xml = nfe(
+        CHAVE_ENTRADA, MATRIZ, CNPJ, "2026-10-20T14:22:26-03:00",
+        "6152", "37049.16", "0",
+    ).replace(b"<cStat>100</cStat>", b"")
+    (tmp_path / "entrada.xml").write_bytes(xml)
+    previa = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert previa.documentos[0].c100["COD_SIT"] == "REVISAR"
+    assert previa.apto_gerar_txt is False
+
+
+def test_transferencia_autorizada_com_data_confirmada_preserva_cod_sit(tmp_path: Path):
+    (tmp_path / "entrada.xml").write_bytes(nfe(
+        CHAVE_ENTRADA, MATRIZ, CNPJ, "2026-10-20T14:22:26-03:00",
+        "6152", "37049.16", "0",
+    ))
+    previa = montar_previa_sped_xml(
+        [tmp_path], CNPJ, "11/2026", "SP",
+        {CHAVE_ENTRADA: "09/11/2026"},
+    )
+    assert previa.documentos[0].c100["COD_SIT"] == "00"
+    assert previa.documentos[0].c100["DT_E_S"] == "09112026"
