@@ -28,6 +28,7 @@ from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
 from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bloco_e, formatar_conciliacao_bloco_e
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
+from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
     aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
@@ -67,6 +68,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
         self.bloco_e_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self.aplicabilidade_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self._criar_interface()
 
     def _criar_interface(self) -> None:
@@ -204,6 +206,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(acoes_bloco_e, text="Revisar obrigações E116", command=self.revisar_e116).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_bloco_e, text="Excluir último lançamento E", command=self.excluir_ultimo_bloco_e).pack(side=LEFT, padx=(7, 0))
 
+        acoes_aplicabilidade = Frame(self, bg=COR_FUNDO)
+        acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_aplicabilidade, text="Revisar blocos B/G/H/K/1", command=self.revisar_aplicabilidade).pack(side=LEFT)
+
         acoes_exportacao = Frame(self, bg=COR_FUNDO)
         acoes_exportacao.pack(fill=X, padx=12, pady=(3, 3))
         self.btn_txt = ttk.Button(
@@ -282,6 +288,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_ajustes_e.pack(side=LEFT, fill=BOTH, expand=True)
         barra_ajustes.pack(side=RIGHT, fill=Y)
         self._set_texto_ajustes_e("Informe os ajustes e recolhimentos documentados, sem presumir valores.")
+
+        aba_aplicabilidade = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_aplicabilidade, text="Aplicabilidade B/G/H/K/1")
+        self.txt_aplicabilidade = Text(aba_aplicabilidade, wrap="word", font=("Consolas", 10))
+        barra_aplicabilidade = ttk.Scrollbar(aba_aplicabilidade, command=self.txt_aplicabilidade.yview)
+        self.txt_aplicabilidade.configure(yscrollcommand=barra_aplicabilidade.set)
+        self.txt_aplicabilidade.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_aplicabilidade.pack(side=RIGHT, fill=Y)
+        self._set_texto_aplicabilidade("Aguardando revisao documental por empresa e competencia.")
 
         campos = ("operacao", "numero", "dt_doc", "dt_es", "cfops", "valor", "situacao", "chave")
         self.tabela = ttk.Treeview(aba_docs, columns=campos, show="headings", height=14)
@@ -422,6 +437,101 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_ajustes_e.delete("1.0", END)
         self.txt_ajustes_e.insert(END, texto)
         self.txt_ajustes_e.configure(state="disabled")
+
+    def _set_texto_aplicabilidade(self, texto: str) -> None:
+        self.txt_aplicabilidade.configure(state="normal")
+        self.txt_aplicabilidade.delete("1.0", END)
+        self.txt_aplicabilidade.insert(END, texto)
+        self.txt_aplicabilidade.configure(state="disabled")
+
+    def _declaracoes_aplicabilidade(self) -> dict[str, object]:
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        uf = self.uf_var.get().strip().upper()
+        analisar_aplicabilidade_blocos(cnpj=cnpj, competencia=competencia, uf=uf)
+        chave = (cnpj, competencia)
+        if chave not in self.aplicabilidade_por_periodo:
+            self.aplicabilidade_por_periodo[chave] = {
+                "cnpj_empresa": cnpj, "competencia": competencia, "uf": uf,
+                "origem": "DECLARADO_PELO_USUARIO", "blocos": {},
+            }
+        return self.aplicabilidade_por_periodo[chave]
+
+    def _atualizar_aplicabilidade(self) -> None:
+        if self.previa is None:
+            return
+        dados = self._declaracoes_aplicabilidade()
+        memoria = analisar_aplicabilidade_blocos(
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+            uf=self.previa.uf, declaracoes=dados,
+        )
+        self.previa.confirmacoes_aplicabilidade = {
+            **dados, "blocos": {k: dict(v) for k, v in dados["blocos"].items()}
+        }
+        self._set_texto_aplicabilidade(formatar_painel_aplicabilidade(memoria))
+
+    def revisar_aplicabilidade(self) -> None:
+        try:
+            dados = self._declaracoes_aplicabilidade()
+            uf = dados["uf"]
+            disponiveis = ("B", "G", "H", "K", "1") if uf == "DF" else ("G", "H", "K", "1")
+            bloco = simpledialog.askstring(
+                "Aplicabilidade EFD", "Informe o bloco a revisar: " + ", ".join(disponiveis),
+                parent=self,
+            )
+            if bloco is None:
+                return
+            bloco = bloco.strip().upper()
+            if bloco not in disponiveis:
+                raise ValueError("Bloco nao disponivel para esta UF")
+            estados = SITUACOES_POR_BLOCO[bloco]
+            escolha = simpledialog.askstring(
+                f"Bloco {bloco}",
+                f"1 = {estados[0]}\n2 = {estados[1]}\n3 = REMOVER REVISAO\n"
+                "Nenhuma opcao presume ausencia de operacao.",
+                parent=self,
+            )
+            if escolha is None:
+                return
+            if escolha.strip() not in ("1", "2", "3"):
+                raise ValueError("Informe 1, 2 ou 3")
+            candidato = {**dados, "blocos": dict(dados["blocos"])}
+            if escolha.strip() == "3":
+                candidato["blocos"].pop(bloco, None)
+            else:
+                referencia = simpledialog.askstring(
+                    f"Fundamento bloco {bloco}",
+                    "Referencia documental ou fundamento da revisao (8 a 200 caracteres):",
+                    parent=self,
+                )
+                if referencia is None:
+                    return
+                if not messagebox.askyesno(
+                    "Confirmar revisao do bloco",
+                    f"CNPJ {dados['cnpj_empresa']} / {dados['competencia']} / {uf}\n"
+                    f"Bloco {bloco}: {estados[int(escolha.strip()) - 1]}\n"
+                    "Confirma a revisao documental? Nao libera o PVA.",
+                    default="no", parent=self,
+                ):
+                    return
+                candidato["blocos"][bloco] = {
+                    "situacao": estados[int(escolha.strip()) - 1],
+                    "revisado": True, "referencia": referencia,
+                }
+            memoria = analisar_aplicabilidade_blocos(
+                cnpj=str(dados["cnpj_empresa"]), competencia=str(dados["competencia"]),
+                uf=str(uf), declaracoes=candidato,
+            )
+            dados.update(candidato)
+            if self.previa is not None:
+                self._atualizar_aplicabilidade()
+            self.status_var.set(
+                "Revisao de aplicabilidade registrada. "
+                f"Blocos pendentes: {', '.join(memoria['blocos_pendentes']) or 'nenhum'}."
+            )
+        except ValueError as exc:
+            messagebox.showerror("Aplicabilidade invalida", str(exc), parent=self)
 
     def _declaracoes_bloco_e(self) -> dict[str, object]:
         import re
@@ -705,6 +815,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self._set_texto_e110(formatar_checklist_e110_para_tela(memoria_e110_tela))
         self._atualizar_bloco_e()
+        self._atualizar_aplicabilidade()
         conferencia_bloco_e = diagnosticar_conciliacao_bloco_e(
             cnpj=resultado.cnpj, competencia=resultado.competencia,
             campos_e110=declarados, campos_documentados=documentados,
@@ -1272,6 +1383,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
         if estado.confirmacoes_bloco_e:
             self.bloco_e_por_periodo[chave_periodo] = dict(estado.confirmacoes_bloco_e)
+        if estado.confirmacoes_aplicabilidade:
+            self.aplicabilidade_por_periodo[chave_periodo] = dict(estado.confirmacoes_aplicabilidade)
         self.datas_entrada.update(estado.datas_entrada)
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
