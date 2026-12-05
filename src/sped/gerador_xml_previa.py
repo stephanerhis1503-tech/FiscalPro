@@ -467,6 +467,10 @@ def montar_previa_sped_xml(
                         "VL_OPR", "VL_BC_ICMS", "VL_ICMS",
                         "VL_BC_ICMS_ST", "VL_ICMS_ST", "VL_IPI",
                     )},
+                    # Reducao de BC nao se aplica a CST 000 (tributacao
+                    # integral) nem 041 (nao tributada). Para demais CST,
+                    # nao presumir zero: conferir reducao nos XMLs/legislacao.
+                    "VL_RED_BC": "0.00" if cst in {"000", "041"} else "REVISAR_RED_BC",
                 })
             if abs(itens_valor - _valor(_campo(total, "vProd"))) > CENTAVO:
                 registro.alertas.append("Total de mercadorias diverge da soma dos itens")
