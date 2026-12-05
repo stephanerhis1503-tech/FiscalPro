@@ -21,6 +21,7 @@ from src.sped.gerador_xml_inventario import (
 from src.sped.gerador_xml_cte import PreviaCTe, criar_previa_cte, conciliar_ctes_nfes
 from src.sped.gerador_xml_credito_cte import analisar_credito_cte, resumir_creditos_cte
 from src.sped.gerador_xml_difal import triar_difal_nfe, resumir_difal_nfe
+from src.sped.gerador_xml_frete_ml import extrair_ids_envio_nfe
 
 CENTAVO = Decimal("0.01")
 
@@ -137,6 +138,8 @@ class DocumentoPrevia:
     c101_candidato: dict[str, str] | None = None
     alertas: list[str] = field(default_factory=list)
     referencias_nfe: list[str] = field(default_factory=list)
+    ids_envio_ml: list[str] = field(default_factory=list)
+    codigos_itens_xml: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -160,6 +163,7 @@ class PreviaSpedXML:
     memoria_pre_apuracao_e110: dict[str, object] = field(default_factory=dict)
     triagem_difal_nfe: list[dict[str, object]] = field(default_factory=list)
     resumo_difal_nfe: dict[str, object] = field(default_factory=dict)
+    conciliacao_frete_ml: dict[str, object] = field(default_factory=dict)
     custeio_frete_cte_declarado: dict[str, str] = field(default_factory=dict)
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
@@ -197,6 +201,7 @@ class PreviaSpedXML:
                 "memoria_pre_apuracao_e110": self.memoria_pre_apuracao_e110,
                 "triagem_difal_nfe": self.triagem_difal_nfe,
                 "resumo_difal_nfe": self.resumo_difal_nfe,
+                "conciliacao_frete_ml": self.conciliacao_frete_ml,
                 "custeio_frete_cte_declarado": self.custeio_frete_cte_declarado,
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
@@ -351,6 +356,12 @@ def montar_previa_sped_xml(
                 "VL_COFINS": _moeda(_valor(_campo(total, "vCOFINS"))),
             }
             registro = DocumentoPrevia(doc.chave, doc.origem, c100)
+            if not entrada:
+                registro.ids_envio_ml = extrair_ids_envio_nfe(inf)
+                registro.codigos_itens_xml = sorted({
+                    _campo(item, "prod/cProd") for item in inf.findall("det")
+                    if _campo(item, "prod/cProd")
+                })
             # Registro C101 documental candidato, jamais apuracao E300/E310.
             # Dados vieram da triagem e dos campos totais do XML, nao de
             # estimativas ou do ICMS proprio apurado no C190/E110.
