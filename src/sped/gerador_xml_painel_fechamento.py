@@ -15,6 +15,7 @@ from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
 from src.sped.gerador_xml_apuracao import ConferenciaICMS
 from src.sped.gerador_xml_aplicabilidade_blocos import analisar_aplicabilidade_blocos
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes
+from src.sped.gerador_xml_triagem_pendencias import triagem_prioritaria_efd
 
 
 def consolidar_bloqueios_sped_xml(
@@ -42,7 +43,7 @@ def consolidar_bloqueios_sped_xml(
     categorias = Counter()
     for item in fechamento.pendencias:
         categorias[item.registro] += 1
-    return {
+    painel = {
         "tipo": "PAINEL_PRE_FECHAMENTO_SPED_XML",
         "cnpj": previa.cnpj,
         "competencia": previa.competencia,
@@ -60,6 +61,8 @@ def consolidar_bloqueios_sped_xml(
         "apto_pva": False,
         "apto_transmitir": False,
     }
+    painel["triagem_prioritaria"] = triagem_prioritaria_efd(previa, painel)
+    return painel
 
 
 def formatar_bloqueios_sped_xml(painel: dict[str, object]) -> str:
