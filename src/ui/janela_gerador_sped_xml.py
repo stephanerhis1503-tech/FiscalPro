@@ -32,6 +32,7 @@ from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
+from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, aplicar_correcoes_cde, validar_correcoes_cde)
 from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
@@ -74,6 +75,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.bloco_e_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self.difal_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self.aplicabilidade_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self.correcoes_cde_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self._criar_interface()
 
     def _criar_interface(self) -> None:
@@ -197,6 +199,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.classificar_ctes_credito_lote, state="disabled",
         )
         self.btn_cte_credito_lote.pack(side=LEFT, padx=(7, 0))
+
+        acoes_cde = Frame(self, bg=COR_FUNDO)
+        acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
+        ttk.Button(acoes_cde, text="Retirar ultima correcao C/D", command=self.retirar_correcao_cde).pack(side=LEFT, padx=(7, 0))
 
         acoes_e110 = Frame(self, bg=COR_FUNDO)
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
@@ -457,6 +464,120 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_pendencias.delete("1.0", END)
         self.txt_pendencias.insert(END, texto)
         self.txt_pendencias.configure(state="disabled")
+
+    def _declaracoes_cde(self) -> dict[str, object]:
+        if self.previa is None:
+            raise ValueError("Gere a previa dos XMLs antes das correcoes")
+        chave = (self.previa.cnpj, self.previa.competencia)
+        if chave not in self.correcoes_cde_por_periodo:
+            self.correcoes_cde_por_periodo[chave] = {
+                "cnpj_empresa": chave[0], "competencia": chave[1],
+                "origem": "DECLARADO_PELO_USUARIO", "itens": [],
+            }
+        return self.correcoes_cde_por_periodo[chave]
+
+    def _atualizar_auditoria_cde(self) -> None:
+        if self.previa is None:
+            return
+        dados = self._declaracoes_cde()
+        copia, resultado = aplicar_correcoes_cde(_dados(self.previa), dados)
+        self.previa.correcoes_cde_documentadas = {
+            **dados, "itens": [dict(item) for item in dados["itens"]],
+        }
+        auditoria = auditar_registros_cde(copia)
+        texto = (
+            f"CORRECOES ASSISTIDAS: {resultado['quantidade_aplicadas']} aplicadas "
+            f"somente na memoria; {resultado['quantidade_bloqueadas']} bloqueada(s).\n"
+            + "\n".join(
+                f"- {item['registro']} / {item['chave']} / {item['campo']}: {item['motivo']}"
+                for item in resultado["bloqueadas"]
+            )
+            + "\n\n" + formatar_auditoria_cde(auditoria)
+        )
+        self._set_texto_auditoria_cde(texto)
+
+    def corrigir_cde(self) -> None:
+        try:
+            dados = self._declaracoes_cde()
+            registro = simpledialog.askstring(
+                "Correcao documental C/D", "Registro: C190, D100 ou D190", parent=self,
+            )
+            if registro is None:
+                return
+            registro = registro.strip().upper()
+            if registro not in CAMPOS_CORRIGIVEIS:
+                raise ValueError("Registro nao permitido")
+            chave = simpledialog.askstring(
+                "Chave do documento", "Informe a chave NF-e/CT-e de 44 digitos:", parent=self,
+            )
+            if chave is None:
+                return
+            indice = simpledialog.askinteger(
+                "Indice do grupo", "Indice do grupo: 0 para D100, ou a partir de 0 para C190/D190.",
+                initialvalue=0, minvalue=0, maxvalue=9999, parent=self,
+            )
+            if indice is None:
+                return
+            campo = simpledialog.askstring(
+                "Campo a documentar", "Campo disponivel: " + ", ".join(sorted(CAMPOS_CORRIGIVEIS[registro])),
+                parent=self,
+            )
+            if campo is None:
+                return
+            valor = simpledialog.askstring(
+                "Valor documentado", "Informe o valor confirmado (zero somente se comprovado):",
+                parent=self,
+            )
+            if valor is None:
+                return
+            referencia = simpledialog.askstring(
+                "Documento suporte", "Referencia documental (minimo 8 caracteres):", parent=self,
+            )
+            if referencia is None:
+                return
+            justificativa = simpledialog.askstring(
+                "Justificativa", "Justificativa fiscal da correcao (minimo 8 caracteres):", parent=self,
+            )
+            if justificativa is None:
+                return
+            if not messagebox.askyesno(
+                "Confirmar correcao documental",
+                "Confirma que o valor e a referencia foram conferidos?\n"
+                "A correcao sera aplicada SOMENTE a memoria do SPED, sem alterar o XML.\n"
+                "Nao autoriza PVA ou transmissao.",
+                default="no", parent=self,
+            ):
+                return
+            item = criar_correcao_cde(
+                _dados(self.previa), registro=registro, chave=chave.strip(),
+                indice=indice, campo=campo.strip().upper(), valor=valor,
+                referencia=referencia, justificativa=justificativa,
+            )
+            proposta = {**dados, "itens": [*dados["itens"], item]}
+            validar_correcoes_cde(
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                declaracoes=proposta,
+            )
+            dados.update(proposta)
+            self._atualizar_auditoria_cde()
+            self.status_var.set("Correcao registrada apenas na memoria. Confira os bloqueios e a montagem.")
+        except ValueError as exc:
+            messagebox.showerror("Correcao C/D nao aplicada", str(exc), parent=self)
+
+    def retirar_correcao_cde(self) -> None:
+        try:
+            dados = self._declaracoes_cde()
+            if not dados["itens"]:
+                raise ValueError("Nenhuma correcao assistida a retirar")
+            if not messagebox.askyesno(
+                "Desfazer correcao", "Retirar a ultima correcao C/D documentada? XML original sera preservado.",
+                default="no", parent=self,
+            ):
+                return
+            dados["itens"].pop()
+            self._atualizar_auditoria_cde()
+        except ValueError as exc:
+            messagebox.showerror("Correcao C/D", str(exc), parent=self)
 
     def _set_texto_auditoria_cde(self, texto: str) -> None:
         self.txt_auditoria_cde.configure(state="normal")
@@ -1119,8 +1240,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             resultado, cadastro_efd=cadastro.cadastro_efd if cadastro else {},
             apuracao_icms=memoria, aplicabilidade=aplicabilidade,
         )
-        auditoria_cde = auditar_registros_cde(_dados(resultado))
-        self._set_texto_auditoria_cde(formatar_auditoria_cde(auditoria_cde))
+        self._atualizar_auditoria_cde()
         self._set_texto_pendencias(
             formatar_bloqueios_sped_xml(painel_unificado)
             + "\n\nDETALHAMENTO DA PREVIA:\n" + texto
@@ -1643,6 +1763,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.aplicabilidade_por_periodo[chave_periodo] = dict(estado.confirmacoes_aplicabilidade)
         if estado.confirmacoes_difal_por_uf:
             self.difal_por_periodo[chave_periodo] = dict(estado.confirmacoes_difal_por_uf)
+        if estado.correcoes_cde_documentadas.get("itens"):
+            self.correcoes_cde_por_periodo[chave_periodo] = dict(estado.correcoes_cde_documentadas)
         self.datas_entrada.update(estado.datas_entrada)
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
