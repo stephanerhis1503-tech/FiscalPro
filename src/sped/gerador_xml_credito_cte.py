@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Iterable, Mapping
 
 from src.sped.gerador_xml_cte import PreviaCTe
+from src.sped.gerador_xml_resumo_trajetos_cte import consolidar_trajetos_cte, formatar_resumo_trajetos_cte
 from src.sped.gerador_xml_inventario import DocumentoXML
 
 FONTE_SEFAZ_SP = "https://legislacao.fazenda.sp.gov.br/Paginas/RC32506_2025.aspx"
@@ -264,6 +265,9 @@ def montar_painel_conferencia_cte(
     ]
     if not documentos:
         return "\n".join([*linhas, "Nenhum CT-e identificado nesta previa."])
+    if documentos_inventario is not None:
+        resumo_trajetos = consolidar_trajetos_cte(documentos, por_chave_xml.values())
+        linhas.extend((formatar_resumo_trajetos_cte(resumo_trajetos), ""))
     for idx, doc in enumerate(documentos, 1):
         t = mapa_triagem[doc.chave]
         analitico = doc.d190[0] if doc.d190 else {}
