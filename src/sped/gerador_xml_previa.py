@@ -169,6 +169,7 @@ class PreviaSpedXML:
     resumo: dict[str, object] = field(default_factory=dict)
     pendencias: list[str] = field(default_factory=list)
     confirmacoes_apuracao: dict[str, object] = field(default_factory=dict)
+    confirmacoes_bloco_e: dict[str, object] = field(default_factory=dict)
     diagnostico_fechamento: dict[str, object] = field(default_factory=dict)
     cadastro_preliminar: dict[str, object] = field(default_factory=dict)
 
@@ -207,6 +208,7 @@ class PreviaSpedXML:
                 "resumo": self.resumo,
                 "pendencias": self.pendencias,
                 "confirmacoes_apuracao": self.confirmacoes_apuracao,
+                "confirmacoes_bloco_e": self.confirmacoes_bloco_e,
                 "diagnostico_fechamento": self.diagnostico_fechamento,
                 "cadastro_preliminar": self.cadastro_preliminar,
             }, indent=2, ensure_ascii=False), encoding="utf-8",
