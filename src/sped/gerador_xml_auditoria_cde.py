@@ -229,7 +229,25 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
                 anotar("D190", "ANALITICO_INVALIDO", chave, "", "D190 nao e objeto.")
                 continue
             necessario(grupo, ("CST_ICMS", "CFOP", "ALIQ_ICMS", "VL_OPR",
-                               "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC"), "D190", chave)
+                               "VL_BC_ICMS", "VL_ICMS"), "D190", chave)
+            # O campo de reducao da base do D190 depende do CST da
+            # escrituracao. Apenas CST 020/070 permite afirmar, por esta
+            # regra, exigencia da reducao; CST sob revisao exige analise
+            # e nao bloqueio adicional assumindo reducao de base.
+            cst = str(grupo.get("CST_ICMS") or "").strip()
+            reducao = grupo.get("VL_RED_BC")
+            if _ausente(reducao):
+                if cst in {"020", "070", "20", "70"}:
+                    anotar("D190", "REDUCAO_BC_PENDENTE", chave, "VL_RED_BC",
+                           "CST com reducao exige conferir valor da reducao de BC.")
+                elif _ausente(cst):
+                    anotar("D190", "REDUCAO_BC_CONDICIONAL", chave, "VL_RED_BC",
+                           "Revisar o campo apos definir CST do tomador; "
+                           "nao assumir reducao ou zero.", "REVISAO")
+                else:
+                    anotar("D190", "REDUCAO_BC_CONFERIR", chave, "VL_RED_BC",
+                           "Conferir preenchimento do campo com o leiaute e CST.",
+                           "REVISAO")
             monetario(grupo, ("VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC"), "D190", chave)
             cfop = str(grupo.get("CFOP") or "")
             if cfop and not _CFOP.fullmatch(cfop):
