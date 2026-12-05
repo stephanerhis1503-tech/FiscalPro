@@ -338,3 +338,27 @@ def test_painel_cte_sem_documentos_e_triagem_divergente():
             [], [{"chave": CHAVE_CTE}],
             cnpj=EMPRESA, competencia="11/2026",
         )
+
+
+def test_d190_conferencia_xml_cst_candidato_sem_credito_automatico(tmp_path: Path):
+    (tmp_path / "frete.xml").write_bytes(cte_xml())
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    cte = res.transportes_d100[0]
+    analitico = cte.d190[0]
+    assert analitico["CST_EFD_CANDIDATO"] == "000"
+    assert analitico["CONFERENCIA_CALCULO_XML"] == "CONFERENCIA_MATEMATICA_OK"
+    assert analitico["CST_ICMS"] == "REVISAR_ORIGEM"
+    assert analitico["VL_ICMS"] == "REVISAR_CREDITO"
+    assert cte.icms_destacado_xml == "3.13"
+    assert res.resumo["credito_aproveitavel"] is None
+
+
+def test_d190_alerta_divergencia_matematica_nao_altera_valores(tmp_path: Path):
+    xml = cte_xml().replace(b"<vICMS>3.13</vICMS>", b"<vICMS>2.50</vICMS>")
+    (tmp_path / "frete.xml").write_bytes(xml)
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    analitico = res.transportes_d100[0].d190[0]
+    assert analitico["CONFERENCIA_CALCULO_XML"] == "DIVERGENCIA_MATEMATICA_XML"
+    assert res.transportes_d100[0].icms_destacado_xml == "2.50"
+    assert res.transportes_d100[0].d100["VL_ICMS"] == "REVISAR_CREDITO"
+    assert any("divergem matematicamente" in a for a in res.transportes_d100[0].observacoes)
