@@ -252,10 +252,35 @@ def preparar_e300_e310_e316(
             apontar(uf, "IND_MOV_DIFAL_INCONSISTENTE",
                     "IND_MOV=0 indica sem operacoes, mas existem valores positivos.")
         for sufixo in ("DIFAL", "FCP"):
-            devendo = numeros[f"VL_SLD_DEV_ANT_{sufixo}"]
+            # Validacoes do Guia Pratico: saldo devedor antes de deducoes
+            # e saldo credor a transportar dependem dos debitos e creditos
+            # documentados. Nao derivar apenas do valor XML da NF-e.
+            if sufixo == "DIFAL":
+                debitos = numeros["VL_TOT_DEBITOS_DIFAL"] + numeros["VL_OUT_DEB_DIFAL"]
+                creditos = (
+                    numeros["VL_SLD_CRED_ANT_DIFAL"]
+                    + numeros["VL_TOT_CREDITOS_DIFAL"]
+                    + numeros["VL_OUT_CRED_DIFAL"]
+                )
+            else:
+                debitos = numeros["VL_TOT_DEB_FCP"] + numeros["VL_OUT_DEB_FCP"]
+                creditos = (
+                    numeros["VL_SLD_CRED_ANT_FCP"]
+                    + numeros["VL_TOT_CRED_FCP"]
+                    + numeros["VL_OUT_CRED_FCP"]
+                )
+            saldo_devedor = max(debitos - creditos, ZERO)
+            saldo_credor = max(creditos - debitos, ZERO)
+            if numeros[f"VL_SLD_DEV_ANT_{sufixo}"] != saldo_devedor:
+                apontar(uf, "E310_SALDO_DEV_" + sufixo + "_DIVERGENTE",
+                        f"VL_SLD_DEV_ANT_{sufixo} diverge de debitos menos creditos.")
+            esperado_transportar = max(saldo_credor + numeros[f"VL_DEDUCOES_{sufixo}"] - saldo_devedor, ZERO)
+            if numeros[f"VL_SLD_CRED_TRANSPORTAR_{sufixo}"] != esperado_transportar:
+                apontar(uf, "E310_SALDO_CRED_" + sufixo + "_DIVERGENTE",
+                        f"VL_SLD_CRED_TRANSPORTAR_{sufixo} diverge dos saldos e deducoes.")
             deducoes = numeros[f"VL_DEDUCOES_{sufixo}"]
-            esperado = max(devendo - deducoes, ZERO)
-            if numeros[f"VL_RECOL_{sufixo}"] != esperado:
+            esperado_recol = max(saldo_devedor - deducoes, ZERO)
+            if numeros[f"VL_RECOL_{sufixo}"] != esperado_recol:
                 apontar(uf, "E310_RECOL_" + sufixo + "_DIVERGENTE",
                         f"VL_RECOL_{sufixo} diverge de saldo devedor menos deducoes.")
         if any(p["uf"] == uf for p in pendencias):
