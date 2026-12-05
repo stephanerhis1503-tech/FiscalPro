@@ -12,6 +12,7 @@ from src.sped.gerador_xml_blocos_estrutura import memorizar_estrutura_complement
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, CAMPOS_E111, CAMPOS_E111_2027, CAMPOS_E116
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
+from src.sped.gerador_xml_difal import preparar_memoria_e300_e310_por_uf
 from src.sped.gerador_xml_txt_rascunho import (
     _dados, diagnosticar_campos_txt_rascunho, montar_rascunho_txt, _linha,
 )
@@ -124,12 +125,29 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         adicionar("CAMPO_" + campo.replace(".", "_"), "CAMPOS", f"{qtd} ocorrencia(s): {campo}")
     for item in integridade["achados"]:
         adicionar(str(item["codigo"]), str(item["registro"]), str(item["detalhe"]))
-    if any(isinstance(doc, Mapping) and doc.get("c101_candidato") is not None
-           for doc in p.get("documentos") or []):
+    triagens_difal = p.get("triagem_difal_nfe") or []
+    if not isinstance(triagens_difal, list):
+        raise ValueError("Triagem DIFAL/FCP precisa ser lista")
+    memoria_difal = preparar_memoria_e300_e310_por_uf(
+        triagens_difal, uf_origem=uf,
+    )
+    ufs_difal = sorted(memoria_difal["ufs_destino"])
+    if ufs_difal or any(
+        isinstance(doc, Mapping) and doc.get("c101_candidato") is not None
+        for doc in p.get("documentos") or []
+    ):
         adicionar(
             "DIFAL_FCP_E300_PENDENTE", "C101/E300",
-            "Revisar DIFAL/FCP e a apuracao E300/E310/E316, sem presumir valores.",
+            "Revisar DIFAL/FCP e a apuracao E300/E310/E316 "
+            "por UF, com guias, creditos, saldos e devolucoes comprovados.",
         )
+    for uf_destino, dados_uf in memoria_difal["ufs_destino"].items():
+        if dados_uf["chaves_para_revisar"]:
+            adicionar(
+                "DIFAL_XML_INCOMPLETO_" + uf_destino, "DIFAL/FCP",
+                f"{uf_destino}: {len(dados_uf['chaves_para_revisar'])} NF-e(s) "
+                "com indicadores ou totais DIFAL/FCP a conferir.",
+            )
     adicionar(
         "HOMOLOGACAO_FISCAL_PENDENTE", "GERAL",
         "Cadastro, regras da UF, inventario e apuracoes devem ser revisados integralmente.",
@@ -147,6 +165,18 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         "registros_e111_candidatos_nao_exportados": len(ajustes["registros_e111_candidatos"]),
         "registros_e116_candidatos_nao_exportados": len(ajustes["registros_e116_candidatos"]),
         "registros_e_revisados_na_memoria": len(registros_e_revisados),
+        "difal_fcp_por_uf": {
+            uf_destino: {
+                "qtd_nfe": dados_uf["qtd_nfe"],
+                "qtd_c101_candidatos": dados_uf["qtd_c101_candidatos"],
+                "difal_documental": dados_uf["difal_documental"],
+                "fcp_documental": dados_uf["fcp_documental"],
+                "qtd_chaves_para_revisar": len(dados_uf["chaves_para_revisar"]),
+                "e300_e310_prontos": False,
+                "e316_pronto": False,
+            }
+            for uf_destino, dados_uf in memoria_difal["ufs_destino"].items()
+        },
         "pendencias": bloqueios,
         "quantidade_pendencias": len(bloqueios),
         "apto_pva": False,
@@ -167,6 +197,7 @@ def formatar_montagem_integrada(resultado: Mapping[str, object]) -> str:
         f"E111 aguardando: {resultado['registros_e111_candidatos_nao_exportados']} | "
         f"E116 aguardando: {resultado['registros_e116_candidatos_nao_exportados']}",
         f"Registros E111/E116 na memoria: {resultado['registros_e_revisados_na_memoria']}",
+        f"UFs com triagem DIFAL/FCP: {len(resultado['difal_fcp_por_uf'])}",
         f"Bloqueios apontados: {resultado['quantidade_pendencias']}",
         "",
         "PROXIMAS CORRECOES:",
