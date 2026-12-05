@@ -15,6 +15,7 @@ from pathlib import Path
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_bloco9_memoria import memorizar_bloco_9
 from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
+from src.sped.gerador_xml_blocos_estrutura import montar_blocos_auxiliares_candidatos
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 from src.sped.gerador_xml_bloco_e import (
@@ -98,6 +99,7 @@ def _dados(preview) -> Mapping[str, object]:
         "diagnostico_fechamento": preview.diagnostico_fechamento,
         "confirmacoes_apuracao": preview.confirmacoes_apuracao,
         "confirmacoes_bloco_e": preview.confirmacoes_bloco_e,
+        "confirmacoes_aplicabilidade": preview.confirmacoes_aplicabilidade,
         "memoria_pre_apuracao_e110": preview.memoria_pre_apuracao_e110,
     }
 
@@ -367,6 +369,10 @@ def montar_rascunho_txt(preview) -> str:
     )
     memoria_bloco9 = memorizar_bloco_9([*bloco0, *bloco_c, *bloco_d, *bloco_e])
     estrutura_efd = diagnosticar_estrutura_efd([*bloco0, *bloco_c, *bloco_d, *bloco_e])
+    auxiliares = montar_blocos_auxiliares_candidatos(
+        cnpj=cnpj, competencia=str(p["competencia"]), uf=str(p["uf"]),
+        declaracoes=p.get("confirmacoes_aplicabilidade"),
+    )
     fechamento = p.get("diagnostico_fechamento") or {}
     pendencias = fechamento.get("pendencias", []) if isinstance(fechamento, Mapping) else []
     codigos_pendentes = sorted({str(x.get("codigo")) for x in pendencias if isinstance(x, Mapping)})
@@ -383,6 +389,8 @@ def montar_rascunho_txt(preview) -> str:
         f"# Memoria Bloco 9: {len(memoria_bloco9['linhas_9900'])} tipos 9900; "
         f"{memoria_bloco9['quantidade_linhas_total_parcial']} linhas totais candidatas, NAO exportadas.",
         "# Bloco 9 NAO adicionado: faltam apuracao e blocos obrigatorios completos.",
+        f"# Blocos B/G/H/K/1: {len(auxiliares['blocos_candidatos'])} candidato(s) "
+        f"revisado(s); pendentes: {', '.join(auxiliares['blocos_nao_montados']) or 'nenhum'}; NAO exportados.",
         f"# Estrutura EFD: {estrutura_efd['total_achados']} alerta(s) - diagnostico preliminar nao libera PVA.",
         f"# Blocos ausentes na previa: {', '.join(estrutura_efd['blocos_ausentes']) or 'nenhum'} (NAO presumir sem movimento).",
         f"# E111/E116: {len(memoria_ajustes['registros_e111_candidatos'])} ajuste(s) e "
