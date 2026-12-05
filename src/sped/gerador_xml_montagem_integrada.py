@@ -193,6 +193,9 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         "cnpj": cnpj, "competencia": competencia, "uf": uf,
         "linhas_blocos_fiscais": {bloco: len(v) for bloco, v in blocos_fiscais.items()},
         "linhas_estrutura_candidata": len(memoria["registros_candidatos"]),
+        # Uso interno do exportador condicionado: jamais incluir estas linhas
+        # em relatorios da tela nem em logs (podem conter dados pessoais).
+        "_registros_candidatos_internos": tuple(memoria["registros_candidatos"]),
         "estrutura_montada": bool(memoria["registros_candidatos"]),
         "blocos_complementares_nao_montados": list(memoria["blocos_nao_montados"]),
         "blocos_com_registros_exigidos": list(memoria["blocos_com_registros_exigidos"]),
