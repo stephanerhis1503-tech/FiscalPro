@@ -100,6 +100,9 @@ def test_concilia_envio_com_id_sem_presumir_credito(tmp_path):
     assert resultado["ctes"][0]["status"] == "FRETE_CTE_E_ML_CONFEREM_SEM_HOMOLOGACAO"
     assert resultado["nfes_sem_cte"][0]["numero"] == "159"
     assert resultado["nfes_sem_cte"][0]["frete_ml"] == "26.05"
+    assert resultado["qtd_cte_id_e_valor_conferem"] == 1
+    assert resultado["frete_cte_com_id_e_valor_conferidos"] == "26.05"
+    assert resultado["qtd_cte_com_sku_divergente"] == 0
     assert resultado["credito_icms_apropriado"] is None
     assert dados.transportes_d100[0].d100 == antes_d100
     assert dados.transportes_d100[0].d190[0] == antes_d190
@@ -119,3 +122,32 @@ def test_envio_compartilhado_nao_homologa(tmp_path):
     resultado = conciliar_fretes_ml(dados, arquivo_ml(tmp_path))
     assert resultado["ctes"][0]["status"] == "ENVIO_COMPARTILHADO_REVISAR"
     assert resultado["qtd_cte_com_frete_ml_vinculado"] == 0
+
+
+def test_sku_divergente_nao_perde_coincidencia_financeira(tmp_path):
+    dados = previa()
+    dados.documentos[1].codigos_itens_xml = ["CAP-489BC-OUTRO"]
+    resultado = conciliar_fretes_ml(dados, arquivo_ml(tmp_path))
+    assert resultado["qtd_cte_id_e_valor_conferem"] == 1
+    assert resultado["qtd_cte_com_frete_ml_vinculado"] == 0
+    assert resultado["qtd_cte_com_sku_divergente"] == 1
+    assert resultado["ctes"][0]["id_e_valor_conferem"] is True
+    assert resultado["ctes"][0]["status"] == "SKU_DIVERGENTE_REVISAR"
+    assert resultado["ctes"][0]["sku_xml"] == ["CAP-489BC-OUTRO"]
+    assert resultado["ctes"][0]["sku_ml"] == ["CAP-489BC"]
+    assert resultado["credito_icms_apropriado"] is None
+
+
+def test_id_encontrado_com_frete_zero_nao_e_quitado(tmp_path):
+    p = arquivo_ml(tmp_path)
+    from openpyxl import load_workbook
+    wb = load_workbook(p)
+    ws = wb.active
+    ws.append(["30/11/2026", "2004", "Venda", "Pago", "30/11/2026",
+               "CAP-489BC", "48628010769", -26.05])
+    wb.save(p)
+    resultado = conciliar_fretes_ml(previa(), p)
+    assert resultado["ctes"][0]["status"] == "ENVIO_LOCALIZADO_SEM_COBRANCA_NO_RELATORIO"
+    assert resultado["ctes"][0]["id_e_valor_conferem"] is False
+    assert resultado["qtd_cte_sem_cobranca_no_relatorio"] == 1
+    assert resultado["credito_icms_apropriado"] is None
