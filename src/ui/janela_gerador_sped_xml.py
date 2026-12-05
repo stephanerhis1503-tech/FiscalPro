@@ -21,6 +21,7 @@ from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
 from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
+from src.sped.gerador_xml_e300_e310_e316 import (modelo_conferencia_difal, preparar_e300_e310_e316, formatar_painel_e300, CAMPOS_E310, CODIGOS_E316)
 from src.sped.gerador_xml_frete_ml import conciliar_fretes_ml, formatar_painel_fretes_ml
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
@@ -69,6 +70,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
         self.bloco_e_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self.difal_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self.aplicabilidade_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self._criar_interface()
 
@@ -206,6 +208,12 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(acoes_bloco_e, text="Revisar ajustes E111", command=self.revisar_e111).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_bloco_e, text="Revisar obrigações E116", command=self.revisar_e116).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_bloco_e, text="Excluir último lançamento E", command=self.excluir_ultimo_bloco_e).pack(side=LEFT, padx=(7, 0))
+
+        acoes_difal = Frame(self, bg=COR_FUNDO)
+        acoes_difal.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_difal, text="Preencher campo E310 por UF", command=self.preencher_e310_uf).pack(side=LEFT)
+        ttk.Button(acoes_difal, text="Adicionar guia E316 por UF", command=self.adicionar_e316_uf).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_difal, text="Revisar DIFAL/FCP por UF", command=self.revisar_difal_uf).pack(side=LEFT, padx=(7, 0))
 
         acoes_aplicabilidade = Frame(self, bg=COR_FUNDO)
         acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
@@ -576,6 +584,171 @@ class JanelaGeradorSPEDXML(Toplevel):
         except ValueError as exc:
             messagebox.showerror("Aplicabilidade invalida", str(exc), parent=self)
 
+    def _declaracoes_difal(self) -> dict[str, object]:
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        uf = self.uf_var.get().strip().upper()
+        chave = (cnpj, competencia)
+        if chave not in self.difal_por_periodo:
+            destinos = sorted({
+                item["uf_destino"] for item in self.previa.triagem_difal_nfe
+            }) if self.previa is not None else []
+            self.difal_por_periodo[chave] = modelo_conferencia_difal(
+                cnpj=cnpj, competencia=competencia,
+                uf_origem=uf, ufs_destino=destinos,
+            )
+        return self.difal_por_periodo[chave]
+
+    def _atualizar_memoria_difal(self) -> None:
+        if self.previa is None:
+            return
+        dados = self._declaracoes_difal()
+        resultado = preparar_e300_e310_e316(
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+            uf_origem=self.previa.uf, declaracoes=dados,
+            triagens=self.previa.triagem_difal_nfe,
+        )
+        self.previa.confirmacoes_difal_por_uf = {
+            **dados, "ufs": {
+                uf: {**item, "e310": dict(item["e310"]), "e316": [
+                    dict(obr) for obr in item["e316"]
+                ]} for uf, item in dados["ufs"].items()
+            },
+        }
+        self._set_texto_difal(
+            formatar_painel_difal_nfe(
+                self.previa.triagem_difal_nfe, self.previa.resumo_difal_nfe,
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                uf_origem=self.previa.uf,
+            ) + "\n\n" + formatar_painel_e300(resultado)
+        )
+
+    def _selecionar_uf_difal(self) -> tuple[dict[str, object], str]:
+        if self.previa is None:
+            raise ValueError("Gere a previa antes de revisar DIFAL/FCP")
+        dados = self._declaracoes_difal()
+        if not dados["ufs"]:
+            raise ValueError("Nenhuma UF de destino cadastrada para revisao")
+        uf = simpledialog.askstring(
+            "UF de destino DIFAL", "Informe a UF: " + ", ".join(sorted(dados["ufs"])),
+            parent=self,
+        )
+        if uf is None:
+            return dados, ""
+        uf = uf.strip().upper()
+        if uf not in dados["ufs"]:
+            raise ValueError("UF nao encontrada; revise o XML e o cadastro de destinos")
+        return dados, uf
+
+    def preencher_e310_uf(self) -> None:
+        try:
+            dados, uf = self._selecionar_uf_difal()
+            if not uf:
+                return
+            campo = simpledialog.askstring(
+                "Campo E310", "Informe IND_MOV_FCP_DIFAL ou campo monetario:\n"
+                + ", ".join(CAMPOS_E310), parent=self,
+            )
+            if campo is None:
+                return
+            campo = campo.strip().upper()
+            if campo not in (*CAMPOS_E310, "IND_MOV_FCP_DIFAL"):
+                raise ValueError("Campo E310 desconhecido")
+            item = dados["ufs"][uf]
+            valor = simpledialog.askstring(
+                f"E310 {uf}: {campo}",
+                "Informe valor comprovado, inclusive zero expresso. "
+                "Nao utilizar valor estimado dos XMLs.",
+                initialvalue=item["e310"].get(campo, ""), parent=self,
+            )
+            if valor is None:
+                return
+            copia_uf = {**item, "e310": {**item["e310"], campo: valor.strip()}, "revisado": False}
+            copia = {**dados, "ufs": {**dados["ufs"], uf: copia_uf}}
+            preparar_e300_e310_e316(
+                cnpj=dados["cnpj_empresa"], competencia=dados["competencia"],
+                uf_origem=dados["uf_origem"], declaracoes=copia,
+            )
+            dados["ufs"][uf] = copia_uf
+            self._atualizar_memoria_difal()
+            self.status_var.set(f"E310 de {uf}: campo {campo} registrado sem homologacao.")
+        except ValueError as exc:
+            messagebox.showerror("E310 invalido", str(exc), parent=self)
+
+    def adicionar_e316_uf(self) -> None:
+        try:
+            dados, uf = self._selecionar_uf_difal()
+            if not uf:
+                return
+            item: dict[str, object] = {}
+            for nome in ("COD_OR", "VL_OR", "DT_VCTO", "COD_REC", "MES_REF"):
+                valor = simpledialog.askstring(f"E316 {uf}", f"Informe {nome} documentado:", parent=self)
+                if valor is None:
+                    return
+                item[nome] = valor.strip()
+            referencia = simpledialog.askstring(
+                f"E316 {uf}", "Referencia documental da guia/recolhimento:", parent=self,
+            )
+            if referencia is None:
+                return
+            item["referencia_documental"] = referencia.strip()
+            if not messagebox.askyesno(
+                "Comprovacao E316", "Confirma os dados da guia ou obrigacao fiscal?",
+                default="no", parent=self,
+            ):
+                return
+            item["documentacao_validada"] = True
+            original = dados["ufs"][uf]
+            novo = {**original, "e316": [*original["e316"], item], "revisado": False}
+            copia = {**dados, "ufs": {**dados["ufs"], uf: novo}}
+            preparar_e300_e310_e316(
+                cnpj=dados["cnpj_empresa"], competencia=dados["competencia"],
+                uf_origem=dados["uf_origem"], declaracoes=copia,
+            )
+            dados["ufs"][uf] = novo
+            self._atualizar_memoria_difal()
+        except ValueError as exc:
+            messagebox.showerror("E316 invalido", str(exc), parent=self)
+
+    def revisar_difal_uf(self) -> None:
+        try:
+            dados, uf = self._selecionar_uf_difal()
+            if not uf:
+                return
+            item = dados["ufs"][uf]
+            referencia = simpledialog.askstring(
+                f"Revisao DIFAL {uf}",
+                "Referencia da apuracao (minimo 8 caracteres):",
+                initialvalue=item.get("referencia_documental", ""), parent=self,
+            )
+            if referencia is None:
+                return
+            if not messagebox.askyesno(
+                "Confirmar revisao por UF",
+                f"Confirma a revisao documental de {uf}, 11/2026 ou competencia selecionada?\n"
+                "Notas, devolucoes, saldos, codigos e guias precisam estar completos.",
+                default="no", parent=self,
+            ):
+                return
+            novo = {**item, "revisado": True,
+                    "referencia_documental": referencia,
+                    "documentos_conciliados": True,
+                    "codigos_receita_conferidos": True}
+            copia = {**dados, "ufs": {**dados["ufs"], uf: novo}}
+            resultado = preparar_e300_e310_e316(
+                cnpj=dados["cnpj_empresa"], competencia=dados["competencia"],
+                uf_origem=dados["uf_origem"], declaracoes=copia,
+                triagens=self.previa.triagem_difal_nfe if self.previa else [],
+            )
+            if uf in resultado["ufs_sem_candidato"]:
+                raise ValueError("Ha divergencias ou campos pendentes em " + uf
+                                 + "; nao e possivel confirmar a revisao.")
+            dados["ufs"][uf] = novo
+            self._atualizar_memoria_difal()
+        except ValueError as exc:
+            messagebox.showerror("Revisao DIFAL invalida", str(exc), parent=self)
+
     def _declaracoes_bloco_e(self) -> dict[str, object]:
         import re
         cnpj = re.sub(r"\D", "", self.cnpj_var.get())
@@ -792,11 +965,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             ) else "disabled"
         )
         resultado.memoria_pre_apuracao_e110 = montar_pre_apuracao_e110(resultado).como_dict()
-        self._set_texto_difal(formatar_painel_difal_nfe(
-            resultado.triagem_difal_nfe, resultado.resumo_difal_nfe,
-            cnpj=resultado.cnpj, competencia=resultado.competencia,
-            uf_origem=resultado.uf,
-        ))
+        self._atualizar_memoria_difal()
         self._set_texto_ctes(montar_painel_conferencia_cte(
             resultado.transportes_d100, resultado.triagem_creditos_cte,
             cnpj=resultado.cnpj, competencia=resultado.competencia,
@@ -1438,6 +1607,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.bloco_e_por_periodo[chave_periodo] = dict(estado.confirmacoes_bloco_e)
         if estado.confirmacoes_aplicabilidade:
             self.aplicabilidade_por_periodo[chave_periodo] = dict(estado.confirmacoes_aplicabilidade)
+        if estado.confirmacoes_difal_por_uf:
+            self.difal_por_periodo[chave_periodo] = dict(estado.confirmacoes_difal_por_uf)
         self.datas_entrada.update(estado.datas_entrada)
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
