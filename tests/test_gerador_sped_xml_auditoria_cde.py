@@ -1,0 +1,60 @@
+"""Auditoria C/D/E identifica lacunas sem alterar documentos nem preencher zeros."""
+from copy import deepcopy
+
+from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
+from tests.test_gerador_sped_xml_txt_rascunho import previa
+
+
+def _codigos(relatorio):
+    return {x["codigo"] for x in relatorio["achados"]}
+
+
+def test_auditoria_identifica_ausencias_por_chave_sem_apropriar_credito():
+    dados = previa()
+    original = deepcopy(dados)
+    resultado = auditar_registros_cde(dados)
+    assert resultado["apto_pva"] is False
+    assert resultado["bloqueios"] > 0
+    assert "CAMPO_SEM_CONFIRMACAO" in _codigos(resultado)
+    assert dados == original
+    assert "AUDITORIA C/D/E" in formatar_auditoria_cde(resultado)
+
+
+def test_c170_de_saida_propria_nao_e_obrigatorio_por_inferencia():
+    p = previa()
+    r = auditar_registros_cde(p)
+    assert not any(x["codigo"] == "ITENS_ENTRADA_CONFERIR" and
+                   x["registro"] == "C170" and
+                   x["chave"] == p["documentos"][1]["c100"].get("CHV_NFE", "")
+                   for x in r["achados"])
+
+
+def test_c190_identifica_grupo_duplicado_sem_somar_duas_vezes():
+    p = previa()
+    p["documentos"][1]["c190"].append(dict(p["documentos"][1]["c190"][0]))
+    r = auditar_registros_cde(p)
+    assert "GRUPO_DUPLICADO" in _codigos(r)
+    assert p["documentos"][1]["c190"][0]["VL_ICMS"] == "15.60"
+
+
+def test_c170_identifica_cod_item_unidade_sem_cadastro_e_item_repetido():
+    p = previa()
+    base = p["documentos"][0]["c170"][0]
+    p["documentos"][0]["c170"].append({**base, "COD_ITEM": "NAO_CADASTRADO", "UNID": "CX"})
+    r = auditar_registros_cde(p)
+    assert {"COD_ITEM_SEM_0200", "UNID_SEM_0190", "NUM_ITEM_DUPLICADO"} <= _codigos(r)
+
+
+def test_nao_converte_icms_cte_em_zero():
+    p = previa()
+    r = auditar_registros_cde(p)
+    assert any(x["registro"] == "D190" and x["campo"] == "VL_ICMS"
+               and x["codigo"] == "CAMPO_SEM_CONFIRMACAO" for x in r["achados"])
+    assert p["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_e110_em_branco_sinaliza_pendencia_sem_calcular_icms():
+    r = auditar_registros_cde(previa())
+    assert sum(x["registro"] == "E110" and x["codigo"] == "CAMPO_SEM_CONFIRMACAO"
+               for x in r["achados"]) == 14
+    assert r["apto_transmitir"] is False
