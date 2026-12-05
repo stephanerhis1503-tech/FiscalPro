@@ -31,6 +31,7 @@ from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bl
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
+from src.sped.gerador_xml_exportacao_integral import preparar_exportacao_integral, formatar_pre_validacao_integral
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
 from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_previa_historica, formatar_auditoria_previa_historica)
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
@@ -239,7 +240,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_montagem = Frame(self, bg=COR_FUNDO)
         acoes_montagem.pack(fill=X, padx=12, pady=(1, 2))
         self.btn_montagem_integrada = ttk.Button(
-            acoes_montagem, text="Conferir montagem integrada EFD",
+            acoes_montagem, text="Conferir fechamento para TXT",
             command=self.conferir_montagem_integrada, state="disabled",
         )
         self.btn_montagem_integrada.pack(side=LEFT)
@@ -406,10 +407,15 @@ class JanelaGeradorSPEDXML(Toplevel):
             self._set_texto_montagem_integrada("Montagem bloqueada: " + str(exc))
             self.status_var.set("Montagem integrada bloqueada; revisar os campos e documentos.")
             return
-        self._set_texto_montagem_integrada(formatar_montagem_integrada(memoria))
+        fechamento = preparar_exportacao_integral(self.previa)
+        self._set_texto_montagem_integrada(
+            formatar_pre_validacao_integral(fechamento)
+            + "\n\n--- DIAGNOSTICO TECNICO DETALHADO ---\n\n"
+            + formatar_montagem_integrada(memoria)
+        )
         self.status_var.set(
-            f"Montagem integrada: {memoria['quantidade_pendencias']} apontamentos. "
-            "Somente conferencia; TXT para PVA bloqueado."
+            f"Fechamento para TXT: {fechamento['total_pendencias']} pendencia(s). "
+            "Ainda nao liberar para PVA."
         )
 
     def _invalidar_previa(self) -> None:
