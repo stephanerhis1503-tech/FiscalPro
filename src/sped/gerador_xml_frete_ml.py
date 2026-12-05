@@ -1,0 +1,212 @@
+"""Concilia envio Mercado Livre de NF-e com CT-e, somente leitura.
+
+Nao presume credito ICMS; numero de envio precisa estar explicitamente
+identificado nas informacoes adicionais da NF-e. SKU/valor/data nao vinculam.
+"""
+from __future__ import annotations
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Mapping
+import re
+import xml.etree.ElementTree as ET
+from openpyxl import load_workbook
+
+_PADRAO_ENVIO = re.compile(r"(?i)\bSALE-sale-(\d{9,14})\b")
+_PADRAO_NOMEADO = re.compile(
+    r"(?i)\b(?:shipment[_ -]?id|shipping[_ -]?id|id\s*(?:do\s*)?envio|"
+    r"n[úu]mero\s*(?:do\s*)?envio)\s*[:=]\s*(\d{9,14})\b"
+)
+_COLS = ("Número do envio", "Envio pago pelo vendedor",
+         "Tipo de operação", "Status da operação", "SKU",
+         "Número da operação", "Data da venda")
+
+
+def extrair_ids_envio_nfe(inf_nfe: ET.Element | None) -> list[str]:
+    """Apenas ID explicitamente reconhecido; nunca inferir de outro numero."""
+    if inf_nfe is None:
+        return []
+    grupo = inf_nfe.find("infAdic")
+    if grupo is None:
+        return []
+    texto = " ".join(x for x in grupo.itertext() if x)
+    return sorted(set(m.group(1) for p in (_PADRAO_ENVIO, _PADRAO_NOMEADO)
+                      for m in p.finditer(texto)))
+
+
+def _valor(valor: object) -> Decimal:
+    if valor is None or str(valor).strip() == "":
+        return Decimal("0")
+    s = str(valor).strip().replace("R$", "").strip()
+    if re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+,\d{1,2}", s):
+        s = s.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"-?\d+,\d{1,2}", s):
+        s = s.replace(",", ".")
+    try:
+        d = Decimal(s)
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError("Valor financeiro invalido na conciliacao") from exc
+    if not d.is_finite() or d != d.quantize(Decimal(".01")):
+        raise ValueError("Valor de frete ML invalido")
+    return d
+
+
+def ler_envios_conciliacao_ml(arquivo: str | Path) -> dict:
+    p = Path(arquivo)
+    if p.suffix.lower() != ".xlsx" or not p.is_file():
+        raise ValueError("Selecione o Excel de conciliacao por vendas")
+    if p.stat().st_size > 25 * 1024 * 1024:
+        raise ValueError("Relatorio de conciliacao acima de 25MB")
+    wb = load_workbook(p, read_only=True, data_only=True)
+    try:
+        ws = wb["DAILY_CONCILIATION"] if "DAILY_CONCILIATION" in wb else wb.active
+        ws.reset_dimensions()
+        cabecalho = None
+        envios: dict[str, dict] = {}
+        for num_linha, linha in enumerate(ws.iter_rows(values_only=True), 1):
+            if cabecalho is None:
+                mapa = {str(v).strip(): i for i, v in enumerate(linha) if isinstance(v, str)}
+                if all(k in mapa for k in _COLS):
+                    cabecalho = mapa
+                continue
+            def campo(nome: str):
+                pos = cabecalho[nome]
+                return linha[pos] if pos < len(linha) else None
+            if str(campo("Tipo de operação") or "").strip().lower() != "venda":
+                continue
+            if str(campo("Status da operação") or "").strip().lower() != "pago":
+                continue
+            envio = str(campo("Número do envio") or "").strip()
+            if envio.endswith(".0"):
+                envio = envio[:-2]
+            if not re.fullmatch(r"\d{9,14}", envio):
+                continue
+            valor = _valor(campo("Envio pago pelo vendedor"))
+            r = envios.setdefault(envio, {
+                "numero_envio": envio, "valor_frete": Decimal("0"),
+                "skus": set(), "operacoes": set(), "datas": set(),
+                "linhas": [], "qtd_cobrancas": 0,
+            })
+            r["valor_frete"] += valor
+            if valor != 0:
+                r["qtd_cobrancas"] += 1
+            for col, destino in (("SKU", "skus"), ("Número da operação", "operacoes"),
+                                  ("Data da venda", "datas")):
+                dado = str(campo(col) or "").strip()
+                if dado: r[destino].add(dado)
+            r["linhas"].append(num_linha)
+        if cabecalho is None:
+            raise ValueError("Colunas de conciliacao ML nao encontradas")
+    finally:
+        wb.close()
+    saida = {}
+    for envio, r in sorted(envios.items()):
+        saida[envio] = {
+            "numero_envio": envio,
+            "frete_vendedor": str(r["valor_frete"].quantize(Decimal(".01"))),
+            "skus": sorted(r["skus"]), "operacoes": sorted(r["operacoes"]),
+            "datas": sorted(r["datas"]), "linhas": r["linhas"],
+            "qtd_cobrancas": r["qtd_cobrancas"],
+        }
+    return {
+        "arquivo": p.name, "cnpj_titular_planilha": None, "envios": saida,
+        "qtd_envios_cobrados": sum(Decimal(d["frete_vendedor"]) > 0 for d in saida.values()),
+        "total_frete_cobrado": str(sum((Decimal(d["frete_vendedor"]) for d in saida.values()),
+                                      Decimal("0")).quantize(Decimal(".01"))),
+    }
+
+
+def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
+    """Triagem por ID de envio, sem classificar credito fiscal."""
+    relatorio = ler_envios_conciliacao_ml(arquivo)
+    envios = relatorio["envios"]
+    saidas = [d for d in previa.documentos if d.c100.get("IND_OPER") == "1"]
+    repetidos: dict[str, set[str]] = defaultdict(set)
+    for d in saidas:
+        for envio in getattr(d, "ids_envio_ml", []):
+            repetidos[envio].add(d.chave)
+    nfes = {}
+    for d in saidas:
+        ids = sorted(set(getattr(d, "ids_envio_ml", [])))
+        id_envio = ids[0] if len(ids) == 1 else None
+        ml = envios.get(id_envio) if id_envio else None
+        status = "ID_ENVIO_AUSENTE_NO_XML" if not ids else "MULTIPLOS_IDS_ENVIO"
+        if id_envio:
+            status = "ENVIO_COMPARTILHADO_REVISAR" if len(repetidos[id_envio]) > 1 else "ENVIO_NAO_LOCALIZADO"
+            if len(repetidos[id_envio]) == 1 and ml:
+                status = "ENVIO_LOCALIZADO_SEM_COBRANCA"
+                if Decimal(ml["frete_vendedor"]) > 0:
+                    status = "COBRANCA_LOCALIZADA_SEM_HOMOLOGACAO"
+                    sku_xml = set(getattr(d, "codigos_itens_xml", []))
+                    if sku_xml and not sku_xml.intersection(ml["skus"]):
+                        status = "SKU_DIVERGENTE_REVISAR"
+        nfes[d.chave] = {
+            "chave": d.chave, "numero": d.c100.get("NUM_DOC", ""),
+            "envio": id_envio, "frete_ml": ml["frete_vendedor"] if ml else None,
+            "status": status,
+        }
+    ctes = []
+    for c in previa.transportes_d100:
+        chaves = list(c.nfe_referenciadas)
+        chave_nfe = chaves[0] if len(chaves) == 1 else None
+        nfe = nfes.get(chave_nfe) if chave_nfe else None
+        status = nfe["status"] if nfe else "NFE_SEM_VINCULO_UNICO"
+        if nfe and status == "COBRANCA_LOCALIZADA_SEM_HOMOLOGACAO":
+            status = (
+                "FRETE_CTE_E_ML_CONFEREM_SEM_HOMOLOGACAO"
+                if Decimal(nfe["frete_ml"]) == Decimal(str(c.d100.get("VL_DOC", "0")))
+                else "VALOR_FRETE_DIVERGENTE"
+            )
+        ctes.append({
+            "numero_cte": c.d100.get("NUM_DOC", ""), "chave_cte": c.chave,
+            "chave_nfe": chave_nfe, "envio": nfe["envio"] if nfe else None,
+            "frete_cte": c.d100.get("VL_DOC", ""),
+            "frete_ml": nfe["frete_ml"] if nfe else None, "status": status,
+        })
+    com_cte = {ch for c in previa.transportes_d100 for ch in c.nfe_referenciadas}
+    return {
+        "tipo": "CONCILIACAO_FRETE_ML_NAO_TRANSMITIR",
+        "arquivo": relatorio["arquivo"], "cnpj_previa": previa.cnpj,
+        "cnpj_titular_planilha": None,
+        "qtd_envios_cobrados_planilha": relatorio["qtd_envios_cobrados"],
+        "total_fretes_planilha": relatorio["total_frete_cobrado"],
+        "qtd_cte": len(ctes),
+        "qtd_cte_com_frete_ml_vinculado": sum(
+            c["status"] == "FRETE_CTE_E_ML_CONFEREM_SEM_HOMOLOGACAO" for c in ctes),
+        "ctes": ctes,
+        "nfes_sem_cte": [n for ch, n in nfes.items() if ch not in com_cte],
+        "credito_icms_apropriado": None,
+        "alertas": [
+            "CNPJ titular da conciliacao ML nao identificado; conferir filial/matriz.",
+            "Cobranca comercial nao equivale a credito fiscal; D190/E110 inalterados.",
+            "SKU, data e valor sem ID de envio nao comprovam vinculo.",
+        ],
+    }
+
+
+def formatar_painel_fretes_ml(dados: Mapping[str, object]) -> str:
+    linhas = [
+        "CONFERENCIA FRETES MERCADO LIVRE - SOMENTE LEITURA / NAO TRANSMITIR",
+        f"CNPJ EFD: {dados['cnpj_previa']} | Planilha: {dados['arquivo']}",
+        f"Envios com cobranca: {dados['qtd_envios_cobrados_planilha']}",
+        f"Fretes ML do relatorio: R$ {str(dados['total_fretes_planilha']).replace('.', ',')}",
+        f"CT-e analisados: {dados['qtd_cte']}; vinculados pelo ID: {dados['qtd_cte_com_frete_ml_vinculado']}",
+        "CNPJ da conta ML: NAO INFORMADO; conferir titularidade.",
+        "Nenhum credito de ICMS apropriado.",
+        "",
+    ]
+    for c in dados["ctes"]:
+        linhas.append(
+            f"CT-e {c['numero_cte']} | envio {c['envio'] or 'SEM ID'}"
+            f" | frete CT-e {c['frete_cte']} | frete ML {c['frete_ml'] or 'A CONFERIR'}"
+            f" | {c['status']}"
+        )
+    linhas.append("NF-e sem CT-e no lote:")
+    for n in dados["nfes_sem_cte"]:
+        linhas.append(
+            f"NF-e {n['numero']} | envio {n['envio'] or 'SEM ID'}"
+            f" | frete ML {n['frete_ml'] or 'A CONFERIR'} | {n['status']}"
+        )
+    linhas.extend(dados["alertas"])
+    linhas.append("SEM LANCAMENTO D100/D190/E110, SEM TRANSMISSAO.")
+    return "\n".join(linhas)
