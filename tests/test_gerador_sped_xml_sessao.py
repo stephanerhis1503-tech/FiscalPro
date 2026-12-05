@@ -182,3 +182,30 @@ def test_retomada_rejeita_ajuste_de_outro_periodo(tmp_path: Path):
     }
     with pytest.raises(ValueError, match="outro CNPJ ou competencia"):
         carregar_estado_teste(escrever(tmp_path, payload))
+
+
+def test_retomada_e110_preserva_valores_e_referencias_documentais(tmp_path: Path):
+    payload = base()
+    payload["confirmacoes_apuracao"]["campos_e110_documentados"] = {
+        "VL_TOT_DEBITOS": {
+            "valor": "188.50", "referencia": "Relatorio de ICMS novembro 2026",
+        },
+        "VL_SLD_CREDOR_ANT": {
+            "valor": "0.00", "referencia": "EFD anterior validada 10/2026",
+        },
+    }
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.confirmacoes.campos_e110_declarados()["VL_TOT_DEBITOS"] == "188.50"
+    assert estado.confirmacoes.campos_e110_com_documentacao() == {
+        "VL_TOT_DEBITOS", "VL_SLD_CREDOR_ANT"
+    }
+    assert estado.confirmacoes.como_dict()["apto_gerar_efd"] is False
+
+
+def test_retomada_rejeita_e110_documentado_sem_referencia(tmp_path: Path):
+    payload = base()
+    payload["confirmacoes_apuracao"]["campos_e110_documentados"] = {
+        "VL_TOT_CREDITOS": {"valor": "26.86", "referencia": ""},
+    }
+    with pytest.raises(ValueError, match="referencia documental"):
+        carregar_estado_teste(escrever(tmp_path, payload))
