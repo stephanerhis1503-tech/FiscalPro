@@ -68,6 +68,7 @@ _DECIMAL_FIELDS = frozenset(
         "VL_COFINS_ST", "VL_ITEM", "VL_OPR", "VL_RED_BC", "VL_SERV",
         "VL_NT", "VL_BC_IPI", "VL_BC_PIS", "VL_BC_COFINS",
         "VL_FCP_UF_DEST", "VL_ICMS_UF_DEST", "VL_ICMS_UF_REM",
+        "VL_AJ_APUR", "VL_OR",
     }
 )
 _QTD_FIELDS = {"QTD", "QUANT_BC_PIS", "QUANT_BC_COFINS"}
