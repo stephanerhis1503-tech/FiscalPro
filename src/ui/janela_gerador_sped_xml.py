@@ -802,10 +802,18 @@ class JanelaGeradorSPEDXML(Toplevel):
         memoria = conferir_apuracao_icms(declarados, documentados)
         chave_cadastro = (resultado.cnpj, resultado.competencia)
         cadastro = self.cadastro_por_periodo.get(chave_cadastro)
+        aplicabilidade = analisar_aplicabilidade_blocos(
+            cnpj=resultado.cnpj, competencia=resultado.competencia, uf=resultado.uf,
+            declaracoes=self._declaracoes_aplicabilidade(),
+        )
         fechamento = diagnosticar_pre_fechamento(
             resultado,
             cadastro_efd=cadastro.cadastro_efd if cadastro else {},
             apuracao_icms=memoria,
+            aplicabilidade_blocos_conferida=aplicabilidade["revisao_completa"],
+            blocos_com_escrituracao_pendente=tuple(
+                aplicabilidade["blocos_com_registros_a_escriturar"]
+            ),
         )
         resultado.cadastro_preliminar = cadastro.como_dict() if cadastro else {}
         memoria_e110_tela = montar_memoria_e110_rascunho(
@@ -865,7 +873,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         resultado.diagnostico_fechamento = fechamento.como_dict()
         painel_unificado = consolidar_bloqueios_sped_xml(
             resultado, cadastro_efd=cadastro.cadastro_efd if cadastro else {},
-            apuracao_icms=memoria,
+            apuracao_icms=memoria, aplicabilidade=aplicabilidade,
         )
         self._set_texto_pendencias(
             formatar_bloqueios_sped_xml(painel_unificado)
