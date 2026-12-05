@@ -38,7 +38,7 @@ def memorizar_bloco_9(registros: Sequence[str]) -> dict[str, object]:
         f"|9900|{reg}|{quantidade}|"
         for reg, quantidade in sorted(contagem.items())
     ]
-    bloco_9 = ["|9001|0|", *linhas_9900, f"|9990|{total_tipos + 2}|"]
+    bloco_9 = ["|9001|0|", *linhas_9900, f"|9990|{total_tipos + 3}|"]
     qtd_total = len(registros) + len(bloco_9) + 1
     candidato = [*bloco_9, f"|9999|{qtd_total}|"]
     return {
