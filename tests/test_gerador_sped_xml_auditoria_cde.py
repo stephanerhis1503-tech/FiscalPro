@@ -58,3 +58,34 @@ def test_e110_em_branco_sinaliza_pendencia_sem_calcular_icms():
     assert sum(x["registro"] == "E110" and x["codigo"] == "CAMPO_SEM_CONFIRMACAO"
                for x in r["achados"]) == 14
     assert r["apto_transmitir"] is False
+
+
+def test_d190_sem_cst_confirmado_deixa_reducao_em_revisao():
+    p = previa()
+    r = auditar_registros_cde(p)
+    revisoes = [x for x in r["achados"] if x["registro"] == "D190" and x["campo"] == "VL_RED_BC"]
+    assert len(revisoes) == 1
+    assert revisoes[0]["classificacao"] == "REVISAO"
+    assert revisoes[0]["codigo"] == "REDUCAO_BC_CONDICIONAL"
+    assert p["transportes_d100"][0]["d190"][0].get("VL_RED_BC") in ("", None)
+    assert r["apto_pva"] is False
+
+
+def test_d190_cst_020_exige_reducao_documentada():
+    p = previa()
+    p["transportes_d100"][0]["d190"][0]["CST_ICMS"] = "020"
+    r = auditar_registros_cde(p)
+    assert any(x["registro"] == "D190"
+               and x["codigo"] == "REDUCAO_BC_PENDENTE"
+               and x["classificacao"] == "BLOQUEIO" for x in r["achados"])
+    assert r["apto_transmitir"] is False
+
+
+def test_d190_cst_000_nao_presume_zero_na_reducao():
+    p = previa()
+    p["transportes_d100"][0]["d190"][0]["CST_ICMS"] = "000"
+    r = auditar_registros_cde(p)
+    assert not any(x["registro"] == "D190" and x["campo"] == "VL_RED_BC"
+                   and x["classificacao"] == "BLOQUEIO" for x in r["achados"])
+    assert p["transportes_d100"][0]["d190"][0].get("VL_RED_BC") in ("", None)
+    assert r["apto_pva"] is False
