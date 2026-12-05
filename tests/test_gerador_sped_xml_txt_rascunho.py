@@ -211,3 +211,15 @@ def test_cod_fin_novembro_nao_e_inferido_da_entrega_de_outubro():
     ) == ""
     with pytest.raises(ValueError, match="EFD anterior recepcionada"):
         novo.confirmar_finalidade_efd("1")
+
+
+def test_diagnostico_expoe_pendencias_analiticas_sem_apropriar_credito():
+    from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
+
+    p = previa()
+    relatorio = diagnosticar_campos_txt_rascunho(p)
+    detalhes = relatorio["detalhes_analiticos"]
+    assert isinstance(detalhes, list)
+    assert any(x["registro"] == "D190" and x["campo"] == "CST_ICMS" for x in detalhes)
+    assert all(x["motivo"] == "NAO_INFORMADO_OU_EM_REVISAO" for x in detalhes)
+    assert relatorio["apto_pva"] is False
