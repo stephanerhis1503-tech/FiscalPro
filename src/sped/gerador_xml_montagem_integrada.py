@@ -12,6 +12,7 @@ from src.sped.gerador_xml_blocos_estrutura import memorizar_estrutura_complement
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, CAMPOS_E111, CAMPOS_E111_2027, CAMPOS_E116
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
+from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde
 from src.sped.gerador_xml_difal import preparar_memoria_e300_e310_por_uf
 from src.sped.gerador_xml_e300_e310_e316 import preparar_e300_e310_e316, linhas_e300_e310_e316
 from src.sped.gerador_xml_txt_rascunho import (
@@ -49,6 +50,7 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
 
     campos = diagnosticar_campos_txt_rascunho(preview)
     integridade = conferir_integridade_documental(p)
+    auditoria_cde = auditar_registros_cde(p)
     e110 = montar_memoria_e110_rascunho(
         confirmacoes=p.get("confirmacoes_apuracao"),
         memoria_documental=p.get("memoria_pre_apuracao_e110"),
@@ -146,6 +148,12 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         adicionar("CAMPO_" + campo.replace(".", "_"), "CAMPOS", f"{qtd} ocorrencia(s): {campo}")
     for item in integridade["achados"]:
         adicionar(str(item["codigo"]), str(item["registro"]), str(item["detalhe"]))
+    for item in auditoria_cde["achados"]:
+        adicionar(
+            "CDE_" + str(item["codigo"]), str(item["registro"]),
+            f"{item['campo'] or 'GERAL'} / {item['chave'] or 'SEM CHAVE'}: "
+            f"{item['detalhe']} ({item['classificacao']})",
+        )
     triagens_difal = p.get("triagem_difal_nfe") or []
     if not isinstance(triagens_difal, list):
         raise ValueError("Triagem DIFAL/FCP precisa ser lista")
@@ -187,6 +195,9 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         "registros_e116_candidatos_nao_exportados": len(ajustes["registros_e116_candidatos"]),
         "registros_e_revisados_na_memoria": len(registros_e_revisados),
         "registros_difal_na_memoria": len(registros_difal),
+        "auditoria_cde_bloqueios": auditoria_cde["bloqueios"],
+        "auditoria_cde_revisoes": auditoria_cde["para_revisar"],
+        "auditoria_cde_por_registro": auditoria_cde["por_registro"],
         "ufs_difal_a_revisar": list(apuracao_difal["ufs_sem_candidato"]),
         "difal_fcp_por_uf": {
             uf_destino: {
@@ -223,6 +234,8 @@ def formatar_montagem_integrada(resultado: Mapping[str, object]) -> str:
         f"Registros E300/E310/E316 na memoria: {resultado['registros_difal_na_memoria']}",
         "UFs pendentes de DIFAL: " + (", ".join(resultado["ufs_difal_a_revisar"]) or "nenhuma detectada"),
         f"UFs com triagem DIFAL/FCP: {len(resultado['difal_fcp_por_uf'])}",
+        f"Auditoria C/D/E: {resultado['auditoria_cde_bloqueios']} bloqueio(s), "
+        f"{resultado['auditoria_cde_revisoes']} revisao(oes)",
         f"Bloqueios apontados: {resultado['quantidade_pendencias']}",
         "",
         "PROXIMAS CORRECOES:",
