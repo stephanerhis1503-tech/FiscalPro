@@ -25,6 +25,7 @@ from src.sped.gerador_xml_frete_ml import conciliar_fretes_ml, formatar_painel_f
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
+from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
     aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
@@ -63,6 +64,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.previa: PreviaSpedXML | None = None
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
+        self.bloco_e_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self._criar_interface()
 
     def _criar_interface(self) -> None:
@@ -187,6 +189,14 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self.btn_cte_credito_lote.pack(side=LEFT, padx=(7, 0))
 
+        acoes_bloco_e = Frame(self, bg=COR_FUNDO)
+        acoes_bloco_e.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_bloco_e, text="Adicionar E111", command=self.adicionar_e111).pack(side=LEFT)
+        ttk.Button(acoes_bloco_e, text="Adicionar E116", command=self.adicionar_e116).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_bloco_e, text="Revisar ajustes E111", command=self.revisar_e111).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_bloco_e, text="Revisar obrigações E116", command=self.revisar_e116).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_bloco_e, text="Excluir último lançamento E", command=self.excluir_ultimo_bloco_e).pack(side=LEFT, padx=(7, 0))
+
         acoes_exportacao = Frame(self, bg=COR_FUNDO)
         acoes_exportacao.pack(fill=X, padx=12, pady=(3, 3))
         self.btn_txt = ttk.Button(
@@ -257,6 +267,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         barra_e110.pack(side=RIGHT, fill=Y)
         self._set_texto_e110("Gere uma previa para consultar o checklist documental do E110.")
 
+        aba_ajustes = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_ajustes, text="Ajustes E111 / E116")
+        self.txt_ajustes_e = Text(aba_ajustes, wrap="word", font=("Consolas", 10))
+        barra_ajustes = ttk.Scrollbar(aba_ajustes, command=self.txt_ajustes_e.yview)
+        self.txt_ajustes_e.configure(yscrollcommand=barra_ajustes.set)
+        self.txt_ajustes_e.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_ajustes.pack(side=RIGHT, fill=Y)
+        self._set_texto_ajustes_e("Informe os ajustes e recolhimentos documentados, sem presumir valores.")
+
         campos = ("operacao", "numero", "dt_doc", "dt_es", "cfops", "valor", "situacao", "chave")
         self.tabela = ttk.Treeview(aba_docs, columns=campos, show="headings", height=14)
         titulos = {
@@ -311,6 +330,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
         self.tabela.delete(*self.tabela.get_children())
         self._set_texto_e110("Gere uma nova previa para consultar o E110.")
+        self._set_texto_ajustes_e("Gere uma nova previa para consultar E111 e E116.")
         self._set_texto_ctes("Gere uma nova previa para conferir os CT-e.")
         self._set_texto_frete_ml("Selecione conciliação ML e gere uma nova prévia.")
         self._set_texto_difal("Gere uma nova previa para conferir DIFAL/FCP.")
@@ -389,6 +409,164 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_e110.delete("1.0", END)
         self.txt_e110.insert(END, texto)
         self.txt_e110.configure(state="disabled")
+
+    def _set_texto_ajustes_e(self, texto: str) -> None:
+        self.txt_ajustes_e.configure(state="normal")
+        self.txt_ajustes_e.delete("1.0", END)
+        self.txt_ajustes_e.insert(END, texto)
+        self.txt_ajustes_e.configure(state="disabled")
+
+    def _declaracoes_bloco_e(self) -> dict[str, object]:
+        import re
+        cnpj = re.sub(r"\\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        # Reutilizar a validacao de estabelecimento e competencia.
+        ConfirmacoesICMSXML(cnpj, competencia)
+        chave = (cnpj, competencia)
+        if chave not in self.bloco_e_por_periodo:
+            self.bloco_e_por_periodo[chave] = {
+                "cnpj_empresa": cnpj, "competencia": competencia,
+                "origem": "DECLARADO_PELO_USUARIO",
+                "ajustes_e111": [], "obrigacoes_e116": [],
+                "revisao_ajustes_e111_confirmada": False,
+                "revisao_obrigacoes_e116_confirmada": False,
+            }
+        return self.bloco_e_por_periodo[chave]
+
+    def _atualizar_bloco_e(self) -> None:
+        if self.previa is None:
+            return
+        declaracoes = self._declaracoes_bloco_e()
+        self.previa.confirmacoes_bloco_e = {
+            **declaracoes,
+            "ajustes_e111": [dict(item) for item in declaracoes["ajustes_e111"]],
+            "obrigacoes_e116": [dict(item) for item in declaracoes["obrigacoes_e116"]],
+        }
+        memoria = montar_memoria_e110_rascunho(
+            confirmacoes=self.previa.confirmacoes_apuracao,
+            memoria_documental=self.previa.memoria_pre_apuracao_e110,
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+        )
+        painel = preparar_e111_e116(
+            confirmacoes=declaracoes,
+            registro_e110=memoria["registro_e110_candidato"],
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+        )
+        self._set_texto_ajustes_e(formatar_painel_e111_e116(painel))
+
+    def _incluir_lancamento_bloco_e(self, campo: str, item: dict[str, object]) -> None:
+        declaracoes = self._declaracoes_bloco_e()
+        copia = {**declaracoes, campo: [*declaracoes[campo], item]}
+        if campo == "ajustes_e111":
+            copia["revisao_ajustes_e111_confirmada"] = False
+        else:
+            copia["revisao_obrigacoes_e116_confirmada"] = False
+        preparar_e111_e116(
+            confirmacoes=copia, registro_e110={},
+            cnpj=str(copia["cnpj_empresa"]), competencia=str(copia["competencia"]),
+        )
+        declaracoes.update(copia)
+        self._atualizar_bloco_e()
+        self.status_var.set("Lancamento registrado para revisao documental. TXT definitivo bloqueado.")
+
+    def adicionar_e111(self) -> None:
+        try:
+            self._declaracoes_bloco_e()
+            codigo = simpledialog.askstring("Ajuste E111", "COD_AJ_APUR (8 caracteres da tabela UF):", parent=self)
+            if codigo is None:
+                return
+            valor = simpledialog.askstring("Ajuste E111", "Valor documentado do ajuste (R$):", parent=self)
+            if valor is None:
+                return
+            descricao = simpledialog.askstring("Ajuste E111", "Descricao complementar (opcional):", parent=self)
+            if descricao is None:
+                return
+            if not messagebox.askyesno("Documentacao E111",
+                                      "Confirma que o documento fiscal de suporte foi conferido?",
+                                      default="no", parent=self):
+                return
+            self._incluir_lancamento_bloco_e("ajustes_e111", {
+                "COD_AJ_APUR": codigo, "DESCR_COMPL_AJ": descricao,
+                "VL_AJ_APUR": valor, "documentacao_validada": True,
+            })
+        except ValueError as exc:
+            messagebox.showerror("E111 invalido", str(exc), parent=self)
+
+    def adicionar_e116(self) -> None:
+        try:
+            self._declaracoes_bloco_e()
+            campos = [
+                ("COD_OR", "Codigo da obrigacao COD_OR:"),
+                ("VL_OR", "Valor da obrigacao (R$):"),
+                ("DT_VCTO", "Vencimento DDMMAAAA:"),
+                ("COD_REC", "Codigo de receita confirmado:"),
+                ("MES_REF", "Mes de referencia MMAAAA:"),
+            ]
+            item: dict[str, object] = {}
+            for nome, pergunta in campos:
+                valor = simpledialog.askstring("Obrigacao E116", pergunta, parent=self)
+                if valor is None:
+                    return
+                item[nome] = valor
+            if not messagebox.askyesno("Documentacao E116",
+                                      "Confirma guia, vencimento e codigo de receita conferidos?",
+                                      default="no", parent=self):
+                return
+            item["documentacao_validada"] = True
+            self._incluir_lancamento_bloco_e("obrigacoes_e116", item)
+        except ValueError as exc:
+            messagebox.showerror("E116 invalido", str(exc), parent=self)
+
+    def _revisar_grupo_bloco_e(self, campo: str, flag: str, titulo: str) -> None:
+        try:
+            declaracoes = self._declaracoes_bloco_e()
+            if not messagebox.askyesno(
+                titulo,
+                f"CNPJ {declaracoes['cnpj_empresa']} - {declaracoes['competencia']}\\n"
+                f"Itens cadastrados: {len(declaracoes[campo])}.\\n\\n"
+                "Confirma que TODOS os lancamentos ou sua ausencia foram revisados?\\n"
+                "Nenhum dado sera transmitido.",
+                default="no", parent=self,
+            ):
+                return
+            copia = {**declaracoes, flag: True}
+            preparar_e111_e116(
+                confirmacoes=copia, registro_e110={},
+                cnpj=str(copia["cnpj_empresa"]), competencia=str(copia["competencia"]),
+            )
+            declaracoes[flag] = True
+            self._atualizar_bloco_e()
+        except ValueError as exc:
+            messagebox.showerror("Revisao invalida", str(exc), parent=self)
+
+    def revisar_e111(self) -> None:
+        self._revisar_grupo_bloco_e("ajustes_e111", "revisao_ajustes_e111_confirmada", "Revisar E111")
+
+    def revisar_e116(self) -> None:
+        self._revisar_grupo_bloco_e("obrigacoes_e116", "revisao_obrigacoes_e116_confirmada", "Revisar E116")
+
+    def excluir_ultimo_bloco_e(self) -> None:
+        try:
+            dados = self._declaracoes_bloco_e()
+            escolha = simpledialog.askstring(
+                "Excluir lancamento", "Informe E111 ou E116 para excluir o ultimo item:",
+                parent=self,
+            )
+            if escolha is None:
+                return
+            grupo = {"E111": ("ajustes_e111", "revisao_ajustes_e111_confirmada"),
+                     "E116": ("obrigacoes_e116", "revisao_obrigacoes_e116_confirmada")}.get(escolha.strip().upper())
+            if grupo is None or not dados[grupo[0]]:
+                raise ValueError("Grupo invalido ou sem lancamentos")
+            if not messagebox.askyesno("Confirmar exclusao",
+                                      f"Excluir o ultimo item {escolha.upper()}? A revisao sera desfeita.",
+                                      default="no", parent=self):
+                return
+            dados[grupo[0]].pop()
+            dados[grupo[1]] = False
+            self._atualizar_bloco_e()
+        except ValueError as exc:
+            messagebox.showerror("Exclusao invalida", str(exc), parent=self)
 
     def gerar_previa(self) -> None:
         if not self.fontes:
@@ -518,6 +696,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             cnpj=resultado.cnpj, competencia=resultado.competencia,
         )
         self._set_texto_e110(formatar_checklist_e110_para_tela(memoria_e110_tela))
+        self._atualizar_bloco_e()
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         conciliacao_fretes = resultado.conciliacao_cte
         credito_fretes = resultado.resumo_creditos_cte
@@ -996,6 +1175,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         if estado.cadastro:
             self.cadastro_por_periodo[chave_periodo] = estado.cadastro
         self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
+        if estado.confirmacoes_bloco_e:
+            self.bloco_e_por_periodo[chave_periodo] = dict(estado.confirmacoes_bloco_e)
         self.datas_entrada.update(estado.datas_entrada)
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
