@@ -231,3 +231,44 @@ def test_retomada_aplicabilidade_rejeita_uf_diferente(tmp_path: Path):
     }
     with pytest.raises(ValueError,match="outro CNPJ"):
         carregar_estado_teste(escrever(tmp_path,payload))
+
+
+def test_retomada_correcoes_cde_documentadas_sem_importar_impostos(tmp_path: Path):
+    payload = base()
+    payload["correcoes_cde_documentadas"] = {
+        "cnpj_empresa": CNPJ, "competencia": "11/2026",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "itens": [{
+            "registro": "D190", "chave": "4" * 44, "indice": 0,
+            "campo": "VL_RED_BC", "valor_original": "",
+            "valor_corrigido": "0.00",
+            "contexto": {"CST_ICMS": "REVISAR_ORIGEM", "CFOP": "2353",
+                         "ALIQ_ICMS": ""},
+            "referencia_documental": "Documento fiscal de CT-e em novembro",
+            "justificativa": "Confirmada ausencia de reducao de base no CT-e",
+            "documentacao_validada": True,
+        }],
+    }
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert len(estado.correcoes_cde_documentadas["itens"]) == 1
+    assert estado.correcoes_cde_documentadas["itens"][0]["valor_corrigido"] == "0.00"
+
+
+def test_retomada_recusa_correcao_sem_documentacao(tmp_path: Path):
+    payload = base()
+    payload["correcoes_cde_documentadas"] = {
+        "cnpj_empresa": CNPJ, "competencia": "11/2026",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "itens": [{
+            "registro": "D190", "chave": "4" * 44, "indice": 0,
+            "campo": "VL_ICMS", "valor_original": "REVISAR_CREDITO",
+            "valor_corrigido": "0.00",
+            "contexto": {"CST_ICMS": "REVISAR_ORIGEM", "CFOP": "2353",
+                         "ALIQ_ICMS": ""},
+            "referencia_documental": "Documento fiscal de CT-e em novembro",
+            "justificativa": "Analise do tratamento de credito do CT-e",
+            "documentacao_validada": False,
+        }],
+    }
+    with pytest.raises(ValueError, match="confirmacao documental"):
+        carregar_estado_teste(escrever(tmp_path, payload))
