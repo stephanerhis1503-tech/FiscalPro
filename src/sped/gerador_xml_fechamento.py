@@ -64,6 +64,7 @@ def diagnosticar_pre_fechamento(
     conciliacao_documental_confirmada: bool = False,
     catalogo_produtos_conferido: bool = False,
     aplicabilidade_blocos_conferida: bool = False,
+    blocos_com_escrituracao_pendente: tuple[str, ...] = (),
 ) -> DiagnosticoPreFechamento:
     """Aponta lacunas concretas de XMLs e dos cadastros/documentacao.
 
@@ -224,9 +225,15 @@ def diagnosticar_pre_fechamento(
     d.blocos_conferidos["E"] = "PENDENTE"
 
     if not aplicabilidade_blocos_conferida:
-        incluir("BLOCOS_APLICABILIDADE", "G/H/K/1",
+        incluir("BLOCOS_APLICABILIDADE", "B/G/H/K/1",
                 "Inventario, CIAP, estoque, producao e outros registros dependem de enquadramento",
                 "Determinar aplicabilidade por estabelecimento, perfil e periodo.")
+    for bloco in blocos_com_escrituracao_pendente:
+        if bloco not in {"B", "G", "H", "K", "1"}:
+            raise ValueError("Bloco de escrituração pendente desconhecido")
+        incluir("BLOCO_A_ESCRITURAR_" + bloco, bloco,
+                f"Bloco {bloco} exige escrituracao de registros especificos ainda nao produzidos",
+                "Importar dados auxiliares do bloco, conferir obrigatoriedade e gerar registros completos.")
     incluir("PVA_PENDENTE", "Geral", "Arquivo completo nao gerado nem validado no PVA",
             "Liberar somente apos gerar a EFD integral e corrigir erros de validacao.")
     return d
