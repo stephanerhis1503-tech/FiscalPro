@@ -1,7 +1,7 @@
 """Exportacao experimental dos registros ja inventariados da EFD ICMS/IPI.
 
-Saida deliberadamente NAO IMPORTAVEL NO PVA: prefixo de alerta, ausencia
-dos blocos E/1/9, campos nao confirmados em branco, sem fechamentos oficiais.
+Saida deliberadamente NAO IMPORTAVEL NO PVA: prefixo de alerta, bloco E
+parcial, ausencia dos blocos restantes e encerramentos gerais.
 Nao inventa dados, creditos, datas, saldos nem valores do E110.
 E um artefato de revisao campo a campo, nao uma EFD transmissivel.
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_bloco9_memoria import memorizar_bloco_9
+from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 from src.sped.gerador_xml_bloco_e import (
@@ -365,6 +366,7 @@ def montar_rascunho_txt(preview) -> str:
         cnpj=cnpj, competencia=str(p["competencia"]),
     )
     memoria_bloco9 = memorizar_bloco_9([*bloco0, *bloco_c, *bloco_d, *bloco_e])
+    estrutura_efd = diagnosticar_estrutura_efd([*bloco0, *bloco_c, *bloco_d, *bloco_e])
     fechamento = p.get("diagnostico_fechamento") or {}
     pendencias = fechamento.get("pendencias", []) if isinstance(fechamento, Mapping) else []
     codigos_pendentes = sorted({str(x.get("codigo")) for x in pendencias if isinstance(x, Mapping)})
@@ -381,6 +383,8 @@ def montar_rascunho_txt(preview) -> str:
         f"# Memoria Bloco 9: {len(memoria_bloco9['linhas_9900'])} tipos 9900; "
         f"{memoria_bloco9['quantidade_linhas_total_parcial']} linhas totais candidatas, NAO exportadas.",
         "# Bloco 9 NAO adicionado: faltam apuracao e blocos obrigatorios completos.",
+        f"# Estrutura EFD: {estrutura_efd['total_achados']} alerta(s) - diagnostico preliminar nao libera PVA.",
+        f"# Blocos ausentes na previa: {', '.join(estrutura_efd['blocos_ausentes']) or 'nenhum'} (NAO presumir sem movimento).",
         f"# E111/E116: {len(memoria_ajustes['registros_e111_candidatos'])} ajuste(s) e "
         f"{len(memoria_ajustes['registros_e116_candidatos'])} obrigacao(oes) sob revisao, NAO exportados.",
         *[f"# E111/E116 pendente {item['codigo']}: {item['mensagem']}"
