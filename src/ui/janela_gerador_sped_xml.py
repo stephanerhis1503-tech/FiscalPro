@@ -26,6 +26,7 @@ from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
+from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bloco_e, formatar_conciliacao_bloco_e
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
     aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
@@ -697,6 +698,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self._set_texto_e110(formatar_checklist_e110_para_tela(memoria_e110_tela))
         self._atualizar_bloco_e()
+        conferencia_bloco_e = diagnosticar_conciliacao_bloco_e(
+            cnpj=resultado.cnpj, competencia=resultado.competencia,
+            campos_e110=declarados, campos_documentados=set(declarados),
+            declaracoes_e111_e116=resultado.confirmacoes_bloco_e,
+        )
+        self._set_texto_ajustes_e(
+            self.txt_ajustes_e.get("1.0", END).rstrip()
+            + "\n\n" + formatar_conciliacao_bloco_e(conferencia_bloco_e)
+        )
         referencias = resumo.get("nfe_referenciadas_fora_lote", [])
         conciliacao_fretes = resultado.conciliacao_cte
         credito_fretes = resultado.resumo_creditos_cte
