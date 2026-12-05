@@ -224,12 +224,32 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
         if d100.get("COD_SIT") in ("00", "01", "08") and not d190:
             anotar("D190", "D190_AUSENTE", chave, "",
                    "CT-e normal sem analiticos; conferir exigencia conforme perfil.")
+        # Guia Pratico, D100: em entrada sem direito a credito, base, ICMS
+        # e aliquota de credito nao devem ser informados. O status SEM_CREDITO
+        # nao confirma CST/CFOP nem a prova fiscal da falta de direito.
+        sem_credito_declarado = (
+            d100.get("IND_OPER") == "0"
+            and doc.get("tratamento_credito") == "SEM_CREDITO"
+        )
         for grupo in d190:
             if not isinstance(grupo, Mapping):
                 anotar("D190", "ANALITICO_INVALIDO", chave, "", "D190 nao e objeto.")
                 continue
-            necessario(grupo, ("CST_ICMS", "CFOP", "ALIQ_ICMS", "VL_OPR",
-                               "VL_BC_ICMS", "VL_ICMS"), "D190", chave)
+            campos_requeridos = (
+                ("CST_ICMS", "CFOP", "VL_OPR") if sem_credito_declarado
+                else ("CST_ICMS", "CFOP", "ALIQ_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS")
+            )
+            necessario(grupo, campos_requeridos, "D190", chave)
+            if sem_credito_declarado:
+                for campo in ("ALIQ_ICMS", "VL_BC_ICMS", "VL_ICMS"):
+                    # Somente o literal vazio e aceito: REVISAR, zero ou
+                    # ICMS do XML copiado nao constituem decisao fiscal.
+                    if grupo.get(campo) is not None and str(grupo[campo]).strip():
+                        anotar(
+                            "D190", "SEM_CREDITO_CAMPO_INFORMADO", chave, campo,
+                            "CT-e declarado sem credito: campo deve ficar vazio, "
+                            "nao copiar ICMS/base/aliquota do XML.",
+                        )
             # O campo de reducao da base do D190 depende do CST da
             # escrituracao. Apenas CST 020/070 permite afirmar, por esta
             # regra, exigencia da reducao; CST sob revisao exige analise
@@ -253,6 +273,14 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
             if cfop and not _CFOP.fullmatch(cfop):
                 anotar("D190", "CFOP_INVALIDO", chave, "CFOP", "CFOP deve ter quatro digitos.")
         monetario(d100, ("VL_DOC", "VL_SERV", "VL_BC_ICMS", "VL_ICMS"), "D100", chave)
+        if sem_credito_declarado:
+            for campo in ("VL_BC_ICMS", "VL_ICMS"):
+                if d100.get(campo) is not None and str(d100[campo]).strip():
+                    anotar(
+                        "D100", "SEM_CREDITO_CAMPO_INFORMADO", chave, campo,
+                        "CT-e sem credito declarado: manter vazio no D100 "
+                        "e preservar o ICMS destacado apenas para conferencia.",
+                    )
         # No CT-e que possui um unico D190, a base e o ICMS escriturados
         # devem conferir com os respectivos campos do D100 pai. Nao basta
         # preencher o analitico e deixar o documento pai em revisao.
