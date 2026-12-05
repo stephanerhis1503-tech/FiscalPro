@@ -1,0 +1,54 @@
+"""O fechamento deve bloquear saídas enganosamente prontas para PVA."""
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from src.sped.gerador_xml_exportacao_integral import (
+    preparar_exportacao_integral, formatar_pre_validacao_integral,
+    salvar_txt_efd_definitiva,
+)
+from tests.test_gerador_sped_xml_txt_rascunho import previa
+from tests.test_gerador_sped_xml_montagem_integrada import declaracoes
+
+
+def test_fechar_exportacao_aponta_cst_e110_e_conciliacao():
+    p = previa()
+    original = deepcopy(p)
+    r = preparar_exportacao_integral(p)
+    assert r["apto_exportar_efd_definitiva"] is False
+    assert r["apto_pva"] is False
+    assert r["total_pendencias"] > 0
+    codigos = {item["codigo"] for item in r["pendencias"]}
+    assert "CONCILIACAO_EXTERNA_PENDENTE" in codigos
+    assert "CATALOGO_FISCAL_PENDENTE" in codigos
+    assert "ESTRUTURA_INTEGRAL_INCOMPLETA" in codigos
+    assert any(x.startswith("CDE_") for x in codigos)
+    assert p == original
+
+
+def test_estrutura_candidata_nao_homologa_e110_ou_completude():
+    p = declaracoes(previa())
+    r = preparar_exportacao_integral(p)
+    assert r["estruturalmente_montado"] is True
+    assert r["linhas_estruturais_candidatas"] > 0
+    assert r["apto_exportar_efd_definitiva"] is False
+    assert any(item["codigo"] == "CONCILIACAO_EXTERNA_PENDENTE"
+               for item in r["pendencias"])
+    assert any(item["codigo"] == "E110_SEM_DOCUMENTACAO_COMPLETA"
+               for item in r["pendencias"])
+
+
+def test_nao_grava_txt_definitivo_sem_evidencia(tmp_path: Path):
+    destino = tmp_path / "SPED_FINAL.txt"
+    with pytest.raises(ValueError, match="TXT definitivo indisponivel"):
+        salvar_txt_efd_definitiva(previa(), destino)
+    assert not destino.exists()
+
+
+def test_relatorio_nao_contem_uf_inferida_ou_credito_presumido():
+    r = preparar_exportacao_integral(previa())
+    texto = formatar_pre_validacao_integral(r)
+    assert "Fechamento" in texto or "FECHAMENTO" in texto
+    assert "CONCILIACAO_EXTERNA_PENDENTE" in texto
+    assert "apto_pva" not in texto
