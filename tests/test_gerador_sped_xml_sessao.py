@@ -147,3 +147,38 @@ def test_retomada_descricao_0190_ainda_revisar_nao_e_confirmacao(tmp_path: Path)
     payload["descricoes_unidades_confirmadas"] = {"UNID": "REVISAR"}
     with pytest.raises(ValueError):
         carregar_estado_teste(escrever(tmp_path, payload))
+
+
+def test_retomada_preserva_rascunho_e111_sem_homologar(tmp_path: Path):
+    from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
+    payload = base()
+    payload["confirmacoes_bloco_e"] = {
+        "cnpj_empresa": CNPJ, "competencia": "11/2026",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "ajustes_e111": [{
+            "COD_AJ_APUR": "SP020001", "VL_AJ_APUR": "11.00",
+            "documentacao_validada": True,
+        }],
+        "revisao_ajustes_e111_confirmada": False,
+        "obrigacoes_e116": [],
+        "revisao_obrigacoes_e116_confirmada": False,
+    }
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    assert estado.confirmacoes_bloco_e["ajustes_e111"][0]["VL_AJ_APUR"] == "11.00"
+    resultado = preparar_e111_e116(
+        confirmacoes=estado.confirmacoes_bloco_e, registro_e110={},
+        cnpj=CNPJ, competencia="11/2026",
+    )
+    assert not resultado["registros_e111_candidatos"]
+    assert not resultado["apto_pva"]
+
+
+def test_retomada_rejeita_ajuste_de_outro_periodo(tmp_path: Path):
+    payload = base()
+    payload["confirmacoes_bloco_e"] = {
+        "cnpj_empresa": CNPJ, "competencia": "10/2026",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "ajustes_e111": [], "obrigacoes_e116": [],
+    }
+    with pytest.raises(ValueError, match="outro CNPJ ou competencia"):
+        carregar_estado_teste(escrever(tmp_path, payload))
