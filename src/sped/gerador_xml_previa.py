@@ -134,6 +134,7 @@ class DocumentoPrevia:
     c100: dict[str, str]
     c170: list[dict[str, str]] = field(default_factory=list)
     c190: list[dict[str, str]] = field(default_factory=list)
+    c101_candidato: dict[str, str] | None = None
     alertas: list[str] = field(default_factory=list)
     referencias_nfe: list[str] = field(default_factory=list)
 
@@ -286,6 +287,7 @@ def montar_previa_sped_xml(
             if total is None:
                 raise ValueError("ICMSTot ausente")
             entrada = doc.direcao == "ENTRADA"
+            documento_difal = None
             if not entrada:
                 dest_uf = _campo(destinatario, "enderDest/UF").upper()
                 total_difal = inf.find("total/ICMSTot")
@@ -349,6 +351,11 @@ def montar_previa_sped_xml(
                 "VL_COFINS": _moeda(_valor(_campo(total, "vCOFINS"))),
             }
             registro = DocumentoPrevia(doc.chave, doc.origem, c100)
+            # Registro C101 documental candidato, jamais apuracao E300/E310.
+            # Dados vieram da triagem e dos campos totais do XML, nao de
+            # estimativas ou do ICMS proprio apurado no C190/E110.
+            if documento_difal is not None and documento_difal.get("c101_candidato"):
+                registro.c101_candidato = dict(documento_difal["c101_candidato"])
             if ide is not None:
                 registro.referencias_nfe = sorted({
                     referencia.text.strip()
@@ -524,6 +531,7 @@ def montar_previa_sped_xml(
             "0190": len(previa.unidades_0190),
             "0200": len(previa.produtos_0200),
             "C100": len(previa.documentos),
+            "C101_CANDIDATO": sum(d.c101_candidato is not None for d in previa.documentos),
             "C170": sum(len(d.c170) for d in previa.documentos),
             "C190": sum(len(d.c190) for d in previa.documentos),
             "D100": len(previa.transportes_d100),
