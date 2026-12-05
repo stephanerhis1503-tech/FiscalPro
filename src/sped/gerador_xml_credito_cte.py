@@ -6,6 +6,7 @@ Nao classifica integralmente o direito, nao apropria valores nem gera TXT.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Iterable, Mapping
@@ -198,6 +199,7 @@ def montar_painel_conferencia_cte(
     *,
     cnpj: str,
     competencia: str,
+    documentos_inventario: Iterable[DocumentoXML] | None = None,
 ) -> str:
     """Exibe CT-e por chave em uma aba somente leitura.
 
@@ -208,6 +210,13 @@ def montar_painel_conferencia_cte(
         list(ctes),
         key=lambda c: (str(c.d100.get("DT_DOC", "")), str(c.d100.get("NUM_DOC", "")), c.chave),
     )
+    por_chave_xml: dict[str, DocumentoXML] = {}
+    for documento_xml in documentos_inventario or ():
+        if documento_xml.modelo != "57":
+            continue
+        if documento_xml.chave in por_chave_xml:
+            raise ValueError("CT-e duplicado no inventario usado para conferir o trajeto")
+        por_chave_xml[documento_xml.chave] = documento_xml
     mapa_triagem: dict[str, Mapping[str, object]] = {}
     for t in triagens:
         chave = t.get("chave", "")
@@ -226,6 +235,14 @@ def montar_painel_conferencia_cte(
         _dec(mapa_triagem[c.chave]["credito_potencial"])
         for c in documentos if mapa_triagem[c.chave].get("credito_potencial") is not None
     ), Decimal("0"))
+    cfops = Counter(
+        str(c.d190[0].get("CFOP") or "REVISAR") if c.d190 else "SEM D190"
+        for c in documentos
+    )
+    aliquotas = Counter(
+        str(c.d190[0].get("ALIQ_ICMS") or "REVISAR") if c.d190 else "SEM D190"
+        for c in documentos
+    )
     linhas = [
         "CONFERENCIA ASSISTIDA DE CT-e - SOMENTE LEITURA / NAO TRANSMITIR",
         f"Estabelecimento: {cnpj}  |  Competencia: {competencia}",
@@ -235,6 +252,14 @@ def montar_painel_conferencia_cte(
         "ICMS efetivamente apropriado: NAO DEFINIDO (nenhum lancamento)",
         "CST do CT-e no XML NAO e o CST validado para o D190 da filial.",
         "Confirmacao financeira por declaracao NAO equivale a comprovante.",
+        "CFOPs candidatos: " + ", ".join(
+            f"{cfop}: {qtde}" for cfop, qtde in sorted(cfops.items())
+        ),
+        "Aliquotas do XML: " + ", ".join(
+            f"{aliquota}%: {qtde}" for aliquota, qtde in sorted(aliquotas.items())
+        ),
+        "Validacao de CFOP exige UF inicial e final da prestacao; "
+        "a UF do emissor do CT-e nao determina o CFOP.",
         "",
     ]
     if not documentos:
@@ -251,11 +276,37 @@ def montar_painel_conferencia_cte(
         )
         custeio = t.get("custeio_frete", "NAO_INFORMADO")
         nfe_relacionadas = list(doc.nfe_referenciadas)
+        origem = por_chave_xml.get(doc.chave)
+        uf_inicio = str(origem.uf_inicio_prestacao or "") if origem else ""
+        uf_fim = str(origem.uf_fim_prestacao or "") if origem else ""
+        if uf_inicio and uf_fim:
+            # RC SEFAZ/SP 20363/2019 e 17496/2018: considerar local de
+            # inicio e fim da PRESTACAO, nao UF do prestador nem da carga.
+            esperado_por_trajeto = "1353" if uf_inicio == uf_fim else "2353"
+            cfop_conferencia = (
+                "COMPATIVEL_COM_TRAJETO (NAO HOMOLOGADO)"
+                if analitico.get("CFOP") == esperado_por_trajeto
+                else f"DIVERGENCIA_CFOP_TRAJETO: conferir {esperado_por_trajeto}"
+            )
+        else:
+            esperado_por_trajeto = ""
+            cfop_conferencia = "UF_INICIO_FIM_PENDENTE"
+        municipio_inicio = str(doc.d100.get("COD_MUN_ORIG") or "")
+        municipio_fim = str(doc.d100.get("COD_MUN_DEST") or "")
+        mesma_cidade = (
+            bool(municipio_inicio and municipio_fim)
+            and municipio_inicio == municipio_fim
+        )
         linhas.extend([
             "=" * 66,
             f"{idx}. CT-e {doc.d100.get('NUM_DOC') or 'SEM NUMERO'} | {doc.chave}",
             f"Emissao: {doc.d100.get('DT_DOC') or 'NAO INFORMADA'} | DT_A_P: {data}",
             f"CFOP candidato D190: {analitico.get('CFOP') or 'REVISAR'}",
+            f"UF inicio/fim da prestacao: {uf_inicio or 'NAO IDENTIFICADA'} "
+            f"-> {uf_fim or 'NAO IDENTIFICADA'}",
+            f"Municipio inicio/fim (IBGE): {municipio_inicio or 'REVISAR'} "
+            f"-> {municipio_fim or 'REVISAR'}",
+            f"Validacao CFOP x trajeto: {cfop_conferencia}",
             f"CST original do CT-e (XML): {analitico.get('CST_ORIGINAL_XML') or 'NAO IDENTIFICADO'}",
             f"CST candidato estrutural do D190: {analitico.get('CST_EFD_CANDIDATO') or 'NAO IDENTIFICADO'} (NAO HOMOLOGADO)",
             f"Conferencia matematica BC x aliquota x ICMS do XML: {analitico.get('CONFERENCIA_CALCULO_XML') or 'PENDENTE'}",
@@ -270,6 +321,11 @@ def montar_painel_conferencia_cte(
             f"NF-e referenciadas no CT-e: {len(nfe_relacionadas)}",
             "Campos de base e credito no D100/D190: NAO HOMOLOGADOS",
         ])
+        if mesma_cidade:
+            linhas.append(
+                "ALERTA: mesmo municipio de inicio e fim; verificar se a "
+                "prestacao e intramunicipal e qual tributo incide."
+            )
         for chave_nfe in nfe_relacionadas:
             linhas.append(f"  NF-e: {chave_nfe}")
         if not nfe_relacionadas:
