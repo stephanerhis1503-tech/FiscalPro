@@ -1,0 +1,155 @@
+"""Triagem assistida de aplicabilidade dos blocos B/G/H/K/1 da EFD.
+
+As decisoes sao por CNPJ, competencia e UF, com referencia documental.
+A ausencia de XMLs nao demonstra ausencia de inventario, CIAP, RCPE ou
+informacoes do Bloco 1. Nenhuma declaracao libera arquivo para o PVA.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+import re
+
+from src.sped.gerador_xml_cadastro import UFS_BR
+
+# O Bloco B e sempre apresentado na estrutura. Fora do DF, o Guia
+# Pratico EFD ICMS/IPI limita-o a B001 sem dados e B990.
+SITUACOES_POR_BLOCO: dict[str, tuple[str, str]] = {
+    "B": ("ISS_SEM_MOVIMENTO_REVISADO", "ISS_A_ESCRITURAR"),
+    "G": ("SEM_CIAP_CONFIRMADO", "CIAP_A_ESCRITURAR"),
+    "H": ("SEM_INVENTARIO_EXIGIVEL", "INVENTARIO_A_ESCRITURAR"),
+    "K": ("RCPE_NAO_EXIGIVEL", "RCPE_A_ESCRITURAR"),
+    "1": ("SEM_REGISTROS_ADICIONAIS", "REGISTROS_ADICIONAIS_A_ESCRITURAR"),
+}
+ORIENTACOES = {
+    "B": "DF: avaliar apuracao do ISS, inclusive B470, conforme regras distritais.",
+    "G": "Verificar aquisicoes, saldos e creditos de ativo imobilizado (CIAP).",
+    "H": "Verificar inventario exigivel no periodo, inclusive eventos anteriores.",
+    "K": "Verificar obrigatoriedade do RCPE e exigencias do estabelecimento/UF.",
+    "1": "Verificar 1010, ajustes, ressarcimentos, operacoes especiais e demais informacoes.",
+}
+BLOCOS = ("B", "G", "H", "K", "1")
+
+
+def _identidade(cnpj: str, competencia: str, uf: str) -> None:
+    if not isinstance(cnpj, str) or not re.fullmatch(r"\d{14}", cnpj):
+        raise ValueError("CNPJ do estabelecimento invalido")
+    if not isinstance(competencia, str) or not re.fullmatch(r"(0[1-9]|1[0-2])/20\d{2}", competencia):
+        raise ValueError("Competencia MM/AAAA invalida")
+    if uf not in UFS_BR:
+        raise ValueError("UF do estabelecimento invalida")
+
+
+def analisar_aplicabilidade_blocos(
+    *, cnpj: str, competencia: str, uf: str,
+    declaracoes: Mapping[str, object] | None = None,
+) -> dict[str, object]:
+    """Memoria por periodo; nunca conclui que faltam obrigacoes a partir de XMLs."""
+    _identidade(cnpj, competencia, uf)
+    dados = declaracoes if declaracoes is not None else {}
+    if not isinstance(dados, Mapping):
+        raise ValueError("Declaracoes de blocos precisam ser objeto")
+    if dados:
+        if (dados.get("cnpj_empresa"), dados.get("competencia"), dados.get("uf")) != (
+            cnpj, competencia, uf
+        ):
+            raise ValueError("Declaracoes de blocos pertencem a outro CNPJ, competencia ou UF")
+        if dados.get("origem") != "DECLARADO_PELO_USUARIO":
+            raise ValueError("Origem das declaracoes de blocos nao confirmada")
+    informados = dados.get("blocos", {})
+    if not isinstance(informados, Mapping):
+        raise ValueError("Declaracoes precisam ser por bloco")
+    if set(informados) - set(BLOCOS):
+        raise ValueError("Bloco desconhecido nas declaracoes")
+    if uf != "DF" and "B" in informados:
+        raise ValueError("Fora do DF, o Bloco B segue regra estrutural B001/B990")
+
+    estados: dict[str, dict[str, object]] = {}
+    pendentes: list[str] = []
+    com_registros: list[str] = []
+    sem_registros_declarados: list[str] = []
+    for bloco in BLOCOS:
+        if bloco == "B" and uf != "DF":
+            estados[bloco] = {
+                "situacao": "SOMENTE_ABERTURA_ENCERRAMENTO",
+                "origem": "REGRA_ESTRUTURAL_UF",
+                "referencia": "Guia Pratico EFD ICMS/IPI - Bloco B fora do DF",
+                "orientacao": "Somente B001 (IND_DAD=1) e B990; nao ha declaracao de ISS.",
+                "registros_estrutura_candidatos": ["|B001|1|", "|B990|2|"],
+                "exige_detalhamento": False,
+            }
+            continue
+
+        item = informados.get(bloco)
+        if item is None:
+            estados[bloco] = {
+                "situacao": "PENDENTE",
+                "orientacao": ORIENTACOES[bloco],
+                "registros_estrutura_candidatos": [],
+                "exige_detalhamento": None,
+            }
+            pendentes.append(bloco)
+            continue
+        if not isinstance(item, Mapping):
+            raise ValueError(f"Bloco {bloco}: declaracao invalida")
+        if item.get("revisado") is not True:
+            raise ValueError(f"Bloco {bloco}: revisao nao confirmada expressamente")
+        situacao = item.get("situacao")
+        if situacao not in SITUACOES_POR_BLOCO[bloco]:
+            raise ValueError(f"Bloco {bloco}: situacao invalida")
+        referencia = item.get("referencia")
+        if not isinstance(referencia, str):
+            raise ValueError(f"Bloco {bloco}: referencia documental obrigatoria")
+        referencia = referencia.strip()
+        if not 8 <= len(referencia) <= 200 or any(
+            ord(c) < 32 or c in "|<>" for c in referencia
+        ):
+            raise ValueError(f"Bloco {bloco}: referencia documental invalida")
+        exige = situacao == SITUACOES_POR_BLOCO[bloco][1]
+        if exige:
+            com_registros.append(bloco)
+        else:
+            sem_registros_declarados.append(bloco)
+        estados[bloco] = {
+            "situacao": situacao,
+            "origem": "DECLARADO_PELO_USUARIO",
+            "referencia": referencia,
+            "orientacao": ORIENTACOES[bloco],
+            "registros_estrutura_candidatos": [],
+            "exige_detalhamento": exige,
+        }
+
+    # A triagem nao representa homologacao dos registros, tributacao, PVA
+    # ou exatidao da referida declaracao.
+    return {
+        "tipo": "APLICABILIDADE_BLOCOS_PRELIMINAR",
+        "cnpj": cnpj, "competencia": competencia, "uf": uf,
+        "blocos": estados,
+        "blocos_pendentes": pendentes,
+        "blocos_com_registros_a_escriturar": com_registros,
+        "blocos_sem_registros_declarados": sem_registros_declarados,
+        "revisao_completa": not pendentes,
+        "apto_pva": False,
+        "apto_transmitir": False,
+    }
+
+
+def formatar_painel_aplicabilidade(resultado: Mapping[str, object]) -> str:
+    linhas = [
+        "APLICABILIDADE B/G/H/K/1 - REVISAO ASSISTIDA / NAO TRANSMITIR",
+        f"CNPJ {resultado['cnpj']} | {resultado['competencia']} | {resultado['uf']}",
+        "",
+    ]
+    for bloco, item in resultado["blocos"].items():
+        linhas.append(f"BLOCO {bloco}: {item['situacao']}")
+        linhas.append(f"  {item['orientacao']}")
+        if item.get("referencia"):
+            linhas.append(f"  Referencia: {item['referencia']}")
+    linhas.extend((
+        "",
+        "Blocos sem revisao: " + (", ".join(resultado["blocos_pendentes"]) or "nenhum"),
+        "Blocos com registros a escriturar: " +
+        (", ".join(resultado["blocos_com_registros_a_escriturar"]) or "nenhum declarado"),
+        "Ausencia de XMLs NAO autoriza declarar sem movimento.",
+        "Nenhuma declaracao substitui apuracao, registros exigidos ou PVA.",
+    ))
+    return "\n".join(linhas)
