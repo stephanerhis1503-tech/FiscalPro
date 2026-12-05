@@ -6,7 +6,6 @@ duplicar regras tributarias ou preencher dados indisponiveis.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import asdict
 from typing import Any
 
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
@@ -14,6 +13,7 @@ from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
 from src.sped.gerador_xml_apuracao import ConferenciaICMS
 from src.sped.gerador_xml_aplicabilidade_blocos import analisar_aplicabilidade_blocos
+from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes
 
 
 def consolidar_bloqueios_sped_xml(
@@ -35,12 +35,9 @@ def consolidar_bloqueios_sped_xml(
             memoria_aplicabilidade["blocos_com_registros_a_escriturar"]
         ),
     )
-    estrutural = conferir_integridade_documental({
-        "documentos": [asdict(doc) for doc in previa.documentos],
-        "transportes_d100": [asdict(doc) for doc in previa.transportes_d100],
-        "produtos_0200": previa.produtos_0200,
-    })
-    campos = diagnosticar_campos_txt_rascunho(previa)
+    corrigida, consolidacao_cde = consolidar_auditoria_com_correcoes(previa)
+    estrutural = conferir_integridade_documental(corrigida)
+    campos = diagnosticar_campos_txt_rascunho(corrigida)
     categorias = Counter()
     for item in fechamento.pendencias:
         categorias[item.registro] += 1
@@ -56,6 +53,7 @@ def consolidar_bloqueios_sped_xml(
         "pendencias_fiscais": [asdict(x) for x in fechamento.pendencias],
         "pendencias_estruturais": estrutural["achados"],
         "pendencias_campos": campos["campos_a_conferir"],
+        "auditoria_cde": consolidacao_cde,
         "blocos_aplicabilidade_pendentes": list(memoria_aplicabilidade["blocos_pendentes"]),
         "blocos_a_escriturar": list(memoria_aplicabilidade["blocos_com_registros_a_escriturar"]),
         "apto_pva": False,
@@ -71,6 +69,9 @@ def formatar_bloqueios_sped_xml(painel: dict[str, object]) -> str:
         f"Pendencias fiscais: {painel['bloqueios_fiscais']}",
         f"Divergencias estruturais detectadas: {painel['bloqueios_estruturais']}",
         f"Ocorrencias de campos pendentes: {painel['campos_pendentes']}",
+        f"Correcoes C/D aplicadas somente na memoria: {painel['auditoria_cde']['correcoes_aplicadas_memoria']}",
+        f"Correcoes C/D bloqueadas: {painel['auditoria_cde']['correcoes_bloqueadas']}",
+        f"Bloqueios da auditoria C/D/E: {painel['auditoria_cde']['bloqueios_remanescentes']}",
         "Blocos aguardando revisao: " + (", ".join(painel["blocos_aplicabilidade_pendentes"]) or "nenhum"),
         "Blocos com escrituracao pendente: " + (", ".join(painel["blocos_a_escriturar"]) or "nenhum"),
         "",
@@ -79,6 +80,11 @@ def formatar_bloqueios_sped_xml(painel: dict[str, object]) -> str:
     linhas += [
         f"- [{item['registro']}] {item['mensagem']}; acao: {item['proxima_acao']}"
         for item in painel["pendencias_fiscais"]
+    ]
+    linhas += ["", "CORRECOES C/D QUE PRECISAM SER REVISADAS:"]
+    linhas += [
+        f"- [{item['registro']}] {item['chave']} {item['campo']}: {item['motivo']}"
+        for item in painel["auditoria_cde"]["detalhes_correcoes_bloqueadas"]
     ]
     linhas += ["", "DIVERGENCIAS ESTRUTURAIS:"]
     linhas += [
