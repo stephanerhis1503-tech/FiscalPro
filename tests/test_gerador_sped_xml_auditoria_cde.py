@@ -131,3 +131,42 @@ def test_cte_pai_filhos_iguais_nao_criam_bloqueio_adicional():
         "VALOR_PAI_NAO_CONFERIDO", "VALOR_PAI_FILHO_DIVERGENTE",
     ) for x in r["achados"])
     assert r["apto_transmitir"] is False
+
+
+def test_cte_sem_credito_nao_exige_bc_aliquota_icms_zerados():
+    p = previa()
+    doc = p["transportes_d100"][0]
+    doc["tratamento_credito"] = "SEM_CREDITO"
+    doc["d100"]["VL_BC_ICMS"] = ""
+    doc["d100"]["VL_ICMS"] = ""
+    doc["d190"][0]["ALIQ_ICMS"] = ""
+    doc["d190"][0]["VL_BC_ICMS"] = ""
+    doc["d190"][0]["VL_ICMS"] = ""
+    r = auditar_registros_cde(p)
+    assert not any(
+        x["registro"] == "D190" and x["campo"] in (
+            "ALIQ_ICMS", "VL_BC_ICMS", "VL_ICMS"
+        )
+        for x in r["achados"]
+    )
+    assert any(x["registro"] == "D190" and x["campo"] == "CST_ICMS"
+               for x in r["achados"])
+    assert p["transportes_d100"][0]["d190"][0]["VL_ICMS"] == ""
+    assert r["apto_pva"] is False
+
+
+def test_sem_credito_com_icms_documental_copiado_e_bloqueado():
+    p = previa()
+    doc = p["transportes_d100"][0]
+    doc["tratamento_credito"] = "SEM_CREDITO"
+    doc["d100"]["VL_ICMS"] = "3.13"
+    doc["d190"][0]["VL_BC_ICMS"] = "26.05"
+    doc["d190"][0]["VL_ICMS"] = "3.13"
+    doc["d190"][0]["ALIQ_ICMS"] = "12.00"
+    r = auditar_registros_cde(p)
+    contradicoes = [
+        x for x in r["achados"] if x["codigo"] == "SEM_CREDITO_CAMPO_INFORMADO"
+    ]
+    assert {x["registro"] for x in contradicoes} == {"D100", "D190"}
+    assert {x["campo"] for x in contradicoes} >= {"VL_ICMS", "VL_BC_ICMS"}
+    assert r["bloqueios"] > 0
