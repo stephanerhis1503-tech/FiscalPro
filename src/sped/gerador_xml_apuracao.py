@@ -186,11 +186,20 @@ def conferir_apuracao_icms(
         + valores["VL_SLD_CREDOR_ANT"]
     )
     saldo = max(debitos - creditos, Decimal(0))
-    if valores["VL_TOT_DED"] > saldo:
-        raise ValueError("VL_TOT_DED excede o saldo apurado; revisar a apuracao")
-    recolher = max(saldo - valores["VL_TOT_DED"], Decimal(0))
-    transportar = max(creditos - debitos, Decimal(0))
-    if not transferencia_credito_revisada or not documentos_conciliados:
+    deducoes = valores["VL_TOT_DED"]
+    recolher = max(saldo - deducoes, Decimal(0))
+    # Guia Pratico: o saldo credor a transportar inclui a deducao quando
+    # (debitos - creditos - deducoes) e negativo. Nao e apenas
+    # max(creditos - debitos, 0).
+    transportar = max(creditos + deducoes - debitos, Decimal(0))
+    deducao_maior_que_saldo = deducoes > saldo
+    if deducao_maior_que_saldo:
+        observacoes.append(
+            "Deducao superior ao saldo devedor: confirmar permissao na "
+            "legislacao da UF antes de homologar saldo credor a transportar."
+        )
+    if (not transferencia_credito_revisada or not documentos_conciliados
+            or deducao_maior_que_saldo):
         # Pode-se simular o resultado, mas nao informar valor a recolher
         # enquanto o conjunto documental da Rota estiver pendente.
         observacoes.append("Memoria calculada apenas para simulacao; valor final bloqueado.")
