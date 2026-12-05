@@ -86,3 +86,36 @@ def test_diagnostico_de_outro_periodo_e_rejeitado():
     p["diagnostico_fechamento"]["competencia"] = "10/2026"
     with pytest.raises(ValueError, match="outro CNPJ"):
         auditar_previa_historica(p)
+
+
+def test_resumo_campos_distingue_json_antigo_de_fiscal():
+    p = _historica()
+    r = auditar_previa_historica(p)
+    detalhamento = r["reauditoria_cde"]
+    assert detalhamento["qtd_verificar_reprocessamento_xml"] == sum(
+        qtd for campo, qtd in detalhamento["por_campo"].items()
+        if campo in ("C190.VL_RED_BC", "D100.TP_CTE",
+                     "D100.COD_MUN_ORIG", "D100.COD_MUN_DEST")
+    )
+    assert detalhamento["qtd_tributacao_d190_a_revisar"] == sum(
+        qtd for campo, qtd in detalhamento["por_campo"].items()
+        if campo in ("D190.CST_ICMS", "D190.VL_BC_ICMS",
+                     "D190.VL_ICMS", "D190.VL_RED_BC")
+    )
+    assert detalhamento["qtd_e110_a_documentar"] > 0
+    texto = formatar_auditoria_previa_historica(r)
+    assert "POR CAMPO - ORIGEM DO BLOQUEIO" in texto
+    assert "SEPARACAO OPERACIONAL" in texto
+    assert "Nao" not in r["tipo"]
+    assert r["apto_pva"] is False
+
+
+def test_correcao_nao_inferida_de_campo_ausente():
+    p = _historica()
+    originais = deepcopy(p)
+    p["transportes_d100"][0]["d190"][0]["VL_ICMS"] = "REVISAR_CREDITO"
+    r = auditar_previa_historica(p)
+    assert r["reauditoria_cde"]["qtd_tributacao_d190_a_revisar"] > 0
+    assert p["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "REVISAR_CREDITO"
+    assert r["xmls_reprocessados"] is False
+    assert r["apto_transmitir"] is False
