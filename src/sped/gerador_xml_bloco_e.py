@@ -136,6 +136,25 @@ def montar_memoria_e110_rascunho(
             raise ValueError("Saldo anterior E110 sem origem de declaracao validada")
         e110["VL_SLD_CREDOR_ANT"] = _confirmar_valor(saldo, "VL_SLD_CREDOR_ANT")
 
+    # Campos base explicitamente documentados, vinculados a este CNPJ e
+    # competencia. O saldo anterior somente declarado nao e evidenciado.
+    comprovacoes = dados.get("campos_e110_documentados") or {}
+    if not isinstance(comprovacoes, Mapping):
+        raise ValueError("Comprovacoes E110 invalidas")
+    from src.sped.gerador_xml_apuracao import CAMPOS_E110
+    referencias_documentais: dict[str, str] = {}
+    for campo, item in comprovacoes.items():
+        if campo not in CAMPOS_E110 or not isinstance(item, Mapping):
+            raise ValueError("Campo de comprovacao E110 invalido")
+        referencia = item.get("referencia")
+        if not isinstance(referencia, str) or not 8 <= len(referencia.strip()) <= 200:
+            raise ValueError("Referencia documental E110 invalida")
+        numero = _confirmar_valor(item.get("valor"), campo)
+        if campo == "VL_SLD_CREDOR_ANT" and saldo is not None and numero != e110[campo]:
+            raise ValueError("Saldo declarado e comprovado E110 divergentes")
+        e110[campo] = numero
+        referencias_documentais[campo] = referencia.strip()
+
     # Somente informativo, nao vai ao E110.
     icms_documental = fonte.get("total_icms_c190_saidas_xml")
     if icms_documental is not None:
@@ -150,6 +169,8 @@ def montar_memoria_e110_rascunho(
         "campos_pendentes": pendentes,
         "campos_confirmados": sorted(set(CAMPOS_E110_SAIDA) - set(pendentes)),
         "checklist_conferencia_e110": checklist_e110(e110),
+        "referencias_documentais": referencias_documentais,
+        "campos_documentados": sorted(referencias_documentais),
         "icms_saida_xml_para_conferencia": icms_documental,
         "credito_cte_potencial_nao_apropriado": credito_cte,
         "periodicidade": "MENSAL_PRELIMINAR_A_CONFERIR",
