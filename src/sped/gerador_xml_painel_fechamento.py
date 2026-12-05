@@ -13,6 +13,7 @@ from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
 from src.sped.gerador_xml_apuracao import ConferenciaICMS
+from src.sped.gerador_xml_aplicabilidade_blocos import analisar_aplicabilidade_blocos
 
 
 def consolidar_bloqueios_sped_xml(
@@ -20,10 +21,19 @@ def consolidar_bloqueios_sped_xml(
     *,
     cadastro_efd: dict[str, str] | None = None,
     apuracao_icms: ConferenciaICMS | None = None,
+    aplicabilidade: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Agrupa lacunas independentemente; nenhuma fonte equivale ao PVA."""
+    memoria_aplicabilidade = aplicabilidade or analisar_aplicabilidade_blocos(
+        cnpj=previa.cnpj, competencia=previa.competencia, uf=previa.uf,
+        declaracoes=getattr(previa, "confirmacoes_aplicabilidade", None),
+    )
     fechamento = diagnosticar_pre_fechamento(
         previa, cadastro_efd=cadastro_efd, apuracao_icms=apuracao_icms,
+        aplicabilidade_blocos_conferida=memoria_aplicabilidade["revisao_completa"],
+        blocos_com_escrituracao_pendente=tuple(
+            memoria_aplicabilidade["blocos_com_registros_a_escriturar"]
+        ),
     )
     estrutural = conferir_integridade_documental({
         "documentos": [asdict(doc) for doc in previa.documentos],
@@ -46,6 +56,8 @@ def consolidar_bloqueios_sped_xml(
         "pendencias_fiscais": [asdict(x) for x in fechamento.pendencias],
         "pendencias_estruturais": estrutural["achados"],
         "pendencias_campos": campos["campos_a_conferir"],
+        "blocos_aplicabilidade_pendentes": list(memoria_aplicabilidade["blocos_pendentes"]),
+        "blocos_a_escriturar": list(memoria_aplicabilidade["blocos_com_registros_a_escriturar"]),
         "apto_pva": False,
         "apto_transmitir": False,
     }
@@ -59,6 +71,8 @@ def formatar_bloqueios_sped_xml(painel: dict[str, object]) -> str:
         f"Pendencias fiscais: {painel['bloqueios_fiscais']}",
         f"Divergencias estruturais detectadas: {painel['bloqueios_estruturais']}",
         f"Ocorrencias de campos pendentes: {painel['campos_pendentes']}",
+        "Blocos aguardando revisao: " + (", ".join(painel["blocos_aplicabilidade_pendentes"]) or "nenhum"),
+        "Blocos com escrituracao pendente: " + (", ".join(painel["blocos_a_escriturar"]) or "nenhum"),
         "",
         "PENDENCIAS FISCAIS (acao necessaria):",
     ]
