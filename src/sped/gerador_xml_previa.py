@@ -170,6 +170,7 @@ class PreviaSpedXML:
     pendencias: list[str] = field(default_factory=list)
     confirmacoes_apuracao: dict[str, object] = field(default_factory=dict)
     confirmacoes_bloco_e: dict[str, object] = field(default_factory=dict)
+    confirmacoes_difal_por_uf: dict[str, object] = field(default_factory=dict)
     confirmacoes_aplicabilidade: dict[str, object] = field(default_factory=dict)
     diagnostico_fechamento: dict[str, object] = field(default_factory=dict)
     cadastro_preliminar: dict[str, object] = field(default_factory=dict)
@@ -210,6 +211,7 @@ class PreviaSpedXML:
                 "pendencias": self.pendencias,
                 "confirmacoes_apuracao": self.confirmacoes_apuracao,
                 "confirmacoes_bloco_e": self.confirmacoes_bloco_e,
+                "confirmacoes_difal_por_uf": self.confirmacoes_difal_por_uf,
                 "confirmacoes_aplicabilidade": self.confirmacoes_aplicabilidade,
                 "diagnostico_fechamento": self.diagnostico_fechamento,
                 "cadastro_preliminar": self.cadastro_preliminar,
