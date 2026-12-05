@@ -151,3 +151,28 @@ def test_id_encontrado_com_frete_zero_nao_e_quitado(tmp_path):
     assert resultado["ctes"][0]["id_e_valor_conferem"] is False
     assert resultado["qtd_cte_sem_cobranca_no_relatorio"] == 1
     assert resultado["credito_icms_apropriado"] is None
+
+
+def test_descricao_ml_e_periodo_faturamento_auxiliam_triagem(tmp_path):
+    p = arquivo_ml(tmp_path)
+    from openpyxl import load_workbook
+    wb = load_workbook(p)
+    ws = wb.active
+    ws.cell(row=3, column=9).value = "Item"
+    ws.cell(row=3, column=10).value = "Período de faturamento"
+    ws.cell(row=4, column=9).value = "Capacete tamanho 59/60"
+    ws.cell(row=4, column=10).value = "2026-12"
+    ws.cell(row=5, column=9).value = "Capacete tamanho 59/60"
+    ws.cell(row=5, column=10).value = "2026-12"
+    wb.save(p)
+    dados = previa()
+    dados.documentos[0].descricoes_itens_xml = ["Capacete tamanho 55/56"]
+    dados.documentos[1].descricoes_itens_xml = ["Capacete tamanho 57/58"]
+    dados.documentos[1].codigos_itens_xml = ["CAP-489BC-OUTRO"]
+    resultado = conciliar_fretes_ml(dados, p)
+    cte = resultado["ctes"][0]
+    assert cte["status"] == "SKU_DIVERGENTE_REVISAR"
+    assert cte["descricoes_xml"] == ["Capacete tamanho 57/58"]
+    assert cte["periodos_faturamento_ml"] == ["2026-12"]
+    texto = formatar_painel_fretes_ml(resultado)
+    assert "Descricao NF-e: Capacete tamanho 57/58" in texto
