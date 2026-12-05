@@ -45,6 +45,7 @@ class ConfirmacoesICMSXML:
     cod_fin_efd: str | None = None
     origem_cod_fin_efd: str | None = None
     efd_anterior_recepcionada: bool = False
+    campos_e110_documentados: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"\d{14}", re.sub(r"\D", "", self.cnpj_empresa)):
@@ -54,7 +55,44 @@ class ConfirmacoesICMSXML:
             raise ValueError("Competencia no formato MM/AAAA")
 
     def informar_saldo_credor_anterior(self, valor: str | int | Decimal) -> None:
-        self.saldo_credor_anterior_informado = f"{_decimal_positivo(valor, 'VL_SLD_CREDOR_ANT'):.2f}"
+        novo = f"{_decimal_positivo(valor, 'VL_SLD_CREDOR_ANT'):.2f}"
+        anterior = self.campos_e110_documentados.get("VL_SLD_CREDOR_ANT")
+        if anterior and anterior["valor"] != novo:
+            # Uma mudanca no valor invalida a evidencia previamente declarada.
+            self.campos_e110_documentados.pop("VL_SLD_CREDOR_ANT")
+        self.saldo_credor_anterior_informado = novo
+
+    def informar_campo_e110_documentado(
+        self, campo: str, valor: str | int | Decimal, referencia: str,
+    ) -> None:
+        """Registra valor declarado e referencia de comprovacao, sem homologar."""
+        if campo not in CAMPOS_E110:
+            raise ValueError("Campo E110 desconhecido ou derivado; use um dos 11 campos base")
+        if not isinstance(referencia, str):
+            raise ValueError("E110 exige referencia documental textual")
+        referencia = referencia.strip()
+        if not 8 <= len(referencia) <= 200 or any(
+            ord(char) < 32 or char == "|" for char in referencia
+        ):
+            raise ValueError("E110 exige referencia documental de 8 a 200 caracteres")
+        numero = f"{_decimal_positivo(str(valor).replace(',', '.'), campo):.2f}"
+        if campo == "VL_SLD_CREDOR_ANT":
+            if (self.saldo_credor_anterior_informado is not None
+                    and numero != self.saldo_credor_anterior_informado):
+                raise ValueError("Saldo E110 nao confere com saldo anterior declarado")
+            self.saldo_credor_anterior_informado = numero
+        self.campos_e110_documentados[campo] = {
+            "valor": numero, "referencia": referencia,
+        }
+
+    def remover_campo_e110_documentado(self, campo: str) -> None:
+        if campo not in CAMPOS_E110:
+            raise ValueError("Campo E110 desconhecido")
+        self.campos_e110_documentados.pop(campo, None)
+
+    def campos_e110_com_documentacao(self) -> set[str]:
+        """Comprovacoes declaradas para conferência, nao homologadas."""
+        return set(self.campos_e110_documentados)
 
     def informar_credito_transferencia(self, chave: str, valor: str | int | Decimal) -> None:
         if not re.fullmatch(r"\d{44}", chave):
@@ -94,6 +132,10 @@ class ConfirmacoesICMSXML:
             "cod_fin_efd": self.cod_fin_efd,
             "origem_cod_fin_efd": self.origem_cod_fin_efd,
             "efd_anterior_recepcionada": self.efd_anterior_recepcionada,
+            "campos_e110_documentados": {
+                campo: dict(self.campos_e110_documentados[campo])
+                for campo in sorted(self.campos_e110_documentados)
+            },
             "comprovacao_documental": "PENDENTE",
             "observacao": (
                 "Credito zero na transferencia depende de conferir se houve "
@@ -104,10 +146,14 @@ class ConfirmacoesICMSXML:
         }
 
     def campos_e110_declarados(self) -> dict[str, str]:
-        """Somente saldo anterior; credito transferido nao compoe total por si."""
-        if self.saldo_credor_anterior_informado is None:
-            return {}
-        return {"VL_SLD_CREDOR_ANT": self.saldo_credor_anterior_informado}
+        """Campos explicitados; nenhuma lacuna ou credito e presumido."""
+        declarados = {
+            campo: item["valor"] for campo, item in self.campos_e110_documentados.items()
+        }
+        if (self.saldo_credor_anterior_informado is not None
+                and "VL_SLD_CREDOR_ANT" not in declarados):
+            declarados["VL_SLD_CREDOR_ANT"] = self.saldo_credor_anterior_informado
+        return declarados
 
 
 @dataclass(frozen=True)
