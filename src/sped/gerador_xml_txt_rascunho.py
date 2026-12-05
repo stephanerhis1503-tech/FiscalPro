@@ -213,8 +213,23 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
             if not str(d100.get(chave) or "").strip():
                 nome = f"D100.{chave}"
                 faltantes[nome] = faltantes.get(nome, 0) + 1
+        sem_credito = (
+            d100.get("IND_OPER") == "0"
+            and transporte.get("tratamento_credito") == "SEM_CREDITO"
+        )
         for analitico in transporte.get("d190") or []:
             for chave in d190_criticos:
+                if sem_credito and chave in ("VL_BC_ICMS", "VL_ICMS"):
+                    # Campo vazio deliberado na entrada sem credito.
+                    # Valores indevidamente preenchidos sao avaliados pela
+                    # auditoria fiscal C/D/E, nao como falta de campo.
+                    continue
+                if chave == "VL_RED_BC":
+                    # A reducao e condicional ao CST: nao inferir que o
+                    # campo deveria ser preenchido em todos os CT-e.
+                    cst = str(analitico.get("CST_ICMS") or "")
+                    if cst not in ("020", "070"):
+                        continue
                 valor = analitico.get(chave)
                 if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
                     nome = f"D190.{chave}"
