@@ -253,6 +253,31 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
             if cfop and not _CFOP.fullmatch(cfop):
                 anotar("D190", "CFOP_INVALIDO", chave, "CFOP", "CFOP deve ter quatro digitos.")
         monetario(d100, ("VL_DOC", "VL_SERV", "VL_BC_ICMS", "VL_ICMS"), "D100", chave)
+        # No CT-e que possui um unico D190, a base e o ICMS escriturados
+        # devem conferir com os respectivos campos do D100 pai. Nao basta
+        # preencher o analitico e deixar o documento pai em revisao.
+        # Multiplos analiticos exigem conciliacao especifica por agrupamento;
+        # esta validacao nao presume distribuicao ou credito nesses casos.
+        if len(d190) == 1 and isinstance(d190[0], Mapping):
+            unico = d190[0]
+            for campo in ("VL_BC_ICMS", "VL_ICMS"):
+                filho = _numero(unico.get(campo))
+                pai = _numero(d100.get(campo))
+                if filho is None:
+                    continue  # Campo filho ja apontado pelo validador D190.
+                if pai is None:
+                    anotar(
+                        "D100/D190", "VALOR_PAI_NAO_CONFERIDO", chave, campo,
+                        f"{campo} do D190 documentado, mas D100 pai permanece "
+                        "sem confirmacao. Conferir ambos, sem copiar do XML "
+                        "ou presumir credito.",
+                    )
+                elif abs(pai - filho) > _IGUALDADE:
+                    anotar(
+                        "D100/D190", "VALOR_PAI_FILHO_DIVERGENTE", chave, campo,
+                        f"{campo} do D100 e D190 divergem. Revisar apuracao "
+                        "e referencias antes de exportar TXT.",
+                    )
 
     memoria = montar_memoria_e110_rascunho(
         confirmacoes=previa.get("confirmacoes_apuracao"),
