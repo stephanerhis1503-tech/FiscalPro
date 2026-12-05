@@ -172,6 +172,7 @@ class PreviaSpedXML:
     confirmacoes_bloco_e: dict[str, object] = field(default_factory=dict)
     confirmacoes_difal_por_uf: dict[str, object] = field(default_factory=dict)
     confirmacoes_aplicabilidade: dict[str, object] = field(default_factory=dict)
+    correcoes_cde_documentadas: dict[str, object] = field(default_factory=dict)
     diagnostico_fechamento: dict[str, object] = field(default_factory=dict)
     cadastro_preliminar: dict[str, object] = field(default_factory=dict)
 
@@ -213,6 +214,7 @@ class PreviaSpedXML:
                 "confirmacoes_bloco_e": self.confirmacoes_bloco_e,
                 "confirmacoes_difal_por_uf": self.confirmacoes_difal_por_uf,
                 "confirmacoes_aplicabilidade": self.confirmacoes_aplicabilidade,
+                "correcoes_cde_documentadas": self.correcoes_cde_documentadas,
                 "diagnostico_fechamento": self.diagnostico_fechamento,
                 "cadastro_preliminar": self.cadastro_preliminar,
             }, indent=2, ensure_ascii=False), encoding="utf-8",
