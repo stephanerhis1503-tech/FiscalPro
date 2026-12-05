@@ -13,6 +13,7 @@ from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, CAMPOS_E111, CAMPOS_E111_2027, CAMPOS_E116
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_difal import preparar_memoria_e300_e310_por_uf
+from src.sped.gerador_xml_e300_e310_e316 import preparar_e300_e310_e316, linhas_e300_e310_e316
 from src.sped.gerador_xml_txt_rascunho import (
     _dados, diagnosticar_campos_txt_rascunho, montar_rascunho_txt, _linha,
 )
@@ -73,6 +74,19 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
             raise ValueError("Bloco E sem encerramento E990")
         bloco_e[-1:-1] = registros_e_revisados
         bloco_e[-1] = f"|E990|{len(bloco_e)}|"
+    declaracoes_difal = p.get("confirmacoes_difal_por_uf")
+    apuracao_difal = preparar_e300_e310_e316(
+        cnpj=cnpj, competencia=competencia, uf_origem=uf,
+        declaracoes=declaracoes_difal,
+        triagens=p.get("triagem_difal_nfe") or [],
+    )
+    registros_difal = linhas_e300_e310_e316(apuracao_difal)
+    if registros_difal:
+        bloco_e = blocos_fiscais["E"]
+        if not bloco_e[-1].startswith("|E990|"):
+            raise ValueError("Bloco E sem encerramento E990 para DIFAL")
+        bloco_e[-1:-1] = registros_difal
+        bloco_e[-1] = f"|E990|{len(bloco_e)}|"
     memoria = memorizar_estrutura_complementar(
         blocos_fiscais,
         cnpj=cnpj, competencia=competencia, uf=uf,
@@ -110,6 +124,13 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         )
     for item in ajustes["pendencias"]:
         adicionar(str(item["codigo"]), str(item["registro"]), str(item["mensagem"]))
+    for item in apuracao_difal["pendencias"]:
+        adicionar(str(item["codigo"]), "E300/E310/E316", f"{item['uf']}: {item['detalhe']}")
+    if registros_difal:
+        adicionar(
+            "E300_E310_E316_CANDIDATOS", "E",
+            "Apuracoes por UF incorporadas somente a memoria; falta comprovacao final e PVA.",
+        )
     if registros_e_revisados:
         adicionar(
             "DETALHES_E111_E116_CANDIDATOS", "E",
@@ -165,6 +186,8 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         "registros_e111_candidatos_nao_exportados": len(ajustes["registros_e111_candidatos"]),
         "registros_e116_candidatos_nao_exportados": len(ajustes["registros_e116_candidatos"]),
         "registros_e_revisados_na_memoria": len(registros_e_revisados),
+        "registros_difal_na_memoria": len(registros_difal),
+        "ufs_difal_a_revisar": list(apuracao_difal["ufs_sem_candidato"]),
         "difal_fcp_por_uf": {
             uf_destino: {
                 "qtd_nfe": dados_uf["qtd_nfe"],
@@ -197,6 +220,8 @@ def formatar_montagem_integrada(resultado: Mapping[str, object]) -> str:
         f"E111 aguardando: {resultado['registros_e111_candidatos_nao_exportados']} | "
         f"E116 aguardando: {resultado['registros_e116_candidatos_nao_exportados']}",
         f"Registros E111/E116 na memoria: {resultado['registros_e_revisados_na_memoria']}",
+        f"Registros E300/E310/E316 na memoria: {resultado['registros_difal_na_memoria']}",
+        "UFs pendentes de DIFAL: " + (", ".join(resultado["ufs_difal_a_revisar"]) or "nenhuma detectada"),
         f"UFs com triagem DIFAL/FCP: {len(resultado['difal_fcp_por_uf'])}",
         f"Bloqueios apontados: {resultado['quantidade_pendencias']}",
         "",
