@@ -115,3 +115,34 @@ def test_finalidade_nao_interfere_na_remocao_credito_transferencia():
     confirmacao.remover_credito_transferencia(chave)
     assert confirmacao.creditos_transferencia_por_chave == {}
     assert confirmacao.cod_fin_efd == "0"
+
+
+def test_e110_deducao_maior_que_saldo_gera_credito_condicionado():
+    dados = {chave: "0.00" for chave in CAMPOS_E110}
+    dados.update({
+        "VL_TOT_DEBITOS": "100.00", "VL_TOT_CREDITOS": "90.00",
+        "VL_TOT_DED": "20.00",
+    })
+    resultado = conferir_apuracao_icms(
+        dados, set(CAMPOS_E110),
+        transferencia_credito_revisada=True, documentos_conciliados=True,
+    )
+    assert resultado.saldo_apurado == "10.00"
+    assert resultado.saldo_credor_transportar == "10.00"
+    assert resultado.icms_a_recolher is None
+    assert resultado.situacao == "SIMULACAO_PENDENTE"
+    assert any("Deducao superior" in obs for obs in resultado.observacoes)
+    assert resultado.apto_gerar_efd is False
+
+
+def test_e110_credito_maior_que_debito_mantem_saldo_credor():
+    dados = {chave: "0.00" for chave in CAMPOS_E110}
+    dados.update({"VL_TOT_DEBITOS": "60.00", "VL_TOT_CREDITOS": "100.00"})
+    resultado = conferir_apuracao_icms(
+        dados, set(CAMPOS_E110),
+        transferencia_credito_revisada=True, documentos_conciliados=True,
+    )
+    assert resultado.saldo_apurado == "0.00"
+    assert resultado.saldo_credor_transportar == "40.00"
+    assert resultado.icms_a_recolher == "0.00"
+    assert resultado.apto_gerar_efd is False
