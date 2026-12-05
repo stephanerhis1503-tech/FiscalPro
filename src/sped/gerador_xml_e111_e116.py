@@ -78,9 +78,10 @@ def _itens_revisados(dados: Mapping[str, object], campo: str, confirmacao: str) 
         itens = []
     if not isinstance(itens, list):
         raise ValueError(f"{campo}: esperado lista de registros")
-    if itens and (dados.get(confirmacao) is not True
-                  or dados.get("origem") != "DECLARADO_PELO_USUARIO"):
-        raise ValueError(f"{campo}: exige revisao e origem declarada expressamente")
+    if itens and dados.get("origem") != "DECLARADO_PELO_USUARIO":
+        raise ValueError(f"{campo}: exige origem declarada expressamente")
+    # Permitir salvar rascunhos ainda nao revisados. A confirmacao global
+    # continua obrigatoria para que aparecam como candidatos fiscais.
     return itens
 
 
@@ -195,11 +196,38 @@ def preparar_e111_e116(
 
     return {
         "tipo": "MEMORIA_E111_E116_NAO_HOMOLOGADA",
-        "registros_e111_candidatos": e111,
-        "registros_e116_candidatos": e116,
+        "registros_e111_candidatos": e111 if revisao_ajustes else [],
+        "registros_e116_candidatos": e116 if revisao_obrigacoes else [],
+        "rascunhos_e111_nao_revisados": e111 if not revisao_ajustes else [],
+        "rascunhos_e116_nao_revisados": e116 if not revisao_obrigacoes else [],
         "revisao_ajustes_declarada": revisao_ajustes,
         "revisao_obrigacoes_declarada": revisao_obrigacoes,
         "pendencias": pendencias,
         "apto_pva": False,
         "apto_transmitir": False,
     }
+
+
+def formatar_painel_e111_e116(memoria: Mapping[str, object]) -> str:
+    """Painel legivel de revisao manual, sem confundir candidato com validado."""
+    confirmados_e111 = memoria.get("registros_e111_candidatos") or []
+    confirmados_e116 = memoria.get("registros_e116_candidatos") or []
+    rascunhos_e111 = memoria.get("rascunhos_e111_nao_revisados") or []
+    rascunhos_e116 = memoria.get("rascunhos_e116_nao_revisados") or []
+    pendencias = memoria.get("pendencias") or []
+    linhas = [
+        "E111 / E116 - CONFERENCIA DOCUMENTAL (NAO TRANSMITIR)",
+        f"Ajustes E111: {len(confirmados_e111)} candidato(s); {len(rascunhos_e111)} em edicao.",
+        f"Obrigacoes E116: {len(confirmados_e116)} candidato(s); {len(rascunhos_e116)} em edicao.",
+        "Revisao de ajustes: " + ("DECLARADA" if memoria.get("revisao_ajustes_declarada") else "PENDENTE"),
+        "Revisao de obrigacoes: " + ("DECLARADA" if memoria.get("revisao_obrigacoes_declarada") else "PENDENTE"),
+        "",
+        "Pendencias de conferencia:",
+    ]
+    linhas.extend(
+        f"- [{item['registro']}] {item['mensagem']}" for item in pendencias
+    )
+    if not pendencias:
+        linhas.append("- Nenhuma divergencia interna apontada; validacao fiscal e PVA ainda necessarios.")
+    linhas.extend(("", "Sem lancamento automatico de ICMS, guias ou ajustes."))
+    return "\n".join(linhas)
