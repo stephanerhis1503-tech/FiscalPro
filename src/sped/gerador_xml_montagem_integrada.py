@@ -7,14 +7,13 @@ dependem de documentacao independente dos XMLs.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict
 
 from src.sped.gerador_xml_blocos_estrutura import memorizar_estrutura_complementar
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho
-from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
+from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, CAMPOS_E111, CAMPOS_E111_2027, CAMPOS_E116
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_txt_rascunho import (
-    _dados, diagnosticar_campos_txt_rascunho, montar_rascunho_txt,
+    _dados, diagnosticar_campos_txt_rascunho, montar_rascunho_txt, _linha,
 )
 
 _FISCAIS = ("0", "C", "D", "E")
@@ -58,6 +57,21 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         registro_e110=e110["registro_e110_candidato"],
         cnpj=cnpj, competencia=competencia,
     )
+    # Inserir E111/E116 revisados apenas na memoria, em ordem de leiaute.
+    # Os campos de apuracao e codigos da UF continuam nao homologados.
+    registros_e_revisados: list[str] = []
+    alertas_serializacao: set[str] = set()
+    campos_e111 = CAMPOS_E111_2027 if int(competencia[-4:]) >= 2027 else CAMPOS_E111
+    for item in ajustes["registros_e111_candidatos"]:
+        registros_e_revisados.append(_linha("E111", item, list(campos_e111), alertas_serializacao))
+    for item in ajustes["registros_e116_candidatos"]:
+        registros_e_revisados.append(_linha("E116", item, list(CAMPOS_E116), alertas_serializacao))
+    if registros_e_revisados:
+        bloco_e = blocos_fiscais["E"]
+        if not bloco_e[-1].startswith("|E990|"):
+            raise ValueError("Bloco E sem encerramento E990")
+        bloco_e[-1:-1] = registros_e_revisados
+        bloco_e[-1] = f"|E990|{len(bloco_e)}|"
     memoria = memorizar_estrutura_complementar(
         blocos_fiscais,
         cnpj=cnpj, competencia=competencia, uf=uf,
@@ -95,10 +109,15 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         )
     for item in ajustes["pendencias"]:
         adicionar(str(item["codigo"]), str(item["registro"]), str(item["mensagem"]))
-    if ajustes["registros_e111_candidatos"] or ajustes["registros_e116_candidatos"]:
+    if registros_e_revisados:
         adicionar(
-            "DETALHES_E111_E116_NAO_EXPORTADOS", "E",
-            "Registros documentais candidatos ainda nao integrados aos dados fiscais da EFD.",
+            "DETALHES_E111_E116_CANDIDATOS", "E",
+            "E111/E116 incluidos apenas na memoria estrutural; conferir codigos UF, valores e PVA.",
+        )
+    if ajustes["rascunhos_e111_nao_revisados"] or ajustes["rascunhos_e116_nao_revisados"]:
+        adicionar(
+            "DETALHES_E111_E116_EM_REVISAO", "E",
+            "Registros E111/E116 nao revisados permanecem fora da memoria estrutural.",
         )
 
     for campo, qtd in campos["campos_a_conferir"].items():
@@ -127,6 +146,7 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         "blocos_com_registros_exigidos": list(memoria["blocos_com_registros_exigidos"]),
         "registros_e111_candidatos_nao_exportados": len(ajustes["registros_e111_candidatos"]),
         "registros_e116_candidatos_nao_exportados": len(ajustes["registros_e116_candidatos"]),
+        "registros_e_revisados_na_memoria": len(registros_e_revisados),
         "pendencias": bloqueios,
         "quantidade_pendencias": len(bloqueios),
         "apto_pva": False,
@@ -146,6 +166,7 @@ def formatar_montagem_integrada(resultado: Mapping[str, object]) -> str:
         f"Linhas candidatas em memoria: {resultado['linhas_estrutura_candidata']}",
         f"E111 aguardando: {resultado['registros_e111_candidatos_nao_exportados']} | "
         f"E116 aguardando: {resultado['registros_e116_candidatos_nao_exportados']}",
+        f"Registros E111/E116 na memoria: {resultado['registros_e_revisados_na_memoria']}",
         f"Bloqueios apontados: {resultado['quantidade_pendencias']}",
         "",
         "PROXIMAS CORRECOES:",
