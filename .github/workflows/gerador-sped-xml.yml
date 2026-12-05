@@ -41,4 +41,4 @@ jobs:
       - name: Verificar abertura isolada sem banco principal
         run: python tools/abrir_gerador_sped_xml_teste.py --smoke
       - name: Testes gerador XML e bloqueio de TXT
-        run: python -m pytest -q tests/test_gerador_sped_xml_inventario.py tests/test_gerador_sped_xml_previa.py tests/test_gerador_sped_xml_apuracao.py tests/test_gerador_sped_xml_cte.py tests/test_gerador_sped_xml_fechamento.py tests/test_gerador_sped_xml_cadastro.py tests/test_gerador_sped_xml_sessao.py tests/test_gerador_sped_xml_datas_cte.py tests/test_gerador_sped_xml_pre_apuracao_e110.py tests/test_gerador_sped_xml_catalogo.py tests/test_gerador_sped_xml_txt_rascunho.py tests/test_gerador_sped_xml_bloco_e.py tests/test_gerador_sped_xml_integridade.py tests/test_gerador_sped_xml_bloco9_memoria.py tests/test_gerador_sped_xml_e111_e116.py tests/test_gerador_sped_xml_conciliacao_bloco_e.py
+        run: python -m pytest -q tests/test_gerador_sped_xml_*.py
