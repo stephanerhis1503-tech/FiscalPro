@@ -175,12 +175,16 @@ def test_pis_cofins_c100_c170_somente_na_previa_nao_no_txt():
     assert p["documentos"][0]["c170"][0]["VL_COFINS"] == "60.06"
 
 
-def test_prechecagem_conta_vl_red_bc_ausente_sem_inventar_zero():
+def test_prechecagem_conta_vl_red_bc_somente_com_cst_reducao():
     from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
-    diagnostico = diagnosticar_campos_txt_rascunho(previa())
+    dados = previa()
+    diagnostico = diagnosticar_campos_txt_rascunho(dados)
     assert diagnostico["campos_a_conferir"]["C190.VL_RED_BC"] == 2
-    assert diagnostico["campos_a_conferir"]["D190.VL_RED_BC"] == 1
+    assert "D190.VL_RED_BC" not in diagnostico["campos_a_conferir"]
     assert diagnostico["apto_pva"] is False
+    dados["transportes_d100"][0]["d190"][0]["CST_ICMS"] = "020"
+    reduzido = diagnosticar_campos_txt_rascunho(dados)
+    assert reduzido["campos_a_conferir"]["D190.VL_RED_BC"] == 1
 
 
 def test_cod_fin_original_declarado_somente_na_competencia():
