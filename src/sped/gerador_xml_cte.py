@@ -117,7 +117,7 @@ def criar_previa_cte(
     # No D190 o CST de transporte usa origem 0 (regra estrutural da EFD),
     # mas o enquadramento tributario segue sob o enfoque do declarante.
     # Nunca escrever este candidato no CST_ICMS oficial automaticamente.
-    cst_candidato = "0" + cst_doc if re.fullmatch(r"\\d{2}", cst_doc) else ""
+    cst_candidato = "0" + cst_doc if re.fullmatch(r"\d{2}", cst_doc) else ""
     conferencia_calculo = "NAO_APLICAVEL"
     if _campo(grupo_icms, "vBC") and _campo(grupo_icms, "vICMS"):
         if aliquota_doc:
