@@ -95,9 +95,30 @@ def memorizar_estrutura_complementar(
             todos.extend(blocos_fiscais[nome])
         else:
             todos.extend(auxiliares["blocos_candidatos"][nome])
-    memoria9 = memorizar_bloco_9(todos)
-    candidatos = [*todos, *memoria9["candidato_bloco_9"]]
-    diagnostico = diagnosticar_estrutura_efd(candidatos)
+    try:
+        memoria9 = memorizar_bloco_9(todos)
+        candidatos = [*todos, *memoria9["candidato_bloco_9"]]
+        diagnostico = diagnosticar_estrutura_efd(candidatos)
+    except ValueError as exc:
+        return {
+            **auxiliares,
+            "registros_candidatos": [],
+            "diagnostico_estrutura": {
+                "tipo": "ESTRUTURA_EFD_NAO_HOMOLOGADA",
+                "total_achados": 1,
+                "achados": [{
+                    "codigo": "REGISTRO_ESTRUTURAL_INVALIDO",
+                    "bloco": "GERAL",
+                    "linha": 0,
+                    "detalhe": str(exc),
+                }],
+                "apto_pva": False,
+                "apto_transmitir": False,
+            },
+            "motivo": "Erro estrutural detectado; memoria candidata bloqueada.",
+            "apto_pva": False,
+            "apto_transmitir": False,
+        }
     return {
         **auxiliares,
         "registros_candidatos": candidatos if not diagnostico["total_achados"] else [],
