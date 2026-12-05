@@ -67,3 +67,62 @@ def test_apto_gerar_txt_true_nao_autoriza_montagem():
     import pytest
     with pytest.raises(ValueError):
         diagnosticar_montagem_integrada(p)
+
+
+def test_e111_revisado_2026_integrado_sem_campo_2027():
+    p = declaracoes(previa())
+    p["confirmacoes_bloco_e"] = {
+        "cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO",
+        "revisao_ajustes_e111_confirmada": True,
+        "revisao_obrigacoes_e116_confirmada": True,
+        "ajustes_e111": [{
+            "COD_AJ_APUR": "SP020001", "VL_AJ_APUR": "10.00",
+            "DESCR_COMPL_AJ": "Teste documental", "documentacao_validada": True,
+        }],
+        "obrigacoes_e116": [],
+    }
+    resultado = diagnosticar_montagem_integrada(p)
+    assert resultado["estrutura_montada"] is True
+    assert resultado["registros_e_revisados_na_memoria"] == 1
+    assert resultado["linhas_blocos_fiscais"]["E"] == 5
+    assert any(x["codigo"] == "DETALHES_E111_E116_CANDIDATOS"
+               for x in resultado["pendencias"])
+    assert resultado["apto_pva"] is False
+
+
+def test_e116_revisado_integrado_memoria_sem_recolher_automatico():
+    p = declaracoes(previa())
+    p["confirmacoes_bloco_e"] = {
+        "cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO",
+        "revisao_ajustes_e111_confirmada": True,
+        "revisao_obrigacoes_e116_confirmada": True,
+        "ajustes_e111": [],
+        "obrigacoes_e116": [{
+            "COD_OR": "000", "VL_OR": "100.00", "DT_VCTO": "20122026",
+            "COD_REC": "123-4", "MES_REF": "112026",
+            "documentacao_validada": True,
+        }],
+    }
+    resultado = diagnosticar_montagem_integrada(p)
+    assert resultado["estrutura_montada"] is True
+    assert resultado["registros_e_revisados_na_memoria"] == 1
+    assert resultado["apto_transmitir"] is False
+
+
+def test_e111_nao_revisado_fica_fora_memoria():
+    p = declaracoes(previa())
+    p["confirmacoes_bloco_e"] = {
+        "cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO",
+        "revisao_ajustes_e111_confirmada": False,
+        "ajustes_e111": [{
+            "COD_AJ_APUR": "SP020001", "VL_AJ_APUR": "10.00",
+            "documentacao_validada": True,
+        }],
+    }
+    resultado = diagnosticar_montagem_integrada(p)
+    assert resultado["registros_e_revisados_na_memoria"] == 0
+    assert any(x["codigo"] == "DETALHES_E111_E116_EM_REVISAO"
+               for x in resultado["pendencias"])
