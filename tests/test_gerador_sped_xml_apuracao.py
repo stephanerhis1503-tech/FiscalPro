@@ -146,3 +146,30 @@ def test_e110_credito_maior_que_debito_mantem_saldo_credor():
     assert resultado.saldo_credor_transportar == "40.00"
     assert resultado.icms_a_recolher == "0.00"
     assert resultado.apto_gerar_efd is False
+
+
+def test_e110_documentado_guarda_referencia_e_nao_autoriza_efd():
+    c = ConfirmacoesICMSXML("68119724000273", "11/2026")
+    c.informar_campo_e110_documentado("VL_TOT_DEBITOS", "188,50", "Relatorio de apuracao 11/2026")
+    assert c.campos_e110_declarados()["VL_TOT_DEBITOS"] == "188.50"
+    assert c.campos_e110_com_documentacao() == {"VL_TOT_DEBITOS"}
+    assert c.como_dict()["campos_e110_documentados"]["VL_TOT_DEBITOS"]["referencia"]
+    assert c.como_dict()["apto_gerar_efd"] is False
+
+
+def test_e110_comprovacao_alterada_nao_presume_zero_ou_credito():
+    c = ConfirmacoesICMSXML("68119724000273", "11/2026")
+    c.informar_saldo_credor_anterior("0.00")
+    c.informar_campo_e110_documentado("VL_SLD_CREDOR_ANT", "0.00", "EFD anterior confirmada")
+    c.informar_saldo_credor_anterior("10.00")
+    assert "VL_SLD_CREDOR_ANT" not in c.campos_e110_com_documentacao()
+    assert c.campos_e110_declarados()["VL_SLD_CREDOR_ANT"] == "10.00"
+
+
+def test_e110_rejeita_referencia_ausente_ou_campo_derivado():
+    c = ConfirmacoesICMSXML("68119724000273", "11/2026")
+    with pytest.raises(ValueError):
+        c.informar_campo_e110_documentado("VL_TOT_CREDITOS", "20.00", "curto")
+    with pytest.raises(ValueError):
+        c.informar_campo_e110_documentado("VL_ICMS_RECOLHER", "20.00", "Apuracao conferida")
+    assert c.campos_e110_com_documentacao() == set()
