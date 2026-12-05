@@ -131,6 +131,31 @@ def auditar_previa_historica(payload: Mapping[str, object]) -> dict[str, object]
     # Executa o motor NOVO sobre o JSON anterior. Ele reavalia os campos
     # gravados, mas NAO valida os XMLs originais nem confirma registros EFD.
     reauditoria = auditar_registros_cde(payload)
+    # Separar as lacunas de campos do JSON antigo daquelas que exigem
+    # avaliacao tributaria. Nenhuma ausencia e corrigida na previa historica.
+    por_campo: Counter[str] = Counter()
+    for item in reauditoria["achados"]:
+        nome_campo = str(item.get("campo") or "GERAL")
+        por_campo[f"{item['registro']}.{nome_campo}"] += 1
+    # Na versao atual os tres campos D100 podem ser extraidos diretamente
+    # de tpCTe/cMunIni/cMunFim do XML, se realmente presentes. O C190 pode
+    # registrar reducao 0 somente em CST sem reducao, sob regras validadas.
+    # A ausencia no JSON antigo NAO prova ausencia nos XMLs.
+    candidatos_reprocessamento = frozenset((
+        "C190.VL_RED_BC", "D100.TP_CTE",
+        "D100.COD_MUN_ORIG", "D100.COD_MUN_DEST",
+    ))
+    tributacao_d190 = frozenset((
+        "D190.CST_ICMS", "D190.VL_BC_ICMS",
+        "D190.VL_ICMS", "D190.VL_RED_BC",
+    ))
+    qtd_verificar_novo_motor = sum(
+        por_campo[campo] for campo in candidatos_reprocessamento
+    )
+    qtd_tributacao_d190 = sum(por_campo[campo] for campo in tributacao_d190)
+    qtd_apuracao_e110 = sum(
+        qtd for campo, qtd in por_campo.items() if campo.startswith("E110.")
+    )
     return {
         "tipo": "AUDITORIA_PREVIA_HISTORICA_NAO_TRANSMITIR",
         "cnpj": cnpj, "competencia": competencia, "uf": uf,
@@ -157,9 +182,15 @@ def auditar_previa_historica(payload: Mapping[str, object]) -> dict[str, object]
             "bloqueios": reauditoria["bloqueios"],
             "revisoes": reauditoria["para_revisar"],
             "por_registro": reauditoria["por_registro"],
+            "por_campo": dict(sorted(por_campo.items())),
+            "qtd_verificar_reprocessamento_xml": qtd_verificar_novo_motor,
+            "qtd_tributacao_d190_a_revisar": qtd_tributacao_d190,
+            "qtd_e110_a_documentar": qtd_apuracao_e110,
             "achados": reauditoria["achados"],
         },
         "base": "JSON_HISTORICO_NAO_XML",
+        "reprocessamento_xml_recomendado": bool(qtd_verificar_novo_motor),
+        "reducoes_base_sem_credito_presumido": True,
         "xmls_reprocessados": False,
         "pva_executado": False,
         "apto_pva": False,
@@ -220,7 +251,35 @@ def formatar_auditoria_previa_historica(relatorio: Mapping[str, object]) -> str:
     ]
     for registro, total in relatorio["reauditoria_cde"]["por_registro"].items():
         linhas.append(f"- {registro}: {total} apontamento(s)")
+    campos = relatorio["reauditoria_cde"]["por_campo"]
     linhas += [
+        "",
+        "POR CAMPO - ORIGEM DO BLOQUEIO:",
+    ]
+    for campo, total in sorted(campos.items()):
+        linhas.append(f"- {campo}: {total} ocorrencia(s)")
+    linhas += [
+        "",
+        "SEPARACAO OPERACIONAL DOS APONTAMENTOS:",
+        "- Campos presentes apenas como lacuna no JSON antigo, a conferir "
+        "reprocessando XMLs: "
+        f"{relatorio['reauditoria_cde']['qtd_verificar_reprocessamento_xml']}.",
+        "- Tributacao e reducao de base D190 ainda a revisar: "
+        f"{relatorio['reauditoria_cde']['qtd_tributacao_d190_a_revisar']}.",
+        "- Campos E110 aguardando evidencias: "
+        f"{relatorio['reauditoria_cde']['qtd_e110_a_documentar']}.",
+        "ATENCAO: essas categorias sao tarefas tecnicas; nao significam "
+        "bloqueios removidos ou creditos apropriados.",
+        "",
+        "PROXIMAS ACOES:",
+        "1. Reprocessar os MESMOS XMLs na versao atual e comparar campos "
+        "D100 e C190. Nao completar dados ausentes de memoria.",
+        "2. Classificar CST/CFOP/base/ICMS do D190 pelo enfoque do tomador, "
+        "com suporte tributario e documental, sem inferir credito.",
+        "3. Conferir VL_RED_BC conforme CST, sem preencher zero em toda prestacao.",
+        "4. Completar os campos do E110 somente com memorias e referencias "
+        "de apuracao.",
+        "5. Somente depois revisar Blocos G/H/K/1, totalizadores e PVA.",
         "",
         "Diagnostico parcial: nao verifica completude de XMLs, creditos, "
         "apuracoes ou validacao oficial.",
