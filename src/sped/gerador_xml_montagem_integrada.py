@@ -13,6 +13,7 @@ from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, CAMPOS_E111, CAMPOS_E111_2027, CAMPOS_E116
 from src.sped.gerador_xml_integridade import conferir_integridade_documental
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde
+from src.sped.gerador_xml_correcoes_cde import aplicar_correcoes_cde
 from src.sped.gerador_xml_difal import preparar_memoria_e300_e310_por_uf
 from src.sped.gerador_xml_e300_e310_e316 import preparar_e300_e310_e316, linhas_e300_e310_e316
 from src.sped.gerador_xml_txt_rascunho import (
@@ -29,7 +30,8 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
     fiscais; seus comentarios NAO sao considerados registros EFD. Nenhum
     arquivo PVA e gravado, mesmo se a estrutura estiver sem divergencias.
     """
-    p = _dados(preview)
+    origem = _dados(preview)
+    p, correcoes = aplicar_correcoes_cde(origem, origem.get("correcoes_cde_documentadas"))
     if p.get("tipo") != "PREVIA_NAO_TRANSMITIR" or p.get("apto_gerar_txt") is not False:
         raise ValueError("Montagem integrada exige previa nao transmissivel")
     cnpj = str(p["cnpj"])
@@ -38,7 +40,7 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
 
     # Reutilizar o mesmo serializador dos blocos C/D/E; evita uma segunda
     # regra de valor/documento que poderia divergir do rascunho auditado.
-    texto = montar_rascunho_txt(preview)
+    texto = montar_rascunho_txt(p)
     blocos_fiscais: dict[str, list[str]] = {bloco: [] for bloco in _FISCAIS}
     for linha in texto.splitlines():
         if not linha.startswith("|"):
@@ -48,7 +50,7 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
             raise ValueError("Registro inesperado ao integrar blocos fiscais")
         blocos_fiscais[bloco].append(linha)
 
-    campos = diagnosticar_campos_txt_rascunho(preview)
+    campos = diagnosticar_campos_txt_rascunho(p)
     integridade = conferir_integridade_documental(p)
     auditoria_cde = auditar_registros_cde(p)
     e110 = montar_memoria_e110_rascunho(
@@ -100,6 +102,9 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
     def adicionar(codigo: str, grupo: str, detalhe: str) -> None:
         bloqueios.append({"codigo": codigo, "grupo": grupo, "detalhe": detalhe})
 
+    for item in correcoes["bloqueadas"]:
+        adicionar("CORRECAO_DOCUMENTAL_DESATUALIZADA", str(item["registro"]),
+                  f"{item['chave']} / {item['campo']}: {item['motivo']}")
     if memoria["blocos_nao_montados"]:
         adicionar(
             "BLOCOS_COMPLEMENTARES_PENDENTES", "B/G/H/K/1",
@@ -198,6 +203,8 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
         "auditoria_cde_bloqueios": auditoria_cde["bloqueios"],
         "auditoria_cde_revisoes": auditoria_cde["para_revisar"],
         "auditoria_cde_por_registro": auditoria_cde["por_registro"],
+        "correcoes_cde_aplicadas_memoria": correcoes["quantidade_aplicadas"],
+        "correcoes_cde_bloqueadas": correcoes["quantidade_bloqueadas"],
         "ufs_difal_a_revisar": list(apuracao_difal["ufs_sem_candidato"]),
         "difal_fcp_por_uf": {
             uf_destino: {
@@ -234,6 +241,7 @@ def formatar_montagem_integrada(resultado: Mapping[str, object]) -> str:
         f"Registros E300/E310/E316 na memoria: {resultado['registros_difal_na_memoria']}",
         "UFs pendentes de DIFAL: " + (", ".join(resultado["ufs_difal_a_revisar"]) or "nenhuma detectada"),
         f"UFs com triagem DIFAL/FCP: {len(resultado['difal_fcp_por_uf'])}",
+        f"Correcoes documentadas aplicadas so na memoria: {resultado['correcoes_cde_aplicadas_memoria']} | bloqueadas: {resultado['correcoes_cde_bloqueadas']}",
         f"Auditoria C/D/E: {resultado['auditoria_cde_bloqueios']} bloqueio(s), "
         f"{resultado['auditoria_cde_revisoes']} revisao(oes)",
         f"Bloqueios apontados: {resultado['quantidade_pendencias']}",
