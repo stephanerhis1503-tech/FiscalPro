@@ -96,6 +96,7 @@ def _dados(preview) -> Mapping[str, object]:
         "cadastro_preliminar": preview.cadastro_preliminar,
         "diagnostico_fechamento": preview.diagnostico_fechamento,
         "confirmacoes_apuracao": preview.confirmacoes_apuracao,
+        "confirmacoes_bloco_e": preview.confirmacoes_bloco_e,
         "memoria_pre_apuracao_e110": preview.memoria_pre_apuracao_e110,
     }
 
