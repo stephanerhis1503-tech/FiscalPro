@@ -1,0 +1,121 @@
+"""Conferencia ML por envio explicito: evidencias, nao apropriacao ICMS."""
+from decimal import Decimal
+from types import SimpleNamespace
+import xml.etree.ElementTree as ET
+
+from openpyxl import Workbook
+
+from src.sped.gerador_xml_frete_ml import (
+    extrair_ids_envio_nfe, ler_envios_conciliacao_ml,
+    conciliar_fretes_ml, formatar_painel_fretes_ml,
+)
+
+CHAVE_159 = "35261168119724000273550020000001591442085802"
+CHAVE_127 = "35261168119724000273550020000001271456130194"
+
+
+def arquivo_ml(tmp_path):
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "DAILY_CONCILIATION"
+    ws.append(["Relatorio de vendas"])
+    ws.append(["Operacao", "Envio"])
+    ws.append([
+        "Data da operação", "Número da operação", "Tipo de operação",
+        "Status da operação", "Data da venda", "SKU",
+        "Número do envio", "Envio pago pelo vendedor",
+    ])
+    ws.append(["30/11/2026", "2001", "Venda", "Pago", "29/11/2026",
+               "CAP-490PT", "48673571926", 0])
+    ws.append(["30/11/2026", "2001", "Venda", "Pago", "29/11/2026",
+               "CAP-490PT", "48673571926", 26.05])
+    ws.append(["26/11/2026", "2002", "Venda", "Pago", "25/11/2026",
+               "CAP-489BC", "48628010769", 26.05])
+    ws.append(["30/11/2026", "2003", "Venda", "Cancelado", "30/11/2026",
+               "CAP-490PT", "48679999991", 26.05])
+    p = tmp_path / "mercado_livre.xlsx"
+    wb.save(p)
+    return p
+
+
+def documento(chave, numero, envio, sku):
+    return SimpleNamespace(
+        chave=chave,
+        c100={"IND_OPER": "1", "NUM_DOC": numero},
+        ids_envio_ml=[envio] if envio else [],
+        codigos_itens_xml=[sku],
+    )
+
+
+def previa(sem_id=False):
+    d159 = documento(CHAVE_159, "159", "48673571926", "CAP-490PT")
+    d127 = documento(CHAVE_127, "127", "" if sem_id else "48628010769", "CAP-489BC")
+    cte127 = SimpleNamespace(
+        chave="35261103007331007405570011772244331890431970",
+        nfe_referenciadas=[CHAVE_127],
+        d100={"NUM_DOC": "177224433", "VL_DOC": "26.05",
+              "VL_ICMS": "REVISAR_CREDITO"},
+        d190=[{"CST_ICMS": "REVISAR_ORIGEM", "VL_ICMS": "REVISAR_CREDITO"}],
+    )
+    return SimpleNamespace(
+        cnpj="68119724000273", documentos=[d159, d127],
+        transportes_d100=[cte127],
+    )
+
+
+def test_extrai_envio_explicito_sem_inferir_chave_ou_pedido():
+    inf = ET.fromstring(
+        "<infNFe><infAdic><infCpl>"
+        "NFe Ref.: 35261168119724000273550020000001591442085802; "
+        "external_id: SALE-sale-48673571926-1-OLSS"
+        "</infCpl></infAdic></infNFe>"
+    )
+    assert extrair_ids_envio_nfe(inf) == ["48673571926"]
+    sem = ET.fromstring(
+        "<infNFe><infAdic><infCpl>"
+        "Pedido 48673571926, NFe Ref.: 35261168119724000273550020000001591442085802"
+        "</infCpl></infAdic></infNFe>"
+    )
+    assert extrair_ids_envio_nfe(sem) == []
+
+
+def test_duas_linhas_mesmo_envio_nao_duplicam_frete(tmp_path):
+    p = arquivo_ml(tmp_path)
+    rel = ler_envios_conciliacao_ml(p)
+    assert rel["envios"]["48673571926"]["frete_vendedor"] == "26.05"
+    assert rel["envios"]["48673571926"]["qtd_cobrancas"] == 1
+    assert rel["qtd_envios_cobrados"] == 2
+    assert rel["total_frete_cobrado"] == "52.10"
+    assert "48679999991" not in rel["envios"]
+
+
+def test_concilia_envio_com_id_sem_presumir_credito(tmp_path):
+    p = arquivo_ml(tmp_path)
+    dados = previa()
+    antes_d100 = dict(dados.transportes_d100[0].d100)
+    antes_d190 = dict(dados.transportes_d100[0].d190[0])
+    resultado = conciliar_fretes_ml(dados, p)
+    assert resultado["qtd_cte"] == 1
+    assert resultado["qtd_cte_com_frete_ml_vinculado"] == 1
+    assert resultado["ctes"][0]["status"] == "FRETE_CTE_E_ML_CONFEREM_SEM_HOMOLOGACAO"
+    assert resultado["nfes_sem_cte"][0]["numero"] == "159"
+    assert resultado["nfes_sem_cte"][0]["frete_ml"] == "26.05"
+    assert resultado["credito_icms_apropriado"] is None
+    assert dados.transportes_d100[0].d100 == antes_d100
+    assert dados.transportes_d100[0].d190[0] == antes_d190
+    assert "NAO TRANSMITIR" in formatar_painel_fretes_ml(resultado)
+
+
+def test_nao_inferir_vinculo_apenas_por_sku_data_ou_valor(tmp_path):
+    resultado = conciliar_fretes_ml(previa(sem_id=True), arquivo_ml(tmp_path))
+    assert resultado["qtd_cte_com_frete_ml_vinculado"] == 0
+    assert resultado["ctes"][0]["status"] == "ID_ENVIO_AUSENTE_NO_XML"
+
+
+def test_envio_compartilhado_nao_homologa(tmp_path):
+    dados = previa()
+    dados.documentos[1].ids_envio_ml = ["48673571926"]
+    dados.documentos[1].codigos_itens_xml = ["CAP-490PT"]
+    resultado = conciliar_fretes_ml(dados, arquivo_ml(tmp_path))
+    assert resultado["ctes"][0]["status"] == "ENVIO_COMPARTILHADO_REVISAR"
+    assert resultado["qtd_cte_com_frete_ml_vinculado"] == 0
