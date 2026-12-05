@@ -257,6 +257,8 @@ def montar_painel_conferencia_cte(
             f"Emissao: {doc.d100.get('DT_DOC') or 'NAO INFORMADA'} | DT_A_P: {data}",
             f"CFOP candidato D190: {analitico.get('CFOP') or 'REVISAR'}",
             f"CST original do CT-e (XML): {analitico.get('CST_ORIGINAL_XML') or 'NAO IDENTIFICADO'}",
+            f"CST candidato estrutural do D190: {analitico.get('CST_EFD_CANDIDATO') or 'NAO IDENTIFICADO'} (NAO HOMOLOGADO)",
+            f"Conferencia matematica BC x aliquota x ICMS do XML: {analitico.get('CONFERENCIA_CALCULO_XML') or 'PENDENTE'}",
             "CST para escrituração D190: PENDENTE DE CONFERENCIA",
             f"Valor do frete: R$ {str(doc.d100.get('VL_DOC') or '0').replace('.', ',')}",
             f"Base ICMS informada no XML: R$ {str(analitico.get('BASE_ICMS_XML') or 'NAO INFORMADA').replace('.', ',')}",
