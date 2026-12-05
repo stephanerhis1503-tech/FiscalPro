@@ -136,3 +136,54 @@ def test_pre_apuracao_por_uf_nao_cria_registros_e300_e310():
     assert "R$ 10,40" in texto
     assert "TOTAL A RECOLHER: INDEFINIDO" in texto
     assert "NAO TRANSMITIR" in texto
+
+
+def test_c101_candidato_inserido_no_txt_apenas_para_conferencia(tmp_path):
+    from src.sped.gerador_xml_txt_rascunho import montar_rascunho_txt
+    from src.sped.gerador_xml_previa import montar_previa_sped_xml
+    chave = CHAVE
+    xml = f"""<nfeProc><NFe><infNFe Id="NFe{chave}">
+    <ide><mod>55</mod><serie>2</serie><nNF>159</nNF><tpNF>1</tpNF><idDest>2</idDest>
+    <indFinal>1</indFinal><dhEmi>2026-11-29T15:25:36-03:00</dhEmi></ide>
+    <emit><CNPJ>{CNPJ}</CNPJ><enderEmit><UF>SP</UF></enderEmit></emit>
+    <dest><CPF>16095683700</CPF><indIEDest>9</indIEDest><enderDest><UF>RJ</UF></enderDest></dest>
+    <det nItem="1"><prod><cProd>CAP-490PT</cProd><CFOP>6106</CFOP><vProd>129.99</vProd></prod>
+    <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><vBC>129.99</vBC>
+    <pICMS>12</pICMS><vICMS>15.60</vICMS></ICMS00></ICMS></imposto></det>
+    <total><ICMSTot><vProd>129.99</vProd><vNF>129.99</vNF>
+    <vBC>129.99</vBC><vICMS>15.60</vICMS>
+    <vICMSUFDest>10.40</vICMSUFDest><vFCPUFDest>0.00</vFCPUFDest>
+    <vICMSUFRemet>0.00</vICMSUFRemet></ICMSTot></total>
+    </infNFe></NFe><protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>"""
+    (tmp_path / "nf.xml").write_text(xml, encoding="utf-8")
+    previa = montar_previa_sped_xml([tmp_path], CNPJ, "11/2026", "SP")
+    assert previa.documentos[0].c101_candidato == {
+        "VL_FCP_UF_DEST": "0.00", "VL_ICMS_UF_DEST": "10.40", "VL_ICMS_UF_REM": "0.00"
+    }
+    saida = montar_rascunho_txt(previa)
+    linhas = [l for l in saida.splitlines() if l.startswith("|")]
+    pos_c100 = next(i for i, linha in enumerate(linhas) if linha.startswith("|C100|"))
+    assert linhas[pos_c100 + 1] == "|C101|0,00|10,40|0,00|"
+    assert "NAO TRANSMITIR" in saida
+    assert "|E300|" not in saida
+    assert "|E310|" not in saida
+
+
+def test_c101_ausente_quando_destinatario_nao_identificado(tmp_path):
+    from src.sped.gerador_xml_txt_rascunho import montar_rascunho_txt
+    documento = {
+        "c100": {"IND_OPER": "1", "IND_EMIT": "0", "NUM_DOC": "159"},
+        "c101_candidato": None,
+        "c170": [], "c190": [],
+    }
+    # O diagnostico TXT nao exige NF-e completa em modo experimental.
+    arquivo = {
+        "tipo": "PREVIA_NAO_TRANSMITIR", "cnpj": CNPJ,
+        "competencia": "11/2026", "uf": "SP",
+        "apto_gerar_txt": False, "documentos": [documento],
+        "transportes_d100": [],
+        "confirmacoes_apuracao": {},
+        "cadastro_preliminar": {},
+    }
+    texto = montar_rascunho_txt(arquivo)
+    assert "|C101|" not in texto
