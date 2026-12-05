@@ -29,6 +29,7 @@ from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e
 from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bloco_e, formatar_conciliacao_bloco_e
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
+from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
     aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
@@ -210,6 +211,14 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_aplicabilidade, text="Revisar blocos B/G/H/K/1", command=self.revisar_aplicabilidade).pack(side=LEFT)
 
+        acoes_montagem = Frame(self, bg=COR_FUNDO)
+        acoes_montagem.pack(fill=X, padx=12, pady=(1, 2))
+        self.btn_montagem_integrada = ttk.Button(
+            acoes_montagem, text="Conferir montagem integrada EFD",
+            command=self.conferir_montagem_integrada, state="disabled",
+        )
+        self.btn_montagem_integrada.pack(side=LEFT)
+
         acoes_exportacao = Frame(self, bg=COR_FUNDO)
         acoes_exportacao.pack(fill=X, padx=12, pady=(3, 3))
         self.btn_txt = ttk.Button(
@@ -298,6 +307,15 @@ class JanelaGeradorSPEDXML(Toplevel):
         barra_aplicabilidade.pack(side=RIGHT, fill=Y)
         self._set_texto_aplicabilidade("Aguardando revisao documental por empresa e competencia.")
 
+        aba_montagem = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_montagem, text="Montagem integrada")
+        self.txt_montagem_integrada = Text(aba_montagem, wrap="word", font=("Consolas", 10))
+        barra_montagem = ttk.Scrollbar(aba_montagem, command=self.txt_montagem_integrada.yview)
+        self.txt_montagem_integrada.configure(yscrollcommand=barra_montagem.set)
+        self.txt_montagem_integrada.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_montagem.pack(side=RIGHT, fill=Y)
+        self._set_texto_montagem_integrada("Gere a previa, depois confira a estrutura integrada. NAO TRANSMITIR.")
+
         campos = ("operacao", "numero", "dt_doc", "dt_es", "cfops", "valor", "situacao", "chave")
         self.tabela = ttk.Treeview(aba_docs, columns=campos, show="headings", height=14)
         titulos = {
@@ -337,10 +355,35 @@ class JanelaGeradorSPEDXML(Toplevel):
             anchor="w", font=("Segoe UI", 9),
         ).pack(fill=X, padx=13, pady=(0, 8))
 
+    def _set_texto_montagem_integrada(self, texto: str) -> None:
+        self.txt_montagem_integrada.configure(state="normal")
+        self.txt_montagem_integrada.delete("1.0", END)
+        self.txt_montagem_integrada.insert(END, texto)
+        self.txt_montagem_integrada.configure(state="disabled")
+
+    def conferir_montagem_integrada(self) -> None:
+        """Executa diagnostico integrado, sem criar arquivo de transmissao."""
+        if self.previa is None:
+            messagebox.showwarning("Sem previa", "Gere a previa antes da montagem integrada.", parent=self)
+            return
+        try:
+            memoria = diagnosticar_montagem_integrada(self.previa)
+        except (ValueError, KeyError, TypeError) as exc:
+            self._set_texto_montagem_integrada("Montagem bloqueada: " + str(exc))
+            self.status_var.set("Montagem integrada bloqueada; revisar os campos e documentos.")
+            return
+        self._set_texto_montagem_integrada(formatar_montagem_integrada(memoria))
+        self.status_var.set(
+            f"Montagem integrada: {memoria['quantidade_pendencias']} apontamentos. "
+            "Somente conferencia; TXT para PVA bloqueado."
+        )
+
     def _invalidar_previa(self) -> None:
         self.previa = None
         self.btn_exportar.configure(state="disabled")
         self.btn_txt.configure(state="disabled")
+        self.btn_montagem_integrada.configure(state="disabled")
+        self._set_texto_montagem_integrada("Fontes alteradas: gere uma nova previa.")
         self.btn_data.configure(state="disabled")
         self.btn_credito_transf.configure(state="disabled")
         self.btn_credito_cte.configure(state="disabled")
@@ -881,6 +924,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self.btn_exportar.configure(state="normal")
         self.btn_txt.configure(state="normal")
+        self.btn_montagem_integrada.configure(state="normal")
+        self._set_texto_montagem_integrada("Previa atualizada. Clique em Conferir montagem integrada EFD.")
         self.status_var.set(
             f"Previa concluida: {len(resultado.inventario.documentos)} documento(s). "
             "TXT desabilitado ate validacao integral."
