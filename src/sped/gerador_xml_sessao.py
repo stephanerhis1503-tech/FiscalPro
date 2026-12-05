@@ -19,6 +19,7 @@ from src.sped.gerador_xml_credito_cte import CUSTEIO_FRETE_CTE
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 from src.sped.gerador_xml_aplicabilidade_blocos import analisar_aplicabilidade_blocos
 from src.sped.gerador_xml_e300_e310_e316 import preparar_e300_e310_e316
+from src.sped.gerador_xml_correcoes_cde import validar_correcoes_cde
 
 
 @dataclass
@@ -35,6 +36,7 @@ class EstadoTesteXML:
     confirmacoes_bloco_e: dict[str, object]
     confirmacoes_aplicabilidade: dict[str, object]
     confirmacoes_difal_por_uf: dict[str, object]
+    correcoes_cde_documentadas: dict[str, object]
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
@@ -131,6 +133,11 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
     preparar_e300_e310_e316(
         cnpj=cnpj, competencia=competencia, uf_origem=uf,
         declaracoes=confirmacoes_difal_por_uf,
+    )
+
+    correcoes_cde_documentadas = validar_correcoes_cde(
+        cnpj=cnpj, competencia=competencia,
+        declaracoes=payload.get("correcoes_cde_documentadas"),
     )
 
     classificacoes_credito_cte: dict[str, str] = {}
@@ -245,6 +252,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         confirmacoes_bloco_e=dict(confirmacoes_bloco_e),
         confirmacoes_aplicabilidade=dict(confirmacoes_aplicabilidade),
         confirmacoes_difal_por_uf=dict(confirmacoes_difal_por_uf),
+        correcoes_cde_documentadas=correcoes_cde_documentadas,
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
     )
