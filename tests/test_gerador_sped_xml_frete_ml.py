@@ -164,6 +164,7 @@ def test_descricao_ml_e_periodo_faturamento_auxiliam_triagem(tmp_path):
     ws.cell(row=4, column=10).value = "2026-12"
     ws.cell(row=5, column=9).value = "Capacete tamanho 59/60"
     ws.cell(row=5, column=10).value = "2026-12"
+    ws.cell(row=6, column=10).value = "2026-12"  # Envio vinculado ao CT-e
     wb.save(p)
     dados = previa()
     dados.documentos[0].descricoes_itens_xml = ["Capacete tamanho 55/56"]
@@ -176,3 +177,17 @@ def test_descricao_ml_e_periodo_faturamento_auxiliam_triagem(tmp_path):
     assert cte["periodos_faturamento_ml"] == ["2026-12"]
     texto = formatar_painel_fretes_ml(resultado)
     assert "Descricao NF-e: Capacete tamanho 57/58" in texto
+
+
+def test_periodo_faturamento_nao_vaza_entre_envios(tmp_path):
+    p = arquivo_ml(tmp_path)
+    from openpyxl import load_workbook
+    wb = load_workbook(p)
+    ws = wb.active
+    ws.cell(row=3, column=10).value = "Período de faturamento"
+    ws.cell(row=4, column=10).value = "2026-12"  # Envio da NF-e 159
+    wb.save(p)
+    resultado = conciliar_fretes_ml(previa(), p)
+    assert resultado["nfes_sem_cte"][0]["periodos_faturamento_ml"] == ["2026-12"]
+    assert resultado["ctes"][0]["periodos_faturamento_ml"] == []
+    assert resultado["credito_icms_apropriado"] is None
