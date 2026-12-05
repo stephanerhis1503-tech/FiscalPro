@@ -418,7 +418,7 @@ class JanelaGeradorSPEDXML(Toplevel):
 
     def _declaracoes_bloco_e(self) -> dict[str, object]:
         import re
-        cnpj = re.sub(r"\\D", "", self.cnpj_var.get())
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
         competencia = self.competencia_var.get().strip()
         # Reutilizar a validacao de estabelecimento e competencia.
         ConfirmacoesICMSXML(cnpj, competencia)
@@ -522,9 +522,9 @@ class JanelaGeradorSPEDXML(Toplevel):
             declaracoes = self._declaracoes_bloco_e()
             if not messagebox.askyesno(
                 titulo,
-                f"CNPJ {declaracoes['cnpj_empresa']} - {declaracoes['competencia']}\\n"
-                f"Itens cadastrados: {len(declaracoes[campo])}.\\n\\n"
-                "Confirma que TODOS os lancamentos ou sua ausencia foram revisados?\\n"
+                f"CNPJ {declaracoes['cnpj_empresa']} - {declaracoes['competencia']}\n"
+                f"Itens cadastrados: {len(declaracoes[campo])}.\n\n"
+                "Confirma que TODOS os lancamentos ou sua ausencia foram revisados?\n"
                 "Nenhum dado sera transmitido.",
                 default="no", parent=self,
             ):
