@@ -32,6 +32,7 @@ from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
+from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
 from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, aplicar_correcoes_cde, validar_correcoes_cde)
 from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
@@ -480,21 +481,25 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is None:
             return
         dados = self._declaracoes_cde()
-        copia, resultado = aplicar_correcoes_cde(_dados(self.previa), dados)
         self.previa.correcoes_cde_documentadas = {
             **dados, "itens": [dict(item) for item in dados["itens"]],
         }
-        auditoria = auditar_registros_cde(copia)
-        texto = (
-            f"CORRECOES ASSISTIDAS: {resultado['quantidade_aplicadas']} aplicadas "
-            f"somente na memoria; {resultado['quantidade_bloqueadas']} bloqueada(s).\n"
-            + "\n".join(
-                f"- {item['registro']} / {item['chave']} / {item['campo']}: {item['motivo']}"
-                for item in resultado["bloqueadas"]
+        _, consolidacao = consolidar_auditoria_com_correcoes(self.previa)
+        self._set_texto_auditoria_cde(formatar_consolidacao_cde(consolidacao))
+        if getattr(self, "cadastro_por_periodo", None) is not None:
+            chave = (self.previa.cnpj, self.previa.competencia)
+            cadastro = self.cadastro_por_periodo.get(chave)
+            confirmacoes = self._obter_confirmacoes()
+            memoria = conferir_apuracao_icms(
+                confirmacoes.campos_e110_declarados(),
+                confirmacoes.campos_e110_com_documentacao(),
             )
-            + "\n\n" + formatar_auditoria_cde(auditoria)
-        )
-        self._set_texto_auditoria_cde(texto)
+            painel = consolidar_bloqueios_sped_xml(
+                self.previa,
+                cadastro_efd=cadastro.cadastro_efd if cadastro else {},
+                apuracao_icms=memoria,
+            )
+            self._set_texto_pendencias(formatar_bloqueios_sped_xml(painel))
 
     def corrigir_cde(self) -> None:
         try:
