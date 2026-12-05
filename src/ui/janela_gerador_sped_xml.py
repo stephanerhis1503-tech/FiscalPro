@@ -27,6 +27,7 @@ from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
 from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bloco_e, formatar_conciliacao_bloco_e
+from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
     aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
@@ -751,7 +752,14 @@ class JanelaGeradorSPEDXML(Toplevel):
             "completude dos documentos e PVA ainda nao concluidos."
         )
         resultado.diagnostico_fechamento = fechamento.como_dict()
-        self._set_texto_pendencias(texto)
+        painel_unificado = consolidar_bloqueios_sped_xml(
+            resultado, cadastro_efd=cadastro.cadastro_efd if cadastro else {},
+            apuracao_icms=memoria,
+        )
+        self._set_texto_pendencias(
+            formatar_bloqueios_sped_xml(painel_unificado)
+            + "\n\nDETALHAMENTO DA PREVIA:\n" + texto
+        )
         self.btn_exportar.configure(state="normal")
         self.btn_txt.configure(state="normal")
         self.status_var.set(
