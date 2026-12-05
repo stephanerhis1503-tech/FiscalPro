@@ -67,6 +67,11 @@ def memorizar_estrutura_complementar(
     auxiliares = montar_blocos_auxiliares_candidatos(
         cnpj=cnpj, competencia=competencia, uf=uf, declaracoes=declaracoes,
     )
+    if set(blocos_fiscais) != {"0", "C", "D", "E"}:
+        raise ValueError(
+            "Informe apenas os blocos fiscais 0/C/D/E; blocos auxiliares "
+            "exigem revisao pelo motor de aplicabilidade"
+        )
     for nome in ("0", "C", "D", "E"):
         linhas = blocos_fiscais.get(nome)
         if not isinstance(linhas, (list, tuple)) or not linhas:
