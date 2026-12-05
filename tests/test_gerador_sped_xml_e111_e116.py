@@ -115,3 +115,28 @@ def test_nao_aceita_outra_filial_ou_registros_sem_documentacao():
                 "COD_AJ_APUR": "SP020001", "VL_AJ_APUR": "10.00",
             }],
         })
+
+
+def test_rascunho_e111_ainda_nao_revisado_nao_vira_candidato():
+    resultado = executar({
+        "cnpj_empresa": EMPRESA, "competencia": MES,
+        "origem": "DECLARADO_PELO_USUARIO",
+        "ajustes_e111": [{
+            "COD_AJ_APUR": "SP020001", "VL_AJ_APUR": "10.00",
+            "documentacao_validada": True,
+        }],
+        "revisao_ajustes_e111_confirmada": False,
+    })
+    assert resultado["registros_e111_candidatos"] == []
+    assert len(resultado["rascunhos_e111_nao_revisados"]) == 1
+    assert "E111_REVISAO_PENDENTE" in {x["codigo"] for x in resultado["pendencias"]}
+    assert resultado["apto_pva"] is False
+
+
+def test_painel_distingue_rascunhos_de_candidatos():
+    from src.sped.gerador_xml_e111_e116 import formatar_painel_e111_e116
+    resultado = executar()
+    texto = formatar_painel_e111_e116(resultado)
+    assert "E111 / E116" in texto
+    assert "Revisao de ajustes: PENDENTE" in texto
+    assert "NAO TRANSMITIR" in texto
