@@ -105,7 +105,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
             )
         # Preservar reconciliacoes documentais por competencia, sem aceitar
         # sinalizadores soltos que possam vir de uma previa antiga adulterada.
-        for campo, tipo in (
+        for campo, tipo_revisao in (
             ("revisao_transferencia_credito", "TRANSFERENCIA"),
             ("conciliacao_documental", "DOCUMENTOS"),
         ):
@@ -118,7 +118,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
                 raise ValueError(f"{campo}: revisao nao confirmada")
             if dados_confirmados.get("origem") != "DECLARADO_PELO_USUARIO":
                 raise ValueError(f"{campo}: origem documental invalida")
-            confirmacoes.documentar_conciliacao_e110(tipo, evidencia["referencia"])
+            confirmacoes.documentar_conciliacao_e110(tipo_revisao, evidencia["referencia"])
         finalidade = dados_confirmados.get("cod_fin_efd")
         if finalidade is not None:
             if dados_confirmados.get("origem_cod_fin_efd") != "DECLARADO_PELO_USUARIO":
