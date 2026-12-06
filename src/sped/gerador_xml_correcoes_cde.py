@@ -241,7 +241,7 @@ def criar_correcoes_cst_d190_lote(
     Declaracao expressa do CST nao comprova base, ICMS ou reducao de BC.
     Cada item conserva ancora fiscal e exige confirmacao antes de aplicar.
     """
-    if not re.fullmatch(r"\\d{3}", cst):
+    if not re.fullmatch(r"\d{3}", cst):
         raise ValueError("CST D190 precisa ter tres digitos")
     dados = _objeto(preview)
     documentos = dados.get("transportes_d100") or []
@@ -252,7 +252,7 @@ def criar_correcoes_cst_d190_lote(
         doc = _objeto(documento)
         d100 = _objeto(doc.get("d100") or {})
         chave = str(doc.get("chave") or d100.get("CHV_CTE") or "")
-        if not re.fullmatch(r"\\d{44}", chave):
+        if not re.fullmatch(r"\d{44}", chave):
             raise ValueError("CT-e sem chave valida para correcao em lote")
         grupos = doc.get("d190") or []
         if not isinstance(grupos, list) or not grupos:
