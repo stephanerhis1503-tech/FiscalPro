@@ -232,6 +232,45 @@ def criar_correcao_cde(
     return item
 
 
+
+def criar_correcoes_cst_d190_lote(
+    preview: object, *, cst: str, referencia: str, justificativa: str,
+) -> list[dict[str, object]]:
+    """Prepara correcoes D190 por chave, sem modificar XML ou outros campos.
+
+    Declaracao expressa do CST nao comprova base, ICMS ou reducao de BC.
+    Cada item conserva ancora fiscal e exige confirmacao antes de aplicar.
+    """
+    if not re.fullmatch(r"\\d{3}", cst):
+        raise ValueError("CST D190 precisa ter tres digitos")
+    dados = _objeto(preview)
+    documentos = dados.get("transportes_d100") or []
+    if not isinstance(documentos, list):
+        raise ValueError("CT-e da previa invalidos")
+    itens: list[dict[str, object]] = []
+    for documento in documentos:
+        doc = _objeto(documento)
+        d100 = _objeto(doc.get("d100") or {})
+        chave = str(doc.get("chave") or d100.get("CHV_CTE") or "")
+        if not re.fullmatch(r"\\d{44}", chave):
+            raise ValueError("CT-e sem chave valida para correcao em lote")
+        grupos = doc.get("d190") or []
+        if not isinstance(grupos, list) or not grupos:
+            raise ValueError(f"CT-e {chave}: D190 ausente")
+        for indice, grupo in enumerate(grupos):
+            atual = str(_objeto(grupo).get("CST_ICMS") or "").strip()
+            if atual == cst:
+                continue  # Ja confirmado: nao sobrescrever.
+            if not _ausente(atual):
+                raise ValueError(f"CT-e {chave}: CST D190 existente {atual}; conferir conflito")
+            itens.append(criar_correcao_cde(
+                dados, registro="D190", chave=chave, indice=indice,
+                campo="CST_ICMS", valor=cst, referencia=referencia,
+                justificativa=justificativa,
+            ))
+    return itens
+
+
 def aplicar_correcoes_cde(
     preview: Mapping[str, object],
     declaracoes: Mapping[str, object] | None,
