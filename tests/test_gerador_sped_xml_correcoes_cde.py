@@ -102,3 +102,36 @@ def test_d100_base_e_icms_podem_ser_documentados_sem_editar_xml():
         assert rel["quantidade_aplicadas"] == 1
         assert copia["transportes_d100"][0]["d100"][campo] == "0.00"
     assert p == original
+
+
+def test_cst_d190_confirmado_em_lote_apenas_para_ctes_sem_cst():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcoes_cst_d190_lote
+    p = _origem()
+    itens = criar_correcoes_cst_d190_lote(
+        p, cst="000",
+        referencia="CST confirmado pelo fiscal 11/2026",
+        justificativa="Enquadramento D190 confirmado sob enfoque tomador",
+    )
+    assert len(itens) == 1
+    assert itens[0]["registro"] == "D190"
+    assert itens[0]["campo"] == "CST_ICMS"
+    assert itens[0]["valor_corrigido"] == "000"
+    d = {"cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+         "origem": "DECLARADO_PELO_USUARIO", "itens": itens}
+    copia, rel = aplicar_correcoes_cde(p, d)
+    assert rel["quantidade_aplicadas"] == 1
+    assert copia["transportes_d100"][0]["d190"][0]["CST_ICMS"] == "000"
+    assert p["transportes_d100"][0]["d190"][0]["CST_ICMS"] == "REVISAR_ORIGEM"
+    assert copia["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "REVISAR_CREDITO"
+    assert copia["transportes_d100"][0]["d190"][0]["VL_BC_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_cst_d190_lote_nao_sobrescreve_codigo_existente():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcoes_cst_d190_lote
+    p = _origem()
+    p["transportes_d100"][0]["d190"][0]["CST_ICMS"] = "040"
+    with pytest.raises(ValueError, match="conflito"):
+        criar_correcoes_cst_d190_lote(
+            p, cst="000", referencia="Classificacao fiscal conferida",
+            justificativa="Classificacao tributaria do tomador",
+        )
