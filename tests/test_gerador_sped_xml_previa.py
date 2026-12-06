@@ -217,3 +217,22 @@ def test_participante_nfe_preserva_endereco_do_xml_sem_inventar_outros_campos():
     sem_endereco = _participante(ET.fromstring("<dest><CPF>12345678901</CPF></dest>"))
     assert sem_endereco["END"] == ""
     assert sem_endereco["NUM"] == ""
+
+
+def test_indicadores_c100_extraidos_somente_quando_nfe_declara():
+    import xml.etree.ElementTree as ET
+    from src.sped.gerador_xml_previa import _indicadores_c100_xml
+    def verificar(xml: str):
+        return _indicadores_c100_xml(ET.fromstring(xml))
+    assert verificar("<infNFe><transp><modFrete>9</modFrete></transp>"
+                     "<pag><detPag><indPag>0</indPag><tPag>01</tPag></detPag></pag></infNFe>") == {
+                         "IND_FRT": "9", "IND_PGTO": "0"}
+    assert verificar("<infNFe><transp><modFrete>0</modFrete></transp>"
+                     "<pag><detPag><tPag>90</tPag></detPag></pag></infNFe>") == {
+                         "IND_FRT": "0", "IND_PGTO": "9"}
+    assert verificar("<infNFe><pag><detPag><tPag>03</tPag></detPag></pag></infNFe>") == {
+        "IND_FRT": "", "IND_PGTO": ""}
+    assert verificar("<infNFe><transp><modFrete>9</modFrete></transp>"
+                     "<pag><detPag><indPag>0</indPag><tPag>03</tPag></detPag>"
+                     "<detPag><indPag>1</indPag><tPag>15</tPag></detPag></pag></infNFe>") == {
+                         "IND_FRT": "9", "IND_PGTO": ""}
