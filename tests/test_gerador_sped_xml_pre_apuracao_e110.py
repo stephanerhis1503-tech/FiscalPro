@@ -88,3 +88,25 @@ def test_documento_invalido_nao_soma_como_debito():
     assert result.total_icms_c190_saidas_xml == "0.00"
     assert any("nao numerico" in p for p in result.pendencias)
     assert result.icms_a_recolher is None
+
+
+def test_candidato_debito_icms_do_lote_quando_c100_c190_conferem():
+    documentos = [
+        documento("1" * 44, 127, "71.50", [("6106", "71.50", "649.95")]),
+        documento("2" * 44, 161, "117.00", [("5106", "117.00", "649.95")]),
+    ]
+    resultado = montar_pre_apuracao_e110(previa(documentos))
+    assert resultado.icms_proprio_debito_candidato_lote == "188.50"
+    assert resultado.conciliacao_c100_c190_sem_divergencias is True
+    assert resultado.sugestao_e110_vl_tot_debitos is None
+    assert resultado.icms_a_recolher is None
+    assert resultado.apto_para_txt is False
+
+
+def test_sem_candidato_se_houver_divergencia_c100_c190():
+    p = previa([documento("1" * 44, 127, "15.60", [("6106", "10.00", "129.99")])],
+               resumo="10.00")
+    resultado = montar_pre_apuracao_e110(p)
+    assert resultado.icms_proprio_debito_candidato_lote is None
+    assert resultado.conciliacao_c100_c190_sem_divergencias is False
+    assert resultado.apto_para_txt is False
