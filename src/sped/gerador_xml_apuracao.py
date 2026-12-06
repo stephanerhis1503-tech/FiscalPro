@@ -46,6 +46,10 @@ class ConfirmacoesICMSXML:
     origem_cod_fin_efd: str | None = None
     efd_anterior_recepcionada: bool = False
     campos_e110_documentados: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Declaracoes independentes do E110, com fonte por CNPJ e competencia.
+    # O usuario precisa confirmar os DOIS fechamentos: transferencia e lote.
+    referencia_transferencia_revisada: str | None = None
+    referencia_documentos_conciliados: str | None = None
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"\d{14}", re.sub(r"\D", "", self.cnpj_empresa)):
@@ -84,6 +88,30 @@ class ConfirmacoesICMSXML:
         self.campos_e110_documentados[campo] = {
             "valor": numero, "referencia": referencia,
         }
+
+    def documentar_conciliacao_e110(self, tipo: str, referencia: str) -> None:
+        """Registra uma decisao expressa, nunca infere completude dos XMLs."""
+        if tipo not in {"TRANSFERENCIA", "DOCUMENTOS"}:
+            raise ValueError("Tipo de conciliacao E110 desconhecido")
+        if not isinstance(referencia, str):
+            raise ValueError("Informe a referencia documental da conciliacao E110")
+        referencia = referencia.strip()
+        if not 8 <= len(referencia) <= 200 or any(
+            ord(c) < 32 or c == "|" for c in referencia
+        ):
+            raise ValueError("Referencia de conciliacao E110 invalida")
+        if tipo == "TRANSFERENCIA":
+            self.referencia_transferencia_revisada = referencia
+        else:
+            self.referencia_documentos_conciliados = referencia
+
+    def remover_conciliacao_e110(self, tipo: str) -> None:
+        if tipo == "TRANSFERENCIA":
+            self.referencia_transferencia_revisada = None
+        elif tipo == "DOCUMENTOS":
+            self.referencia_documentos_conciliados = None
+        else:
+            raise ValueError("Tipo de conciliacao E110 desconhecido")
 
     def remover_campo_e110_documentado(self, campo: str) -> None:
         if campo not in CAMPOS_E110:
@@ -136,6 +164,12 @@ class ConfirmacoesICMSXML:
                 campo: dict(self.campos_e110_documentados[campo])
                 for campo in sorted(self.campos_e110_documentados)
             },
+            "revisao_transferencia_credito": {
+                "confirmado": True, "referencia": self.referencia_transferencia_revisada,
+            } if self.referencia_transferencia_revisada else None,
+            "conciliacao_documental": {
+                "confirmado": True, "referencia": self.referencia_documentos_conciliados,
+            } if self.referencia_documentos_conciliados else None,
             "comprovacao_documental": "PENDENTE",
             "observacao": (
                 "Credito zero na transferencia depende de conferir se houve "
