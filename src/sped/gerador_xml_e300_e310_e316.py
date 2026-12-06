@@ -246,8 +246,14 @@ def preparar_e300_e310_e316(
             "VL_RECOL_DIFAL", "DEB_ESP_DIFAL", "VL_RECOL_FCP", "DEB_ESP_FCP",
         )), ZERO)
         if total_obrigacoes != recolher:
-            apontar(uf, "E316_E310_DIVERGENTE",
-                    f"E316 soma R$ {total_obrigacoes:.2f} vs E310 R$ {recolher:.2f}.")
+            apontar(
+                uf, "E316_E310_DIVERGENTE",
+                f"UF {uf}: E310 DIFAL/FCP a recolher R$ {recolher:.2f}; "
+                f"E316 obrigacoes comprovadas R$ {total_obrigacoes:.2f}; "
+                f"diferenca R$ {recolher - total_obrigacoes:.2f}. "
+                "Conferir COD_OR, COD_REC, vencimento e valores das guias; "
+                "nao gerar E316 ficticio.",
+            )
         if indicador == "0" and any(
             numeros[campo] > ZERO for campo in (
                 "VL_TOT_DEBITOS_DIFAL", "VL_OUT_DEB_DIFAL", "VL_TOT_CREDITOS_DIFAL",
