@@ -18,7 +18,7 @@ CAMPOS_CORRIGIVEIS = {
         "CST_ICMS", "CFOP", "ALIQ_ICMS", "VL_OPR", "VL_BC_ICMS",
         "VL_ICMS", "VL_RED_BC",
     )),
-    "D100": frozenset(("TP_CTE", "COD_MUN_ORIG", "COD_MUN_DEST")),
+    "D100": frozenset(("TP_CTE", "COD_MUN_ORIG", "COD_MUN_DEST", "VL_BC_ICMS", "VL_ICMS")),
     "D190": frozenset((
         "CST_ICMS", "CFOP", "ALIQ_ICMS", "VL_OPR", "VL_BC_ICMS",
         "VL_ICMS", "VL_RED_BC",
