@@ -141,3 +141,83 @@ def test_e110_documentado_aparece_com_referencia_e_nao_apropria_cte():
     assert memoria["campos_documentados"] == ["VL_TOT_DEBITOS"]
     assert "DOCUMENTADO_A_CONFERIR" in formatar_checklist_e110_para_tela(memoria)
     assert not memoria["apto_pva"]
+
+
+def _base_documentada_e110():
+    from src.sped.gerador_xml_apuracao import CAMPOS_E110
+    base = {campo: {"valor": "0.00", "referencia": "Livro de apuracao novembro 2026"}
+            for campo in CAMPOS_E110}
+    base["VL_TOT_DEBITOS"]["valor"] = "188.50"
+    base["VL_TOT_CREDITOS"]["valor"] = "26.86"
+    return {
+        "cnpj_empresa": CNPJ,
+        "competencia": PERIODO,
+        "origem": "DECLARADO_PELO_USUARIO",
+        "saldo_credor_anterior_informado": "0.00",
+        "campos_e110_documentados": base,
+    }
+
+
+def test_e110_deriva_saldos_somente_com_duas_conciliacoes_e_11_campos():
+    import copy
+    declaracao = _base_documentada_e110()
+    antes = copy.deepcopy(declaracao)
+    parcial = montar_memoria_e110_rascunho(
+        confirmacoes=declaracao, memoria_documental={},
+        cnpj=CNPJ, competencia=PERIODO,
+    )
+    assert parcial["registro_e110_candidato"]["VL_ICMS_RECOLHER"] == ""
+    assert len(parcial["campos_pendentes"]) == 3
+    assert parcial["situacao_calculo"] == "SIMULACAO_PENDENTE"
+    declaracao.update({
+        "revisao_transferencia_credito": {
+            "confirmado": True, "referencia": "Analise de credito MG SP arquivada"
+        },
+        "conciliacao_documental": {
+            "confirmado": True, "referencia": "Conferencia de lotes e devolucoes"
+        },
+    })
+    completa = montar_memoria_e110_rascunho(
+        confirmacoes=declaracao, memoria_documental={},
+        cnpj=CNPJ, competencia=PERIODO,
+    )
+    assert completa["registro_e110_candidato"]["VL_SLD_APURADO"] == "161.64"
+    assert completa["registro_e110_candidato"]["VL_ICMS_RECOLHER"] == "161.64"
+    assert completa["registro_e110_candidato"]["VL_SLD_CREDOR_TRANSPORTAR"] == "0.00"
+    assert completa["campos_pendentes"] == []
+    assert len(completa["campos_derivados"]) == 3
+    assert "CALCULADO_DA_MEMORIA_CONFERIDA" in formatar_checklist_e110_para_tela(completa)
+    assert completa["apto_pva"] is False
+    assert antes["campos_e110_documentados"] == declaracao["campos_e110_documentados"]
+
+
+def test_e110_nao_deriva_se_um_campo_base_estiver_sem_prova():
+    declaracao = _base_documentada_e110()
+    declaracao["campos_e110_documentados"].pop("VL_TOT_CREDITOS")
+    declaracao.update({
+        "revisao_transferencia_credito": {
+            "confirmado": True, "referencia": "Revisao formal transferencia"
+        },
+        "conciliacao_documental": {
+            "confirmado": True, "referencia": "Conferencia documental completa"
+        },
+    })
+    memoria = montar_memoria_e110_rascunho(
+        confirmacoes=declaracao, memoria_documental={},
+        cnpj=CNPJ, competencia=PERIODO,
+    )
+    assert memoria["campos_derivados"] == []
+    assert memoria["registro_e110_candidato"]["VL_ICMS_RECOLHER"] == ""
+    assert "VL_TOT_CREDITOS" in memoria["campos_pendentes"]
+
+
+def test_e110_rejeita_conciliacao_declarada_sem_referencia():
+    declaracao = _base_documentada_e110()
+    declaracao["revisao_transferencia_credito"] = {
+        "confirmado": True, "referencia": ""
+    }
+    with pytest.raises(ValueError, match="referencia documental"):
+        montar_memoria_e110_rascunho(
+            confirmacoes=declaracao, memoria_documental={},
+            cnpj=CNPJ, competencia=PERIODO,
+        )
