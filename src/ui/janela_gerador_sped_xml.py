@@ -36,7 +36,7 @@ from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_a
 from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_previa_historica, formatar_auditoria_previa_historica)
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
 from src.sped.gerador_xml_triagem_pendencias import formatar_triagem_prioritaria_efd
-from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, aplicar_correcoes_cde, validar_correcoes_cde)
+from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, criar_correcoes_cst_d190_lote, aplicar_correcoes_cde, validar_correcoes_cde)
 from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
@@ -207,6 +207,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_cde = Frame(self, bg=COR_FUNDO)
         acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
+        ttk.Button(acoes_cde, text="CST 000 nos CT-e (confirmar lote)", command=self.confirmar_cst_d190_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_cde, text="Retirar ultima correcao C/D", command=self.retirar_correcao_cde).pack(side=LEFT, padx=(7, 0))
 
         ttk.Button(
@@ -612,6 +613,58 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.status_var.set("Correcao registrada apenas na memoria. Confira os bloqueios e a montagem.")
         except ValueError as exc:
             messagebox.showerror("Correcao C/D nao aplicada", str(exc), parent=self)
+
+    def confirmar_cst_d190_lote(self) -> None:
+        """Registra CST 000 informado pelo responsavel, chave a chave."""
+        try:
+            if self.previa is None:
+                raise ValueError("Gere a previa com os CT-e antes de confirmar CST")
+            dados = self._declaracoes_cde()
+            referencia = simpledialog.askstring(
+                "CST D190 dos CT-e",
+                "Referencia da classificacao fiscal CST 000 (8 a 200 caracteres):",
+                parent=self,
+            )
+            if referencia is None:
+                return
+            justificativa = (
+                "CST 000 confirmado para os CT-e da Rota pelo responsavel fiscal"
+            )
+            itens = criar_correcoes_cst_d190_lote(
+                _dados(self.previa), cst="000",
+                referencia=referencia, justificativa=justificativa,
+            )
+            existentes = {
+                (x["registro"], x["chave"], x["indice"], x["campo"])
+                for x in dados["itens"]
+            }
+            itens = [
+                x for x in itens
+                if (x["registro"], x["chave"], x["indice"], x["campo"]) not in existentes
+            ]
+            if not itens:
+                self.status_var.set("CST D190 ja documentado; nenhuma correcao nova.")
+                return
+            if not messagebox.askyesno(
+                "Confirmar CST 000 por lote",
+                f"Aplicar CST 000 a {len(itens)} D190 dos CT-e carregados?\\n"
+                "Nao altera XML nem confirma credito/base/reducao de ICMS.\\n"
+                "Somente memoria de teste, sem transmissao.",
+                default="no", parent=self,
+            ):
+                return
+            proposta = {**dados, "itens": [*dados["itens"], *itens]}
+            validar_correcoes_cde(
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                declaracoes=proposta,
+            )
+            dados.update(proposta)
+            self._atualizar_auditoria_cde()
+            self.status_var.set(
+                f"CST 000 documentado em {len(itens)} D190; ICMS e base pendentes."
+            )
+        except ValueError as exc:
+            messagebox.showerror("CST D190 nao aplicado", str(exc), parent=self)
 
     def retirar_correcao_cde(self) -> None:
         try:
