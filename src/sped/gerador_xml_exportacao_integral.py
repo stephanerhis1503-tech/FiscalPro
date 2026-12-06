@@ -134,6 +134,76 @@ def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
     return "\n".join(linhas)
 
 
+
+def salvar_txt_teste_pva(previa: object, destino: str | Path) -> tuple[Path, Path]:
+    """Exporta SOMENTE a estrutura candidata para testar importacao no PVA.
+
+    Um arquivo importavel no PVA nao e um arquivo fiscalmente correto:
+    os campos sem evidencia permanecem vazios, e os erros do PVA devem
+    orientar as correcoes. Nao libera assinatura nem transmissao.
+    """
+    caminho = Path(destino)
+    if caminho.suffix.lower() != ".txt":
+        raise ValueError("Arquivo de teste PVA deve ter extensao .txt")
+    if not caminho.stem.upper().startswith("TESTE_PVA_NAO_TRANSMITIR_"):
+        raise ValueError(
+            "Por seguranca, use nome iniciado por TESTE_PVA_NAO_TRANSMITIR_"
+        )
+    relatorio = preparar_exportacao_integral(previa)
+    montagem = diagnosticar_montagem_integrada(previa)
+    linhas = list(montagem.get("_registros_candidatos_internos") or ())
+    if not linhas:
+        raise ValueError(
+            "Estrutura integral ainda nao montada. Revise aplicabilidade "
+            "B/G/H/K/1 e registros exigidos antes do teste no PVA."
+        )
+    estrutural = diagnosticar_estrutura_efd(linhas)
+    if estrutural["total_achados"]:
+        raise ValueError(
+            "Estrutura de blocos e totalizadores ainda tem "
+            f"{estrutural['total_achados']} inconsistencia(s)."
+        )
+    if not all(
+        isinstance(linha, str) and linha.startswith("|")
+        and linha.endswith("|") and "\n" not in linha and "\r" not in linha
+        for linha in linhas
+    ):
+        raise ValueError("Linhas do arquivo para PVA com formato invalido")
+    # O manual da EFD utiliza ASCII/ISO-8859-1. Nao trocar caracteres
+    # fiscais silenciosamente: se houver caractere incompatível, exigir
+    # revisao do cadastro na origem.
+    try:
+        conteudo = ("\r\n".join(linhas) + "\r\n").encode("iso-8859-1")
+    except UnicodeEncodeError as exc:
+        raise ValueError(
+            "Descricao com caracteres incompativeis com ISO-8859-1; "
+            "revise o cadastro antes do teste no PVA."
+        ) from exc
+
+    apontamentos = [
+        "FISCALPRO - ARQUIVO EXCLUSIVAMENTE PARA IMPORTACAO E TESTE NO PVA",
+        f"CNPJ {relatorio['cnpj']} | {relatorio['competencia']} | UF {relatorio['uf']}",
+        f"Linhas no TXT de teste: {len(linhas)}",
+        f"Pendencias tecnicas (incluindo duplicidades): {relatorio['total_pendencias']}",
+        "NAO ASSINAR. NAO TRANSMITIR. NENHUM CREDITO OU SALDO FOI HOMOLOGADO.",
+        "Os campos incompletos permanecem em branco; resultado no PVA "
+        "nao comprova correção tributaria.",
+        "Importe, tente validar e salve o relatorio de erros e advertencias.",
+        "PVA pode rejeitar o arquivo antes de qualquer validacao fiscal.",
+        "",
+        formatar_pre_validacao_integral(relatorio),
+    ]
+    anexo = caminho.with_name(caminho.stem + "_PENDENCIAS.txt")
+    if anexo == caminho:
+        raise ValueError("Arquivo de pendencias deve ter nome distinto do TXT")
+    # O checklist fica FORA do TXT do PVA; comentarios dentro do SPED
+    # invalidariam o formato exigido pelo programa.
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    anexo.write_text("\n".join(apontamentos) + "\n", encoding="utf-8")
+    caminho.write_bytes(conteudo)
+    return caminho, anexo
+
+
 def salvar_txt_efd_definitiva(previa: object, destino: str | Path) -> Path:
     """Bloqueia gravacao de arquivo com aparencia de EFD valida."""
     relatorio = preparar_exportacao_integral(previa)
