@@ -252,6 +252,21 @@ def formatar_painel_e111_e116(memoria: Mapping[str, object]) -> str:
         f"Obrigacoes E116: {len(confirmados_e116)} candidato(s); {len(rascunhos_e116)} em edicao.",
         "Revisao de ajustes: " + ("DECLARADA" if memoria.get("revisao_ajustes_declarada") else "PENDENTE"),
         "Revisao de obrigacoes: " + ("DECLARADA" if memoria.get("revisao_obrigacoes_declarada") else "PENDENTE"),
+        "Conciliacao E110 x E116:",
+        "  E110 a recolher + debito especial: " + (
+            "R$ " + str((memoria.get("conciliacao_e116") or {}).get("total_e110"))
+            if (memoria.get("conciliacao_e116") or {}).get("total_e110") is not None
+            else "NAO CONFERIDO"
+        ),
+        "  Soma das obrigacoes E116 documentadas: R$ " + str(
+            (memoria.get("conciliacao_e116") or {}).get("total_e116") or "0.00"
+        ),
+        "  Diferenca pendente: " + (
+            "R$ " + str((memoria.get("conciliacao_e116") or {}).get("diferenca"))
+            if (memoria.get("conciliacao_e116") or {}).get("diferenca") is not None
+            else "NAO CALCULADA"
+        ),
+        "Nao atribuir COD_REC, COD_OR ou vencimento sem documento fiscal.",
         "",
         "Pendencias de conferencia:",
     ]
