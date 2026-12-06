@@ -170,6 +170,46 @@ def montar_memoria_e110_rascunho(
     if credito_cte is not None:
         credito_cte = _confirmar_valor(credito_cte, "Credito potencial de CT-e")
 
+    # Tres saldos derivados da apuracao nao devem ser digitados. Eles
+    # somente entram no registro candidato quando os 11 campos BASE possuem
+    # referencia e as duas reconciliacoes especificas foram declaradas.
+    # Antes disso, a simulacao permanece interna: sem imposto final.
+    from src.sped.gerador_xml_apuracao import conferir_apuracao_icms
+    revisao_transferencia = dados.get("revisao_transferencia_credito")
+    conciliacao_documental = dados.get("conciliacao_documental")
+
+    def confirmado(grupo: object, nome: str) -> bool:
+        if grupo is None:
+            return False
+        if not isinstance(grupo, Mapping):
+            raise ValueError(f"{nome}: declaracao invalida")
+        referencia = grupo.get("referencia")
+        if grupo.get("confirmado") is not True or not isinstance(referencia, str):
+            raise ValueError(f"{nome}: confirmacao documental invalida")
+        if not 8 <= len(referencia.strip()) <= 200 or any(
+            ord(char) < 32 or char == "|" for char in referencia
+        ):
+            raise ValueError(f"{nome}: referencia documental invalida")
+        return True
+
+    transferencia_revisada = confirmado(revisao_transferencia, "Transferencia E110")
+    documentos_conciliados = confirmado(conciliacao_documental, "Documentos E110")
+    campos_base = {
+        campo: e110[campo] for campo in CAMPOS_E110 if campo in referencias_documentais
+    }
+    conferencia = conferir_apuracao_icms(
+        campos_base, set(referencias_documentais),
+        transferencia_credito_revisada=transferencia_revisada,
+        documentos_conciliados=documentos_conciliados,
+    )
+    saldo_derivado = {}
+    if conferencia.situacao == "MEMORIA_CONFERIDA":
+        saldo_derivado = {
+            "VL_SLD_APURADO": conferencia.saldo_apurado,
+            "VL_ICMS_RECOLHER": conferencia.icms_a_recolher,
+            "VL_SLD_CREDOR_TRANSPORTAR": conferencia.saldo_credor_transportar,
+        }
+        e110.update(saldo_derivado)
     pendentes = [campo for campo in CAMPOS_E110_SAIDA if not e110[campo]]
     return {
         "registro_e110_candidato": e110,
@@ -178,10 +218,18 @@ def montar_memoria_e110_rascunho(
         "checklist_conferencia_e110": checklist_e110(e110),
         "referencias_documentais": referencias_documentais,
         "campos_documentados": sorted(referencias_documentais),
+        "campos_derivados": sorted(saldo_derivado),
+        "situacao_calculo": conferencia.situacao,
+        "revisao_transferencia_documentada": transferencia_revisada,
+        "conciliacao_documental_confirmada": documentos_conciliados,
         "icms_saida_xml_para_conferencia": icms_documental,
         "credito_cte_potencial_nao_apropriado": credito_cte,
         "periodicidade": "MENSAL_PRELIMINAR_A_CONFERIR",
-        "situacao": "RASCUNHO_APURACAO_INCOMPLETA",
+        "situacao": (
+            "APURACAO_DOCUMENTADA_CANDIDATA_PVA"
+            if conferencia.situacao == "MEMORIA_CONFERIDA"
+            else "RASCUNHO_APURACAO_INCOMPLETA"
+        ),
         "apto_pva": False,
         "apto_transmitir": False,
     }
