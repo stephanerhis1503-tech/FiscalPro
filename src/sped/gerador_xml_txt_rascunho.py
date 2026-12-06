@@ -192,6 +192,40 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
     )
     for campo in memoria["campos_pendentes"]:
         faltantes[f"E110.{campo}"] = 1
+    # Campos requeridos pelo PVA vistos no primeiro teste real de 11/2026.
+    # Apenas diagnosticar: XML NF-e pode nao conter endereco ou indicador
+    # EFD de pagamento/frete confirmado. Jamais preencher dados ficticios.
+    for participante in p.get("participantes_0150") or []:
+        if not isinstance(participante, Mapping):
+            continue
+        for campo in ("END",):
+            valor = participante.get(campo)
+            if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
+                nome = f"0150.{campo}"
+                faltantes[nome] = faltantes.get(nome, 0) + 1
+    for documento in documentos:
+        c100 = documento.get("c100") or {}
+        for campo in ("IND_PGTO", "IND_FRT"):
+            valor = c100.get(campo)
+            if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
+                nome = f"C100.{campo}"
+                faltantes[nome] = faltantes.get(nome, 0) + 1
+                detalhes_analiticos.append({
+                    "registro": "C100", "chave_documento": str(documento.get("chave", "")),
+                    "campo": campo, "motivo": "OBRIGATORIO_PVA_NAO_INFORMADO",
+                })
+    for transporte in transportes:
+        if not isinstance(transporte, Mapping):
+            continue
+        d100 = transporte.get("d100") or {}
+        valor = d100.get("IND_FRT")
+        if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
+            nome = "D100.IND_FRT"
+            faltantes[nome] = faltantes.get(nome, 0) + 1
+            detalhes_analiticos.append({
+                "registro": "D100", "chave_documento": str(transporte.get("chave", "")),
+                "campo": "IND_FRT", "motivo": "OBRIGATORIO_PVA_NAO_INFORMADO",
+            })
     d190_criticos = ("CST_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC")
     for documento in documentos:
         for analitico in documento.get("c190") or []:
