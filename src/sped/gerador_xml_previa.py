@@ -116,6 +116,30 @@ def _participante(no: ET.Element | None) -> dict[str, str]:
     }
 
 
+def _indicadores_c100_xml(inf: ET.Element) -> dict[str, str]:
+    """Aproveita apenas indicadores explicitamente presentes na NF-e.
+
+    modFrete tem a mesma tabela do C100 desde 2018. indPag=0/1 so
+    identifica vista/prazo quando existe e e uniforme nos pagamentos.
+    tPag identifica o meio de pagamento, nao a condicao vista/prazo.
+    """
+    modalidade = _campo(inf, "transp/modFrete")
+    frete = modalidade if modalidade in {"0", "1", "2", "3", "4", "9"} else ""
+    indicadores = [
+        (no.text or "").strip()
+        for no in inf.findall("pag/detPag/indPag")
+    ]
+    # Algumas NF-e antigas usavam indPag diretamente dentro de pag.
+    if not indicadores:
+        indicadores = [
+            (no.text or "").strip() for no in inf.findall("pag/indPag")
+        ]
+    pagamento = indicadores[0] if indicadores and all(
+        valor == indicadores[0] for valor in indicadores
+    ) and indicadores[0] in {"0", "1"} else ""
+    return {"IND_FRT": frete, "IND_PGTO": pagamento}
+
+
 def _imposto_item(det: ET.Element) -> dict[str, str]:
     icms = det.find("imposto/ICMS")
     ic = next(iter(icms), None) if icms is not None else None
@@ -366,6 +390,7 @@ def montar_previa_sped_xml(
                 "DT_E_S": _data_sped(doc.data_entrada_efetiva) if entrada and doc.data_entrada_efetiva else (
                     _data_sped(_campo(ide, "dhSaiEnt")) if not entrada and _campo(ide, "dhSaiEnt") else ""
                 ),
+                **_indicadores_c100_xml(inf),
                 "VL_DOC": _moeda(v_nf),
                 "VL_DESC": _moeda(_valor(_campo(total, "vDesc"))),
                 "VL_MERC": _moeda(_valor(_campo(total, "vProd"))),
