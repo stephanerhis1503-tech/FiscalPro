@@ -104,6 +104,22 @@ def analisar_aplicabilidade_blocos(
             ord(c) < 32 or c in "|<>" for c in referencia
         ):
             raise ValueError(f"Bloco {bloco}: referencia documental invalida")
+        if bloco == "1":
+            # Os indicadores S/N nao podem ser deduzidos da situacao geral.
+            # 1010 e exigido mesmo sem demais registros do Bloco 1.
+            from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+            indicadores = item.get("indicadores_1010") or {}
+            if not isinstance(indicadores, Mapping):
+                raise ValueError("Bloco 1: indicadores 1010 invalidos")
+            if indicadores and (
+                set(indicadores) != set(CAMPOS_1010)
+                or any(indicadores[c] not in ("S", "N") for c in CAMPOS_1010)
+            ):
+                raise ValueError("1010 exige 13 respostas S/N completas")
+            if situacao == "SEM_REGISTROS_ADICIONAIS" and any(
+                v == "S" for v in indicadores.values()
+            ):
+                raise ValueError("Bloco 1 sem adicionais conflita com 1010=S")
         exige = situacao == SITUACOES_POR_BLOCO[bloco][1]
         if exige:
             com_registros.append(bloco)
