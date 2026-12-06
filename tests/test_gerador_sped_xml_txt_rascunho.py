@@ -180,7 +180,7 @@ def test_prechecagem_conta_vl_red_bc_somente_com_cst_reducao():
     dados = previa()
     diagnostico = diagnosticar_campos_txt_rascunho(dados)
     assert diagnostico["campos_a_conferir"]["C190.VL_RED_BC"] == 2
-    assert "D190.VL_RED_BC" not in diagnostico["campos_a_conferir"]
+    assert diagnostico["campos_a_conferir"]["D190.VL_RED_BC"] == 1
     assert diagnostico["apto_pva"] is False
     dados["transportes_d100"][0]["d190"][0]["CST_ICMS"] = "020"
     reduzido = diagnosticar_campos_txt_rascunho(dados)
