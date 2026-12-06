@@ -316,7 +316,9 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
     necessario(e110, tuple(CAMPOS_E110_SAIDA), "E110", "")
     monetario(e110, tuple(CAMPOS_E110_SAIDA), "E110", "")
     for campo, valor in e110.items():
-        if not _ausente(valor) and campo not in memoria["campos_documentados"] and campo != "VL_SLD_CREDOR_ANT":
+        if not _ausente(valor) and campo not in memoria["campos_documentados"]
+                and campo not in memoria["campos_derivados"]
+                and campo != "VL_SLD_CREDOR_ANT":
             anotar("E110", "CAMPO_SEM_EVIDENCIA", "", campo,
                    "Valor declarado sem referencia fiscal individual.",
                    "REVISAO")
