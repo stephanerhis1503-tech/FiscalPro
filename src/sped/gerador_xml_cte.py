@@ -165,6 +165,21 @@ def criar_previa_cte(
     })
     protocolo = _campo(raiz.find(".//protCTe/infProt"), "cStat")
     situacao = "00" if protocolo in {"100", "150"} else "REVISAR"
+    # D100.IND_FRT (Guia EFD): 1 = frete por conta do
+    # destinatario/remetente. O tomador identificado no CT-e e quem
+    # contrata e arca com a prestacao. Para toma4/exped/receb ou
+    # divergencias de papel, nao presumir o indicador fiscal.
+    indicador_frete = ""
+    if (
+        documento.direcao == "ENTRADA"
+        and documento.tomador_papel in {"rem", "dest"}
+        and documento.tomador_cnpj
+        and documento.tomador_cnpj == (
+            _campo(inf.find(documento.tomador_papel), "CNPJ")
+            or _campo(inf.find(documento.tomador_papel), "CPF")
+        )
+    ):
+        indicador_frete = "1"
     d100 = {
         "REG": "D100",
         "IND_OPER": "0" if documento.direcao == "ENTRADA" else "1",
@@ -178,6 +193,7 @@ def criar_previa_cte(
         "COD_MUN_DEST": municipio_fim,
         "DT_A_P": _data_emissao(documento.data_entrada_efetiva) if documento.data_entrada_efetiva else "",
         "VL_DOC": valor_total,
+        "IND_FRT": indicador_frete,
         "VL_BC_ICMS": "REVISAR_CREDITO",
         "VL_ICMS": "REVISAR_CREDITO",
         "VL_SERV": valor_total,
