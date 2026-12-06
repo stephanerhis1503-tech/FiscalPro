@@ -77,3 +77,31 @@ def test_linhas_incompletas_fiscais_bloqueiam():
     )
     assert r["registros_candidatos"] == []
     assert r["diagnostico_estrutura"]["total_achados"] >= 1
+
+
+def test_bloco_1_gera_1010_somente_com_treze_indicadores_documentados():
+    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+    d = declaracoes()
+    d["blocos"]["1"]["indicadores_1010"] = {campo: "N" for campo in CAMPOS_1010}
+    r = montar_blocos_auxiliares_candidatos(
+        cnpj=CNPJ, competencia=MES, uf="SP", declaracoes=d,
+    )
+    assert r["blocos_candidatos"]["1"] == [
+        "|1001|0|",
+        "|1010|" + "|".join(["N"] * 13) + "|",
+        "|1990|3|",
+    ]
+    m = memorizar_estrutura_complementar(
+        blocos_fiscais(), cnpj=CNPJ, competencia=MES, uf="SP", declaracoes=d,
+    )
+    assert any(linha.startswith("|1010|") for linha in m["registros_candidatos"])
+    assert m["diagnostico_estrutura"]["total_achados"] == 0
+
+
+def test_bloco_1_1010_sem_confirmacao_nao_inventa_respostas():
+    d = declaracoes()
+    r = montar_blocos_auxiliares_candidatos(
+        cnpj=CNPJ, competencia=MES, uf="SP", declaracoes=d,
+    )
+    assert r["blocos_candidatos"]["1"] == ["|1001|1|", "|1990|2|"]
+    assert not any("|1010|" in linha for linha in r["blocos_candidatos"]["1"])
