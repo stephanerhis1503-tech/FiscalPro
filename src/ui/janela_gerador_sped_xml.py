@@ -1601,10 +1601,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             confirmacoes = self._obter_confirmacoes()
             escolha = simpledialog.askstring(
                 "Conciliar E110",
-                "Qual revisao foi concluida?\\n"
-                "1 = Creditos da transferencia MG/SP conferidos\\n"
-                "2 = NF-e/CT-e, devolucoes, referencias e fretes conciliados\\n"
-                "3 = Retirar revisao de transferencia\\n"
+                "Qual revisao foi concluida?\n"
+                "1 = Creditos da transferencia MG/SP conferidos\n"
+                "2 = NF-e/CT-e, devolucoes, referencias e fretes conciliados\n"
+                "3 = Retirar revisao de transferencia\n"
                 "4 = Retirar revisao de documentos",
                 parent=self,
             )
@@ -1625,7 +1625,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             else:
                 referencia = simpledialog.askstring(
                     "Evidencia da conciliacao E110",
-                    "Informe a referencia documental conferida (8 a 200 caracteres).\\n"
+                    "Informe a referencia documental conferida (8 a 200 caracteres).\n"
                     "Nao informe dados pessoais sensiveis ou senhas.",
                     parent=self,
                 )
@@ -1633,10 +1633,10 @@ class JanelaGeradorSPEDXML(Toplevel):
                     return
                 if not messagebox.askyesno(
                     "Confirmar revisao documental",
-                    f"CNPJ: {confirmacoes.cnpj_empresa}\\n"
-                    f"Competencia: {confirmacoes.competencia}\\n"
-                    f"Conferencia: {tipo}\\n\\n"
-                    "A revisao dos documentos foi realmente concluida e comprovada?\\n"
+                    f"CNPJ: {confirmacoes.cnpj_empresa}\n"
+                    f"Competencia: {confirmacoes.competencia}\n"
+                    f"Conferencia: {tipo}\n\n"
+                    "A revisao dos documentos foi realmente concluida e comprovada?\n"
                     "Nenhuma resposta autoriza credito ou liberacao do TXT.",
                     default="no", parent=self,
                 ):
