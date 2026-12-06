@@ -272,3 +272,28 @@ def test_retomada_recusa_correcao_sem_documentacao(tmp_path: Path):
     }
     with pytest.raises(ValueError, match="confirmacao documental"):
         carregar_estado_teste(escrever(tmp_path, payload))
+
+
+def test_retomada_preserva_duas_conciliacoes_e110(tmp_path: Path):
+    payload = base()
+    payload["confirmacoes_apuracao"]["origem"] = "DECLARADO_PELO_USUARIO"
+    payload["confirmacoes_apuracao"]["revisao_transferencia_credito"] = {
+        "confirmado": True, "referencia": "Conferencia credito transferencia"
+    }
+    payload["confirmacoes_apuracao"]["conciliacao_documental"] = {
+        "confirmado": True, "referencia": "Conferencia das NF e CT-e"
+    }
+    estado = carregar_estado_teste(escrever(tmp_path, payload))
+    declaracao = estado.confirmacoes.como_dict()
+    assert declaracao["revisao_transferencia_credito"]["confirmado"] is True
+    assert declaracao["conciliacao_documental"]["confirmado"] is True
+    assert declaracao["apto_gerar_efd"] is False
+
+
+def test_retomada_rejeita_flag_solto_de_conciliacao_e110(tmp_path: Path):
+    payload = base()
+    payload["confirmacoes_apuracao"]["revisao_transferencia_credito"] = {
+        "confirmado": True, "referencia": ""
+    }
+    with pytest.raises(ValueError, match="referencia"):
+        carregar_estado_teste(escrever(tmp_path, payload))
