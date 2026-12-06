@@ -191,3 +191,50 @@ def test_periodo_faturamento_nao_vaza_entre_envios(tmp_path):
     assert resultado["nfes_sem_cte"][0]["periodos_faturamento_ml"] == ["2026-12"]
     assert resultado["ctes"][0]["periodos_faturamento_ml"] == []
     assert resultado["credito_icms_apropriado"] is None
+
+
+def test_cobertura_full_conta_envios_sem_confundir_com_nfe(tmp_path):
+    arquivo = arquivo_ml(tmp_path)
+    rel = ler_envios_conciliacao_ml(arquivo)
+    from src.sped.gerador_xml_frete_ml import resumir_cobertura_vendas_full
+    p = previa()
+    resultado = resumir_cobertura_vendas_full(p, rel)
+    assert resultado["nfes_saida_xml"] == 2
+    assert resultado["envios_pagos_relatorio"] == 2
+    assert resultado["envios_com_nfe_vinculada"] == 2
+    assert resultado["envios_sem_nfe_vinculada_no_lote"] == 0
+    assert resultado["cobertura_fiscal_completa_confirmada"] is False
+    assert resultado["apto_transmitir"] is False
+
+
+def test_cobertura_full_detecta_id_sem_nfe_sem_inventar_documento(tmp_path):
+    rel = ler_envios_conciliacao_ml(arquivo_ml(tmp_path))
+    from src.sped.gerador_xml_frete_ml import resumir_cobertura_vendas_full
+    p = previa(sem_id=True)
+    antes = dict(p.transportes_d100[0].d100)
+    resultado = resumir_cobertura_vendas_full(p, rel)
+    assert resultado["envios_sem_nfe_vinculada_no_lote"] == 1
+    assert resultado["nfes_sem_id_envio"] == 1
+    assert resultado["ids_envios_sem_nfe_vinculada"] == ["48628010769"]
+    assert resultado["cnpj_conta_ml_confirmado"] is False
+    assert p.transportes_d100[0].d100 == antes
+
+
+def test_cobertura_full_identifica_multiplas_nfe_por_envio(tmp_path):
+    rel = ler_envios_conciliacao_ml(arquivo_ml(tmp_path))
+    from src.sped.gerador_xml_frete_ml import resumir_cobertura_vendas_full
+    p = previa()
+    p.documentos[1].ids_envio_ml = ["48673571926"]
+    resultado = resumir_cobertura_vendas_full(p, rel)
+    assert resultado["envios_vinculados_multiplas_nfes"] == 1
+    assert resultado["envios_com_nfe_vinculada"] == 1
+    assert resultado["envios_sem_nfe_vinculada_no_lote"] == 1
+
+
+def test_painel_conciliacao_inclui_cobertura_full_nao_homologada(tmp_path):
+    resultado = conciliar_fretes_ml(previa(), arquivo_ml(tmp_path))
+    painel = formatar_painel_fretes_ml(resultado)
+    assert "COBERTURA DAS VENDAS FULL" in painel
+    assert "Envios pagos no relatorio: 2" in painel
+    assert "Nao usar totais de envio como base de calculo de ICMS" in painel
+    assert resultado["credito_icms_apropriado"] is None
