@@ -259,11 +259,11 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
                     # auditoria fiscal C/D/E, nao como falta de campo.
                     continue
                 if chave == "VL_RED_BC":
-                    # A reducao e condicional ao CST: nao inferir que o
-                    # campo deveria ser preenchido em todos os CT-e.
-                    cst = str(analitico.get("CST_ICMS") or "")
-                    if cst not in ("020", "070"):
-                        continue
+                    # O PVA do lote 11/2026 exigiu a POSICAO 8 em todos
+                    # os 9 D190, inclusive quando o CST estava vazio.
+                    # A obrigatoriedade de informar a POSICAO nao prova
+                    # reducao de base ou autoriza preencher zero sem exame.
+                    pass
                 valor = analitico.get(chave)
                 if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
                     nome = f"D190.{chave}"
