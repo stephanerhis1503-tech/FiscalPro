@@ -31,7 +31,7 @@ from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bl
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
-from src.sped.gerador_xml_exportacao_integral import preparar_exportacao_integral, formatar_pre_validacao_integral
+from src.sped.gerador_xml_exportacao_integral import preparar_exportacao_integral, formatar_pre_validacao_integral, salvar_txt_teste_pva
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
 from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_previa_historica, formatar_auditoria_previa_historica)
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
@@ -252,7 +252,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_exportacao = Frame(self, bg=COR_FUNDO)
         acoes_exportacao.pack(fill=X, padx=12, pady=(3, 3))
         self.btn_txt = ttk.Button(
-            acoes_exportacao, text="Exportar TXT DE TESTE (nao transmitir)",
+            acoes_exportacao, text="Gerar TXT para teste no PVA (nao transmitir)",
             command=self.exportar_txt_teste, state="disabled",
         )
         self.btn_txt.pack(side=LEFT)
@@ -263,7 +263,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_exportar.pack(side=LEFT, padx=(7, 0))
         ttk.Label(
             acoes_exportacao,
-            text="TXT experimental: apenas para conferencia, nao usar no PVA.",
+            text="TXT de teste: importar e validar no PVA; NAO assinar ou transmitir.",
         ).pack(side=LEFT, padx=(12, 0))
 
         ttk.Label(
@@ -1937,41 +1937,58 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.gerar_previa()
 
     def exportar_txt_teste(self) -> None:
-        """Exporta somente rascunho nao importavel: NUNCA EFD pronta para PVA."""
+        """Gera arquivo de teste importavel no PVA, nao transmissivel."""
         if self.previa is None:
             messagebox.showwarning("Sem previa", "Gere a previa antes de exportar.", parent=self)
             return
+        try:
+            relatorio = preparar_exportacao_integral(self.previa)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            messagebox.showerror("Fechamento invalido", str(exc), parent=self)
+            return
+        if not relatorio["estruturalmente_montado"]:
+            messagebox.showwarning(
+                "Estrutura integral incompleta",
+                "Blocos ou registros complementares nao foram montados. "
+                "Abra Conferir fechamento para TXT antes de testar no PVA.",
+                parent=self,
+            )
+            return
         if not messagebox.askyesno(
-            "TXT experimental — NAO TRANSMITIR",
-            "Este arquivo e um RASCUNHO dos blocos 0/C/D/E, nao uma EFD completa.\\n\\n"
-            "E110 e preliminar; faltam apuracao completa, encerramentos e validacao fiscal.\\n"
-            "O arquivo possui linhas de aviso e nao pode ser importado no PVA.\\n\\n"
-            "Deseja exportar apenas para conferencia e desenvolvimento?",
+            "TXT de TESTE para PVA - NAO TRANSMITIR",
+            "Este TXT contem os blocos e totalizadores 0 a 9, mas AINDA "
+            "TEM PENDENCIAS TRIBUTARIAS.\\n\\n"
+            f"Ocorrencias tecnicas: {relatorio['total_pendencias']}.\\n"
+            "Sera gerado um TXT apenas com linhas SPED e um relatorio separado.\\n\\n"
+            "Importe o TXT no PVA SOMENTE para obter a lista de erros.\\n"
+            "NAO ASSINE, NAO TRANSMITA e NAO trate um eventual sucesso "
+            "estrutural como homologacao fiscal. Deseja gerar?",
             icon="warning", default="no", parent=self,
         ):
             return
         padrao = (
-            f"FISCALPRO_RASCUNHO_NAO_TRANSMITIR_{self.previa.cnpj}_"
+            f"TESTE_PVA_NAO_TRANSMITIR_{self.previa.cnpj}_"
             f"{self.previa.competencia.replace('/', '-')}.txt"
         )
         destino = filedialog.asksaveasfilename(
-            parent=self, title="Salvar rascunho TXT - NAO TRANSMITIR",
+            parent=self, title="Salvar TXT apenas para teste no PVA",
             defaultextension=".txt", initialfile=padrao,
-            filetypes=[("TXT de rascunho", "*.txt")],
+            filetypes=[("TXT para diagnostico PVA", "*.txt")],
         )
         if not destino:
             return
         try:
-            salvo = salvar_rascunho_txt(self.previa, destino)
-        except (ValueError, OSError, KeyError) as exc:
-            messagebox.showerror("Erro ao exportar rascunho", str(exc), parent=self)
+            salvo, checklist = salvar_txt_teste_pva(self.previa, destino)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            messagebox.showerror("Erro ao gerar TXT de teste PVA", str(exc), parent=self)
             return
-        self.status_var.set(f"Rascunho de teste: {salvo}")
+        self.status_var.set("TXT para diagnostico no PVA gerado; NAO transmitir.")
         messagebox.showinfo(
-            "Rascunho exportado",
-            f"Arquivo salvo em:\\n{salvo}\\n\\n"
-            "NAO importar no PVA, assinar ou transmitir. "
-            "Os campos fiscais e blocos ainda precisam ser completados.",
+            "Teste no PVA",
+            f"Arquivo para importar no PVA:\\n{salvo}\\n\\n"
+            f"Pendencias em separado:\\n{checklist}\\n\\n"
+            "Abra o TXT no PVA, execute a validacao e exporte os erros. "
+            "NAO ASSINE E NAO TRANSMITA.",
             parent=self,
         )
 
