@@ -64,12 +64,35 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
     # Sao necessarias verificacoes oficiais antes de permitir exportacao
     # como EFD completa, inclusive regras estaduais e eventos.
     por_grupo = Counter(b["grupo"] for b in bloqueios)
+    linhas_fiscais = montagem.get("linhas_blocos_fiscais") or {}
+    # Mostrar progresso verdadeiro: 0 linhas de EFD integral nao significa
+    # que a montagem dos blocos 0/C/D/E foi perdida.
+    total_fiscais = sum(int(linhas_fiscais.get(x, 0)) for x in ("0", "C", "D", "E"))
+    grupos_prioridade = {
+        "DOCUMENTOS": ("CONCILIACAO_EXTERNA_PENDENTE",),
+        "CTE_TRIBUTACAO": ("D190", "D100/D190"),
+        "E110_APURACAO": ("E110",),
+        "DIFAL": ("C101/E300", "E300/E310/E316", "DIFAL/FCP"),
+        "BLOCOS": ("B/G/H/K/1", "0/9", "ESTRUTURA"),
+        "CADASTRO": ("0200", "0150", "0190"),
+        "AJUSTES_E": ("E111", "E116", "E110/E111", "E110/E116"),
+    }
+    resumo_pendencias = {}
+    for categoria, grupos in grupos_prioridade.items():
+        if categoria == "DOCUMENTOS":
+            qtd = sum(x["codigo"] in grupos for x in bloqueios)
+        else:
+            qtd = sum(x["grupo"] in grupos for x in bloqueios)
+        resumo_pendencias[categoria] = qtd
     return {
         "tipo": "PRE_VALIDACAO_EXPORTACAO_INTEGRAL_NAO_HOMOLOGADA",
         "cnpj": str(dados["cnpj"]),
         "competencia": str(dados["competencia"]),
         "uf": str(dados["uf"]),
         "linhas_estruturais_candidatas": len(linhas),
+        "linhas_fiscais_parciais": total_fiscais,
+        "linhas_fiscais_por_bloco": dict(linhas_fiscais),
+        "resumo_frentes": resumo_pendencias,
         "tipos_registros": dict(sorted(Counter(
             linha.split("|")[1] for linha in linhas
         ).items())),
@@ -84,30 +107,30 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
 
 
 def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
-    """Checklist em ordem de execucao, sem imprimir dados pessoais."""
+    """Resumo acionavel sem repetir 80 linhas de apontamentos por campo."""
+    frentes = relatorio.get("resumo_frentes") or {}
     linhas = [
         "GERADOR SPED FISCAL - FECHAMENTO DA EXPORTACAO",
         f"CNPJ {relatorio['cnpj']} | {relatorio['competencia']} | UF {relatorio['uf']}",
-        f"Linhas estruturais candidatas: {relatorio['linhas_estruturais_candidatas']}",
-        f"Pendencias para TXT definitivo: {relatorio['total_pendencias']}",
-        "A montagem estrutural nao e validacao fiscal nem PVA.",
-        "ATENCAO: NAO EXPORTAR EFD COMPLETA ENQUANTO HOUVER PENDENCIAS.",
+        f"Linhas fiscais 0/C/D/E ja montadas: {relatorio.get('linhas_fiscais_parciais', 0)}",
+        f"Linhas estruturais candidatas para EFD integral: {relatorio['linhas_estruturais_candidatas']}",
+        f"Ocorrencias tecnicas totais (inclui apontamentos repetidos): {relatorio['total_pendencias']}",
+        "Somente conferencia; ainda NAO e TXT valido para PVA.",
         "",
+        "FRENTES PRIORITARIAS:",
+        f"- Conciliacao completa de NF-e, CT-e e eventos: {frentes.get('DOCUMENTOS', 0)}",
+        f"- CT-e / D190: {frentes.get('CTE_TRIBUTACAO', 0)} ocorrencia(s), revisar tratamento fiscal",
+        f"- ICMS proprio / E110: {frentes.get('E110_APURACAO', 0)} ocorrencia(s)",
+        f"- DIFAL/FCP por UF: {frentes.get('DIFAL', 0)} ocorrencia(s)",
+        f"- Blocos complementares e encerramentos: {frentes.get('BLOCOS', 0)} ocorrencia(s)",
+        f"- Cadastro de itens/unidades/participantes: {frentes.get('CADASTRO', 0)} ocorrencia(s)",
+        f"- Ajustes e obrigacoes E111/E116: {frentes.get('AJUSTES_E', 0)} ocorrencia(s)",
+        "",
+        "O detalhe por campo e chave permanece nas abas Auditoria C/D/E,",
+        "Aplicabilidade, E110, DIFAL e CT-e / Credito.",
+        "Nao presumir credito, ausencia de movimento ou saldo zero.",
+        "Nao importar este rascunho no PVA ou transmitir.",
     ]
-    grupos = ("C/D", "D190", "E110", "E", "0200", "0/9", "B/G/H/K/1",
-              "CAMPOS", "ESTRUTURA", "GERAL")
-    pendencias = list(relatorio["pendencias"])
-    indice = {g: i for i, g in enumerate(grupos)}
-    pendencias.sort(key=lambda item: (
-        indice.get(item["grupo"], 100), item["grupo"], item["codigo"]
-    ))
-    for item in pendencias:
-        linhas.append(f"- [{item['grupo']}] {item['codigo']}: {item['detalhe']}")
-    linhas.extend((
-        "",
-        "PROXIMO PASSO: resolver pendencias fiscais, confrontar com escrituracao",
-        "completa e validar oficialmente no PVA antes de qualquer transmissao.",
-    ))
     return "\n".join(linhas)
 
 
