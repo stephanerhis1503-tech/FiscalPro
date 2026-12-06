@@ -61,9 +61,18 @@ def formatar_checklist_e110_para_tela(memoria: Mapping[str, object]) -> str:
     if not isinstance(registro, Mapping) or not isinstance(itens, list):
         raise ValueError("Memoria E110 invalida para exibicao")
     confirmados = sum(1 for item in itens if item["situacao"] == "CONFIRMADO")
+    pendentes = [item["campo"] for item in itens if item["situacao"] != "CONFIRMADO"]
+    documentos = set(memoria.get("campos_documentados") or ())
+    derivados = set(memoria.get("campos_derivados") or ())
     linhas = [
         "BLOCO E - CHECKLIST DOCUMENTAL DO E110 (SOMENTE CONFERENCIA)",
         f"Campos declarados: {confirmados} de {len(CAMPOS_E110_SAIDA)}",
+        f"PVA E110: {len(pendentes)} campo(s) obrigatorio(s) ainda vazio(s).",
+        "Campos pendentes: " + (", ".join(pendentes) if pendentes else "nenhum"),
+        f"Campos com referencia documental: {len(documentos)} de 11 campos-base.",
+        f"Campos de saldo calculados apos conciliacao: {len(derivados)} de 3.",
+        "Para documentar: clique Informar campo E110 documentado; confira valor e referencia.",
+        "Para concluir os 3 saldos: concilie transferencia e documentos; nao invente zeros.",
         "Declarado nao significa homologado. Campos vazios NAO sao zero.",
         "Nenhum valor aqui autoriza credito de CT-e, calculo de recolhimento ou PVA.",
         "",
