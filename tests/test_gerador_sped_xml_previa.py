@@ -198,3 +198,22 @@ def test_transferencia_autorizada_com_data_confirmada_preserva_cod_sit(tmp_path:
     )
     assert previa.documentos[0].c100["COD_SIT"] == "00"
     assert previa.documentos[0].c100["DT_E_S"] == "09112026"
+
+
+def test_participante_nfe_preserva_endereco_do_xml_sem_inventar_outros_campos():
+    import xml.etree.ElementTree as ET
+    from src.sped.gerador_xml_previa import _participante
+    no = ET.fromstring(
+        "<dest><CPF>12345678901</CPF><xNome>CLIENTE TESTE</xNome>"
+        "<enderDest><xLgr>RUA DE TESTE</xLgr><nro>25</nro>"
+        "<xCpl>APTO 1</xCpl><xBairro>CENTRO</xBairro>"
+        "<cMun>3550308</cMun><UF>SP</UF></enderDest></dest>"
+    )
+    parte = _participante(no)
+    assert parte["END"] == "RUA DE TESTE"
+    assert parte["NUM"] == "25"
+    assert parte["COMPL"] == "APTO 1"
+    assert parte["BAIRRO"] == "CENTRO"
+    sem_endereco = _participante(ET.fromstring("<dest><CPF>12345678901</CPF></dest>"))
+    assert sem_endereco["END"] == ""
+    assert sem_endereco["NUM"] == ""
