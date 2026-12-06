@@ -296,5 +296,5 @@ def test_retomada_rejeita_flag_solto_de_conciliacao_e110(tmp_path: Path):
     payload["confirmacoes_apuracao"]["revisao_transferencia_credito"] = {
         "confirmado": True, "referencia": ""
     }
-    with pytest.raises(ValueError, match="referencia"):
+    with pytest.raises(ValueError, match="[Rr]eferencia"):
         carregar_estado_teste(escrever(tmp_path, payload))
