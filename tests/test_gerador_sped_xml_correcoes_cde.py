@@ -91,3 +91,14 @@ def test_correcao_outro_periodo_nao_reutilizada():
     d["competencia"] = "10/2026"
     with pytest.raises(ValueError, match="outro CNPJ"):
         aplicar_correcoes_cde(p, d)
+
+
+def test_d100_base_e_icms_podem_ser_documentados_sem_editar_xml():
+    p = _origem()
+    original = deepcopy(p)
+    for campo, valor in (("VL_BC_ICMS", "0.00"), ("VL_ICMS", "0.00")):
+        d = _declaracao(p, registro="D100", campo=campo, valor=valor)
+        copia, rel = aplicar_correcoes_cde(p, d)
+        assert rel["quantidade_aplicadas"] == 1
+        assert copia["transportes_d100"][0]["d100"][campo] == "0.00"
+    assert p == original
