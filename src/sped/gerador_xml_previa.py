@@ -141,7 +141,9 @@ def _indicadores_c100_xml(inf: ET.Element) -> dict[str, str]:
     # Esse caso prevalece sobre indicador vista/prazo inconsistente.
     meios = [(no.text or "").strip() for no in inf.findall("pag/detPag/tPag")]
     if meios and all(meio == "90" for meio in meios):
-        pagamento = "9"
+        # Desde 07/2012, o C100 usa 2 (Outros) para sem pagamento.
+        # 9 e codigo historico e foi rejeitado no PVA de 11/2026.
+        pagamento = "2"
     elif "90" in meios:
         pagamento = ""  # Pagamento misto: nao inferir modalidade fiscal.
     return {"IND_FRT": frete, "IND_PGTO": pagamento}
