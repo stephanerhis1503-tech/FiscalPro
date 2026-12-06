@@ -47,6 +47,9 @@ class PreApuracaoE110XML:
     quantidade_nfes_saida_encontradas: int
     total_icms_c190_saidas_xml: str
     total_icms_c100_saidas_xml: str
+    # Candidato calculado do lote de NF-e, NUNCA debito homologado do E110.
+    icms_proprio_debito_candidato_lote: str | None
+    conciliacao_c100_c190_sem_divergencias: bool
     icms_c190_por_cfop: dict[str, dict[str, object]]
     documentos_fonte: list[dict[str, object]]
     saldo_credor_anterior_declarado: str | None
@@ -182,6 +185,11 @@ def montar_pre_apuracao_e110(preview: "PreviaSpedXML") -> PreApuracaoE110XML:
     except ValueError as exc:
         pendencias.append(str(exc))
         potencial = "0.00"
+    # Proposta de debito ICMS PROPRIO restrita ao lote XML conferido.
+    # Nao inclui DIFAL, FCP, beneficios, ajustes ou apuracao externa; nao
+    # confirma que todas as vendas Full da competencia estao neste lote.
+    lote_sem_divergencia = bool(total_saida and conciliadas == total_saida and not pendencias)
+    debito_candidato_lote = _moeda(total_c190) if lote_sem_divergencia else None
     pendencias.extend([
         "Conferir completude das NF-e/CT-e, documentos referenciados e eventuais devolucoes.",
         "Conferir DIFAL/FCP, ICMS-ST, ajustes, beneficios, estornos e outros debitos/creditos.",
@@ -205,6 +213,8 @@ def montar_pre_apuracao_e110(preview: "PreviaSpedXML") -> PreApuracaoE110XML:
         quantidade_nfes_saida_encontradas=total_saida,
         total_icms_c190_saidas_xml=_moeda(total_c190),
         total_icms_c100_saidas_xml=_moeda(total_c100),
+        icms_proprio_debito_candidato_lote=debito_candidato_lote,
+        conciliacao_c100_c190_sem_divergencias=lote_sem_divergencia,
         icms_c190_por_cfop=resumo_cfops,
         documentos_fonte=documentos,
         saldo_credor_anterior_declarado=saldo,
