@@ -115,3 +115,21 @@ def test_uf_cnpj_competencia_isolados():
     d["competencia"] = "10/2026"
     with pytest.raises(ValueError, match="outro CNPJ"):
         preparar(d)
+
+
+def test_e316_divergente_informa_uf_e_valores_nao_cria_guia():
+    d = modelo()
+    item = d["ufs"]["BA"]
+    item.update(revisado=True, referencia_documental="Apuracao novembro validada",
+                documentos_conciliados=True, codigos_receita_conferidos=True)
+    campos = {campo: "0.00" for campo in CAMPOS_E310}
+    campos.update(VL_TOT_DEBITOS_DIFAL="15.60",
+                  VL_SLD_DEV_ANT_DIFAL="15.60", VL_RECOL_DIFAL="15.60")
+    item["e310"] = {"IND_MOV_FCP_DIFAL": "1", **campos}
+    resultado = preparar(d)
+    erro = next(x for x in resultado["pendencias"] if x["codigo"] == "E316_E310_DIVERGENTE")
+    assert erro["uf"] == "BA"
+    assert "R$ 15.60" in erro["detalhe"]
+    assert "R$ 0.00" in erro["detalhe"]
+    assert "COD_REC" in erro["detalhe"]
+    assert "BA" not in resultado["candidatos_por_uf"]
