@@ -52,3 +52,27 @@ def test_relatorio_nao_contem_uf_inferida_ou_credito_presumido():
     assert "Fechamento" in texto or "FECHAMENTO" in texto
     assert "CONCILIACAO_EXTERNA_PENDENTE" in texto
     assert "apto_pva" not in texto
+
+
+def test_fechamento_resumo_mostra_linhas_fiscais_e_nao_repete_cada_campo():
+    p = previa()
+    resultado = preparar_exportacao_integral(p)
+    assert resultado["linhas_fiscais_parciais"] > 0
+    assert resultado["linhas_estruturais_candidatas"] == 0
+    assert resultado["resumo_frentes"]["CTE_TRIBUTACAO"] > 0
+    assert resultado["resumo_frentes"]["E110_APURACAO"] > 0
+    texto = formatar_pre_validacao_integral(resultado)
+    assert "Linhas fiscais 0/C/D/E ja montadas:" in texto
+    assert "FRENTES PRIORITARIAS:" in texto
+    assert "CDE_CAMPO_SEM_CONFIRMACAO" not in texto
+    assert "NAO e TXT valido para PVA" in texto
+    assert resultado["apto_exportar_efd_definitiva"] is False
+
+
+def test_estrutura_com_blocos_declarados_preserva_progresso():
+    p = declaracoes(previa())
+    resultado = preparar_exportacao_integral(p)
+    assert resultado["linhas_fiscais_parciais"] > 0
+    assert resultado["linhas_estruturais_candidatas"] >= resultado["linhas_fiscais_parciais"]
+    assert resultado["resumo_frentes"]["BLOCOS"] >= 0
+    assert resultado["apto_pva"] is False
