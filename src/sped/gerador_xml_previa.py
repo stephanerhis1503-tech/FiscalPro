@@ -108,6 +108,11 @@ def _participante(no: ET.Element | None) -> dict[str, str]:
         "IE": _campo(no, "IE"),
         "COD_MUN": _campo(endereco, "cMun"),
         "UF_CONFERENCIA": _campo(endereco, "UF"),
+        # Endereco fiscal somente quando informado no XML do participante.
+        "END": _campo(endereco, "xLgr"),
+        "NUM": _campo(endereco, "nro"),
+        "COMPL": _campo(endereco, "xCpl"),
+        "BAIRRO": _campo(endereco, "xBairro"),
     }
 
 
