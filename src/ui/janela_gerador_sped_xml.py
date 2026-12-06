@@ -754,10 +754,33 @@ class JanelaGeradorSPEDXML(Toplevel):
                     default="no", parent=self,
                 ):
                     return
-                candidato["blocos"][bloco] = {
+                registro_bloco = {
                     "situacao": estados[int(escolha.strip()) - 1],
                     "revisado": True, "referencia": referencia,
                 }
+                if bloco == "1" and escolha.strip() == "1":
+                    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+                    # Usar a caixa existente: 13 respostas explicitas S/N.
+                    # Sem confirmacao, nao inventar N nem gerar registro 1010.
+                    anterior = (dados["blocos"].get("1") or {}).get("indicadores_1010") or {}
+                    exemplo = ",".join(str(anterior.get(c, "?")) for c in CAMPOS_1010)
+                    respostas = simpledialog.askstring(
+                        "Registro 1010 - 13 respostas S/N",
+                        "Informe S (sim) ou N (nao), separados por virgula,\\n"
+                        "na ordem: " + ", ".join(CAMPOS_1010) + "\\n"
+                        "Confira com a contabilidade e a UF. Nao presuma N.",
+                        initialvalue=exemplo, parent=self,
+                    )
+                    if respostas is None:
+                        return
+                    valores = [v.strip().upper() for v in respostas.split(",")]
+                    if len(valores) != len(CAMPOS_1010) or any(v != "N" for v in valores):
+                        raise ValueError(
+                            "Para SEM_REGISTROS_ADICIONAIS, confirme 13 indicadores N. "
+                            "Algum S exige escrituracao adicional e revisao especifica."
+                        )
+                    registro_bloco["indicadores_1010"] = dict(zip(CAMPOS_1010, valores))
+                candidato["blocos"][bloco] = registro_bloco
             memoria = analisar_aplicabilidade_blocos(
                 cnpj=str(dados["cnpj_empresa"]), competencia=str(dados["competencia"]),
                 uf=str(uf), declaracoes=candidato,
