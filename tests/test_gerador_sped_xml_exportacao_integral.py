@@ -1,0 +1,117 @@
+"""O fechamento deve bloquear saídas enganosamente prontas para PVA."""
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from src.sped.gerador_xml_exportacao_integral import (
+    preparar_exportacao_integral, formatar_pre_validacao_integral,
+    salvar_txt_efd_definitiva,
+)
+from tests.test_gerador_sped_xml_txt_rascunho import previa
+from tests.test_gerador_sped_xml_montagem_integrada import declaracoes
+
+
+def test_fechar_exportacao_aponta_cst_e110_e_conciliacao():
+    p = previa()
+    original = deepcopy(p)
+    r = preparar_exportacao_integral(p)
+    assert r["apto_exportar_efd_definitiva"] is False
+    assert r["apto_pva"] is False
+    assert r["total_pendencias"] > 0
+    codigos = {item["codigo"] for item in r["pendencias"]}
+    assert "CONCILIACAO_EXTERNA_PENDENTE" in codigos
+    assert "CATALOGO_FISCAL_PENDENTE" in codigos
+    assert "ESTRUTURA_INTEGRAL_INCOMPLETA" in codigos
+    assert any(x.startswith("CDE_") for x in codigos)
+    assert p == original
+
+
+def test_estrutura_candidata_nao_homologa_e110_ou_completude():
+    p = declaracoes(previa())
+    r = preparar_exportacao_integral(p)
+    assert r["estruturalmente_montado"] is True
+    assert r["linhas_estruturais_candidatas"] > 0
+    assert r["apto_exportar_efd_definitiva"] is False
+    assert any(item["codigo"] == "CONCILIACAO_EXTERNA_PENDENTE"
+               for item in r["pendencias"])
+    assert any(item["codigo"] == "E110_SEM_DOCUMENTACAO_COMPLETA"
+               for item in r["pendencias"])
+
+
+def test_nao_grava_txt_definitivo_sem_evidencia(tmp_path: Path):
+    destino = tmp_path / "SPED_FINAL.txt"
+    with pytest.raises(ValueError, match="TXT definitivo indisponivel"):
+        salvar_txt_efd_definitiva(previa(), destino)
+    assert not destino.exists()
+
+
+def test_relatorio_nao_contem_uf_inferida_ou_credito_presumido():
+    r = preparar_exportacao_integral(previa())
+    texto = formatar_pre_validacao_integral(r)
+    assert "Fechamento" in texto or "FECHAMENTO" in texto
+    assert "Conciliacao completa de NF-e, CT-e e eventos:" in texto
+    assert "apto_pva" not in texto
+
+
+def test_fechamento_resumo_mostra_linhas_fiscais_e_nao_repete_cada_campo():
+    p = previa()
+    resultado = preparar_exportacao_integral(p)
+    assert resultado["linhas_fiscais_parciais"] > 0
+    assert resultado["linhas_estruturais_candidatas"] == 0
+    assert resultado["resumo_frentes"]["CTE_TRIBUTACAO"] > 0
+    assert resultado["resumo_frentes"]["E110_APURACAO"] > 0
+    texto = formatar_pre_validacao_integral(resultado)
+    assert "Linhas fiscais 0/C/D/E ja montadas:" in texto
+    assert "FRENTES PRIORITARIAS:" in texto
+    assert "CDE_CAMPO_SEM_CONFIRMACAO" not in texto
+    assert "NAO e TXT valido para PVA" in texto
+    assert resultado["apto_exportar_efd_definitiva"] is False
+
+
+def test_estrutura_com_blocos_declarados_preserva_progresso():
+    p = declaracoes(previa())
+    resultado = preparar_exportacao_integral(p)
+    assert resultado["linhas_fiscais_parciais"] > 0
+    assert resultado["linhas_estruturais_candidatas"] >= resultado["linhas_fiscais_parciais"]
+    assert resultado["resumo_frentes"]["BLOCOS"] >= 0
+    assert resultado["apto_pva"] is False
+
+
+def test_exportacao_pva_teste_possui_apenas_registros_e_bloco9(tmp_path: Path):
+    from src.sped.gerador_xml_exportacao_integral import salvar_txt_teste_pva
+    from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
+    p = declaracoes(previa())
+    arquivo = tmp_path / "TESTE_PVA_NAO_TRANSMITIR_68119724000273_11-2026.txt"
+    salvo, apontamentos = salvar_txt_teste_pva(p, arquivo)
+    assert salvo == arquivo
+    assert apontamentos.is_file()
+    conteudo = salvo.read_bytes()
+    assert conteudo.endswith(b"\r\n")
+    assert b"#" not in conteudo
+    linhas = conteudo.decode("iso-8859-1").splitlines()
+    assert linhas[0].startswith("|0000|")
+    assert linhas[-1].startswith("|9999|")
+    assert all(x.startswith("|") and x.endswith("|") for x in linhas)
+    assert diagnosticar_estrutura_efd(linhas)["total_achados"] == 0
+    assert len(linhas) == preparar_exportacao_integral(p)["linhas_estruturais_candidatas"]
+    checklist = apontamentos.read_text(encoding="utf-8")
+    assert "NAO ASSINAR. NAO TRANSMITIR." in checklist
+    assert "PVA" in checklist
+    assert p["apto_gerar_txt"] is False
+
+
+def test_exportacao_pva_teste_rejeita_arquivo_sem_identificacao(tmp_path: Path):
+    from src.sped.gerador_xml_exportacao_integral import salvar_txt_teste_pva
+    destino = tmp_path / "SPED_FINAL.txt"
+    with pytest.raises(ValueError, match="TESTE_PVA_NAO_TRANSMITIR"):
+        salvar_txt_teste_pva(declaracoes(previa()), destino)
+    assert not destino.exists()
+
+
+def test_exportacao_pva_teste_sem_blocos_revisados_nao_gera_arquivo(tmp_path: Path):
+    from src.sped.gerador_xml_exportacao_integral import salvar_txt_teste_pva
+    destino = tmp_path / "TESTE_PVA_NAO_TRANSMITIR_RASCUNHO.txt"
+    with pytest.raises(ValueError, match="Estrutura integral ainda nao montada"):
+        salvar_txt_teste_pva(previa(), destino)
+    assert not destino.exists()

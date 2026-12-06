@@ -1,0 +1,2146 @@
+"""Tela de pre-escrituracao EFD ICMS/IPI a partir de XMLs.
+
+Fase experimental: consulta, previa JSON e rascunho TXT NAO TRANSMITIR.
+Integracao independente do SPED Inteligente para evitar regressao.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from tkinter import (
+    BOTH, END, LEFT, RIGHT, X, Y, Frame, Label, Listbox, Scrollbar,
+    StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk,
+)
+
+from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
+from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
+from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms, CAMPOS_E110
+from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
+from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
+from src.sped.gerador_xml_sessao import carregar_estado_teste
+from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
+from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
+from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
+from src.sped.gerador_xml_e300_e310_e316 import (modelo_conferencia_difal, preparar_e300_e310_e316, formatar_painel_e300, CAMPOS_E310, CODIGOS_E316)
+from src.sped.gerador_xml_frete_ml import conciliar_fretes_ml, formatar_painel_fretes_ml
+from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
+from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
+from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
+from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
+from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bloco_e, formatar_conciliacao_bloco_e
+from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
+from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
+from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
+from src.sped.gerador_xml_exportacao_integral import preparar_exportacao_integral, formatar_pre_validacao_integral, salvar_txt_teste_pva
+from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
+from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_previa_historica, formatar_auditoria_previa_historica)
+from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
+from src.sped.gerador_xml_triagem_pendencias import formatar_triagem_prioritaria_efd
+from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, criar_correcoes_cst_d190_lote, criar_correcoes_calculo_d190_lote, aplicar_correcoes_cde, validar_correcoes_cde)
+from src.sped.gerador_xml_txt_rascunho import _dados
+from src.sped.gerador_xml_catalogo import (
+    codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
+    aplicar_descricoes_unidades_confirmadas, conferir_catalogo_olist_compartilhado,
+)
+from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL
+from .layout_responsivo import dimensionar_janela
+
+
+class JanelaGeradorSPEDXML(Toplevel):
+    """Previa de documentos e registros, sem alterar SPEDs existentes."""
+
+    UFS = (
+        "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO",
+        "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
+        "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+    )
+
+    def __init__(self, master=None):
+        super().__init__(master)
+        self.title("FiscalPro - Gerador de SPED por XML (pre-escrituracao)")
+        dimensionar_janela(self, 1300, 850, 980, 620)
+        self.configure(bg=COR_FUNDO)
+        self.cnpj_var = StringVar(master=self)
+        self.competencia_var = StringVar(master=self, value=datetime.now().strftime("%m/%Y"))
+        self.uf_var = StringVar(master=self, value="")
+        self.status_var = StringVar(master=self, value="Selecione a empresa e os XMLs.")
+        self.resumo_var = StringVar(master=self, value="Nenhuma previa gerada.")
+        self.fontes: list[str] = []
+        self.planilha_fretes_ml: str = ""
+        self.datas_entrada: dict[str, str] = {}
+        self.classificacoes_credito_cte: dict[str, str] = {}
+        self.custeio_frete_cte_declarado: dict[str, str] = {}
+        self.tipos_item_confirmados: dict[str, dict[str, str]] = {}
+        self.descricoes_unidades_confirmadas: dict[str, str] = {}
+        self.conferencia_catalogo_olist: dict[str, object] = {}
+        self.previa: PreviaSpedXML | None = None
+        self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
+        self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
+        self.bloco_e_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self.difal_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self.aplicabilidade_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self.correcoes_cde_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self._criar_interface()
+
+    def _criar_interface(self) -> None:
+        faixa = Frame(self, bg=COR_PRIMARIA)
+        faixa.pack(fill=X)
+        Label(
+            faixa, text="Gerador de SPED por XML - pre-escrituracao",
+            bg=COR_PRIMARIA, fg="white", font=("Segoe UI", 16, "bold"),
+        ).pack(anchor="w", padx=16, pady=(9, 1))
+        Label(
+            faixa,
+            text="Conferencia de XMLs e registros candidatos. NAO gera TXT para transmissao.",
+            bg=COR_PRIMARIA, fg="white", font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=17, pady=(0, 10))
+
+        dados = ttk.LabelFrame(self, text="1. Estabelecimento e competencia", padding=(10, 8))
+        dados.pack(fill=X, padx=12, pady=(10, 4))
+        ttk.Label(dados, text="CNPJ do estabelecimento").grid(row=0, column=0, sticky="w")
+        ttk.Label(dados, text="Competencia (MM/AAAA)").grid(row=0, column=1, sticky="w", padx=(12, 0))
+        ttk.Label(dados, text="UF do estabelecimento").grid(row=0, column=2, sticky="w", padx=(12, 0))
+        ttk.Entry(dados, textvariable=self.cnpj_var, width=24).grid(
+            row=1, column=0, sticky="ew", pady=(3, 0),
+        )
+        ttk.Entry(dados, textvariable=self.competencia_var, width=16).grid(
+            row=1, column=1, sticky="ew", padx=(12, 0), pady=(3, 0),
+        )
+        ttk.Combobox(
+            dados, textvariable=self.uf_var, values=self.UFS, state="readonly", width=10,
+        ).grid(row=1, column=2, sticky="ew", padx=(12, 0), pady=(3, 0))
+        dados.columnconfigure(0, weight=2)
+        dados.columnconfigure(1, weight=1)
+        dados.columnconfigure(2, weight=1)
+
+        fontes = ttk.LabelFrame(self, text="2. Fontes XML / ZIP", padding=(8, 6))
+        fontes.pack(fill=X, padx=12, pady=4)
+        self.lista_fontes = Listbox(fontes, selectmode="extended", height=3)
+        self.lista_fontes.grid(row=0, column=0, rowspan=3, sticky="nsew", padx=(0, 8))
+        ttk.Button(fontes, text="Adicionar XML/ZIP", command=self.adicionar_arquivos).grid(
+            row=0, column=1, sticky="ew", pady=1,
+        )
+        ttk.Button(fontes, text="Adicionar pasta", command=self.adicionar_pasta).grid(
+            row=1, column=1, sticky="ew", pady=1,
+        )
+        ttk.Button(fontes, text="Remover selecionados", command=self.remover_fontes).grid(
+            row=2, column=1, sticky="ew", pady=1,
+        )
+        fontes.columnconfigure(0, weight=1)
+        fontes.columnconfigure(1, minsize=190)
+
+        acoes = Frame(self, bg=COR_FUNDO)
+        acoes.pack(fill=X, padx=12, pady=(6, 2))
+        ttk.Button(
+            acoes, text="Gerar previa / conferir XMLs", command=self.gerar_previa,
+        ).pack(side=LEFT)
+        ttk.Button(
+            acoes, text="Confirmar saldo anterior", command=self.confirmar_saldo_anterior,
+        ).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes, text="Importar cadastro EFD", command=self.importar_cadastro_efd,
+        ).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes, text="Retomar teste JSON", command=self.retomar_teste_json,
+        ).pack(side=LEFT, padx=(7, 0))
+
+        ttk.Button(
+            acoes, text="Importar conciliação ML (Excel)",
+            command=self.importar_conciliacao_frete_ml,
+        ).pack(side=LEFT, padx=(7, 0))
+
+        acoes_finalidade = Frame(self, bg=COR_FUNDO)
+        acoes_finalidade.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(
+            acoes_finalidade, text="Confirmar finalidade 0000 (original)",
+            command=self.confirmar_finalidade_efd,
+        ).pack(side=LEFT)
+
+        # Separar as acoes em linhas: nenhuma acao critica pode ficar
+        # escondida fora da largura minima da janela (980 px).
+        acoes_documentos = Frame(self, bg=COR_FUNDO)
+        acoes_documentos.pack(fill=X, padx=12, pady=(1, 2))
+        self.btn_data = ttk.Button(
+            acoes_documentos, text="Confirmar data de entrada",
+            command=self.confirmar_data_entrada, state="disabled",
+        )
+        self.btn_data.pack(side=LEFT)
+        self.btn_credito_transf = ttk.Button(
+            acoes_documentos, text="Credito da transferencia",
+            command=self.confirmar_credito_transferencia, state="disabled",
+        )
+        self.btn_credito_transf.pack(side=LEFT, padx=(7, 0))
+        self.btn_credito_cte = ttk.Button(
+            acoes_documentos, text="Classificar credito CT-e",
+            command=self.classificar_credito_cte, state="disabled",
+        )
+        self.btn_credito_cte.pack(side=LEFT, padx=(7, 0))
+        self.btn_custeio_cte = ttk.Button(
+            acoes_documentos, text="Custeio frete CT-e",
+            command=self.confirmar_custeio_frete_cte, state="disabled",
+        )
+        self.btn_custeio_cte.pack(side=LEFT, padx=(7, 0))
+
+        acoes_lote = Frame(self, bg=COR_FUNDO)
+        acoes_lote.pack(fill=X, padx=12, pady=(1, 2))
+        self.btn_datas_cte_lote = ttk.Button(
+            acoes_lote, text="Sugerir datas CT-e do XML (lote)",
+            command=self.confirmar_datas_cte_lote, state="disabled",
+        )
+        self.btn_datas_cte_lote.pack(side=LEFT)
+        self.btn_revenda_transferencia = ttk.Button(
+            acoes_lote, text="Confirmar revenda NF-e 329",
+            command=self.confirmar_revenda_transferencia, state="disabled",
+        )
+        self.btn_revenda_transferencia.pack(side=LEFT, padx=(7, 0))
+        self.btn_descricao_unid = ttk.Button(
+            acoes_lote, text="Confirmar unidade 0190 (UNID)",
+            command=self.confirmar_descricao_unid, state="disabled",
+        )
+        self.btn_descricao_unid.pack(side=LEFT, padx=(7, 0))
+        self.btn_cte_credito_lote = ttk.Button(
+            acoes_lote, text="CT-e: credito a conferir (lote)",
+            command=self.classificar_ctes_credito_lote, state="disabled",
+        )
+        self.btn_cte_credito_lote.pack(side=LEFT, padx=(7, 0))
+
+        acoes_cde = Frame(self, bg=COR_FUNDO)
+        acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
+        ttk.Button(acoes_cde, text="CST 000 nos CT-e (confirmar lote)", command=self.confirmar_cst_d190_lote).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_cde, text="Calcular BC/ICMS D190 (lote)", command=self.calcular_d190_lote).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_cde, text="Retirar ultima correcao C/D", command=self.retirar_correcao_cde).pack(side=LEFT, padx=(7, 0))
+
+        ttk.Button(
+            acoes_cde, text="Auditar previa JSON antiga (somente leitura)",
+            command=self.auditar_json_historico,
+        ).pack(side=LEFT, padx=(7, 0))
+
+        acoes_e110 = Frame(self, bg=COR_FUNDO)
+        acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT)
+        ttk.Button(acoes_e110, text="Retirar comprovacao E110", command=self.remover_campo_e110).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes_e110, text="Conciliar E110 (transferencia/documentos)",
+            command=self.confirmar_conciliacoes_e110,
+        ).pack(side=LEFT, padx=(7, 0))
+
+        acoes_bloco_e = Frame(self, bg=COR_FUNDO)
+        acoes_bloco_e.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_bloco_e, text="Adicionar E111", command=self.adicionar_e111).pack(side=LEFT)
+        ttk.Button(acoes_bloco_e, text="Adicionar E116", command=self.adicionar_e116).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_bloco_e, text="Revisar ajustes E111", command=self.revisar_e111).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_bloco_e, text="Revisar obrigações E116", command=self.revisar_e116).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_bloco_e, text="Excluir último lançamento E", command=self.excluir_ultimo_bloco_e).pack(side=LEFT, padx=(7, 0))
+
+        acoes_difal = Frame(self, bg=COR_FUNDO)
+        acoes_difal.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_difal, text="Preencher campo E310 por UF", command=self.preencher_e310_uf).pack(side=LEFT)
+        ttk.Button(acoes_difal, text="Adicionar guia E316 por UF", command=self.adicionar_e316_uf).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_difal, text="Revisar DIFAL/FCP por UF", command=self.revisar_difal_uf).pack(side=LEFT, padx=(7, 0))
+
+        acoes_aplicabilidade = Frame(self, bg=COR_FUNDO)
+        acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_aplicabilidade, text="Revisar blocos B/G/H/K/1", command=self.revisar_aplicabilidade).pack(side=LEFT)
+
+        acoes_montagem = Frame(self, bg=COR_FUNDO)
+        acoes_montagem.pack(fill=X, padx=12, pady=(1, 2))
+        self.btn_montagem_integrada = ttk.Button(
+            acoes_montagem, text="Conferir fechamento para TXT",
+            command=self.conferir_montagem_integrada, state="disabled",
+        )
+        self.btn_montagem_integrada.pack(side=LEFT)
+
+        acoes_exportacao = Frame(self, bg=COR_FUNDO)
+        acoes_exportacao.pack(fill=X, padx=12, pady=(3, 3))
+        self.btn_txt = ttk.Button(
+            acoes_exportacao, text="Gerar TXT para teste no PVA (nao transmitir)",
+            command=self.exportar_txt_teste, state="disabled",
+        )
+        self.btn_txt.pack(side=LEFT)
+        self.btn_exportar = ttk.Button(
+            acoes_exportacao, text="Exportar previa JSON",
+            command=self.exportar_json, state="disabled",
+        )
+        self.btn_exportar.pack(side=LEFT, padx=(7, 0))
+        ttk.Label(
+            acoes_exportacao,
+            text="TXT de teste: importar e validar no PVA; NAO assinar ou transmitir.",
+        ).pack(side=LEFT, padx=(12, 0))
+
+        ttk.Label(
+            self,
+            text="Datas CT-e: a emissao do XML e apenas sugestao. Confirme a data efetiva.",
+            wraplength=900,
+        ).pack(anchor="w", padx=12, pady=(0, 4))
+
+        Label(
+            self, textvariable=self.resumo_var, bg=COR_CARD, fg=COR_TEXTO,
+            anchor="w", justify="left", font=FONTE_NORMAL,
+        ).pack(fill=X, padx=12, pady=(6, 4), ipady=7, ipadx=8)
+
+        abas = ttk.Notebook(self)
+        abas.pack(fill=BOTH, expand=True, padx=12, pady=(0, 4))
+        aba_docs = Frame(abas, bg=COR_FUNDO)
+        aba_pend = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_docs, text="Documentos")
+        abas.add(aba_pend, text="Pendencias e bloqueios")
+        aba_auditoria_cde = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_auditoria_cde, text="Auditoria C/D/E")
+        self.txt_auditoria_cde = Text(aba_auditoria_cde, wrap="word", font=("Consolas", 10))
+        barra_cde = ttk.Scrollbar(aba_auditoria_cde, command=self.txt_auditoria_cde.yview)
+        self.txt_auditoria_cde.configure(yscrollcommand=barra_cde.set)
+        self.txt_auditoria_cde.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_cde.pack(side=RIGHT, fill=Y)
+        self._set_texto_auditoria_cde("Gere uma previa para auditar C100/C170/C190, D100/D190 e E110.")
+
+        aba_difal = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_difal, text="Conferencia DIFAL/FCP")
+        self.txt_difal = Text(aba_difal, wrap="word", font=("Consolas", 10))
+        barra_difal = ttk.Scrollbar(aba_difal, command=self.txt_difal.yview)
+        self.txt_difal.configure(yscrollcommand=barra_difal.set)
+        self.txt_difal.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_difal.pack(side=RIGHT, fill=Y)
+        self._set_texto_difal("Gere a previa para conferir DIFAL/FCP por NF-e e UF.")
+
+        aba_ctes = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_ctes, text="Conferencia CT-e")
+        self.txt_ctes = Text(aba_ctes, wrap="word", font=("Consolas", 10))
+        barra_ctes = ttk.Scrollbar(aba_ctes, command=self.txt_ctes.yview)
+        self.txt_ctes.configure(yscrollcommand=barra_ctes.set)
+        self.txt_ctes.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_ctes.pack(side=RIGHT, fill=Y)
+        self._set_texto_ctes("Gere a previa para conferir os CT-e por chave.")
+
+        aba_ml = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_ml, text="Conciliação fretes ML")
+        self.txt_frete_ml = Text(aba_ml, wrap="word", font=("Consolas", 10))
+        barra_ml = ttk.Scrollbar(aba_ml, command=self.txt_frete_ml.yview)
+        self.txt_frete_ml.configure(yscrollcommand=barra_ml.set)
+        self.txt_frete_ml.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_ml.pack(side=RIGHT, fill=Y)
+        self._set_texto_frete_ml("Selecione a planilha ML e gere a prévia. Não atribuir créditos automaticamente.")
+
+        aba_e110 = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_e110, text="Checklist Bloco E")
+        self.txt_e110 = Text(aba_e110, wrap="word", font=("Consolas", 10))
+        barra_e110 = ttk.Scrollbar(aba_e110, command=self.txt_e110.yview)
+        self.txt_e110.configure(yscrollcommand=barra_e110.set)
+        self.txt_e110.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_e110.pack(side=RIGHT, fill=Y)
+        self._set_texto_e110("Gere uma previa para consultar o checklist documental do E110.")
+
+        aba_ajustes = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_ajustes, text="Ajustes E111 / E116")
+        self.txt_ajustes_e = Text(aba_ajustes, wrap="word", font=("Consolas", 10))
+        barra_ajustes = ttk.Scrollbar(aba_ajustes, command=self.txt_ajustes_e.yview)
+        self.txt_ajustes_e.configure(yscrollcommand=barra_ajustes.set)
+        self.txt_ajustes_e.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_ajustes.pack(side=RIGHT, fill=Y)
+        self._set_texto_ajustes_e("Informe os ajustes e recolhimentos documentados, sem presumir valores.")
+
+        aba_aplicabilidade = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_aplicabilidade, text="Aplicabilidade B/G/H/K/1")
+        self.txt_aplicabilidade = Text(aba_aplicabilidade, wrap="word", font=("Consolas", 10))
+        barra_aplicabilidade = ttk.Scrollbar(aba_aplicabilidade, command=self.txt_aplicabilidade.yview)
+        self.txt_aplicabilidade.configure(yscrollcommand=barra_aplicabilidade.set)
+        self.txt_aplicabilidade.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_aplicabilidade.pack(side=RIGHT, fill=Y)
+        self._set_texto_aplicabilidade("Aguardando revisao documental por empresa e competencia.")
+
+        aba_montagem = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_montagem, text="Montagem integrada")
+        self.txt_montagem_integrada = Text(aba_montagem, wrap="word", font=("Consolas", 10))
+        barra_montagem = ttk.Scrollbar(aba_montagem, command=self.txt_montagem_integrada.yview)
+        self.txt_montagem_integrada.configure(yscrollcommand=barra_montagem.set)
+        self.txt_montagem_integrada.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_montagem.pack(side=RIGHT, fill=Y)
+        self._set_texto_montagem_integrada("Gere a previa, depois confira a estrutura integrada. NAO TRANSMITIR.")
+
+        campos = ("operacao", "numero", "dt_doc", "dt_es", "cfops", "valor", "situacao", "chave")
+        self.tabela = ttk.Treeview(aba_docs, columns=campos, show="headings", height=14)
+        titulos = {
+            "operacao": "Entrada/Saida", "numero": "NF-e", "dt_doc": "Emissao",
+            "dt_es": "Entrada", "cfops": "CFOP (previa)", "valor": "Valor R$",
+            "situacao": "Situacao", "chave": "Chave",
+        }
+        larguras = {
+            "operacao": 100, "numero": 78, "dt_doc": 97, "dt_es": 97,
+            "cfops": 130, "valor": 110, "situacao": 190, "chave": 355,
+        }
+        for campo in campos:
+            self.tabela.heading(campo, text=titulos[campo])
+            self.tabela.column(campo, width=larguras[campo], anchor="w" if campo in ("situacao", "chave") else "center")
+        barra_y = ttk.Scrollbar(aba_docs, orient="vertical", command=self.tabela.yview)
+        barra_x = ttk.Scrollbar(aba_docs, orient="horizontal", command=self.tabela.xview)
+        self.tabela.configure(yscrollcommand=barra_y.set, xscrollcommand=barra_x.set)
+        self.tabela.grid(row=0, column=0, sticky="nsew")
+        barra_y.grid(row=0, column=1, sticky="ns")
+        barra_x.grid(row=1, column=0, sticky="ew")
+        aba_docs.rowconfigure(0, weight=1)
+        aba_docs.columnconfigure(0, weight=1)
+        self.tabela.bind("<<TreeviewSelect>>", lambda _evento: self._atualizar_botao_data())
+
+        self.txt_pendencias = Text(aba_pend, wrap="word", font=("Consolas", 10))
+        barra_pend = ttk.Scrollbar(aba_pend, command=self.txt_pendencias.yview)
+        self.txt_pendencias.configure(yscrollcommand=barra_pend.set)
+        self.txt_pendencias.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_pend.pack(side=RIGHT, fill=Y)
+        self._set_texto_pendencias(
+            "Nenhuma previa gerada.\n\n"
+            "O SPED TXT so podera ser liberado com cadastros completos, "
+            "apuracao de ICMS/IPI e validacao oficial no PVA."
+        )
+        Label(
+            self, textvariable=self.status_var, bg=COR_FUNDO, fg=COR_TEXTO,
+            anchor="w", font=("Segoe UI", 9),
+        ).pack(fill=X, padx=13, pady=(0, 8))
+
+    def _set_texto_montagem_integrada(self, texto: str) -> None:
+        self.txt_montagem_integrada.configure(state="normal")
+        self.txt_montagem_integrada.delete("1.0", END)
+        self.txt_montagem_integrada.insert(END, texto)
+        self.txt_montagem_integrada.configure(state="disabled")
+
+    def conferir_montagem_integrada(self) -> None:
+        """Executa diagnostico integrado, sem criar arquivo de transmissao."""
+        if self.previa is None:
+            messagebox.showwarning("Sem previa", "Gere a previa antes da montagem integrada.", parent=self)
+            return
+        try:
+            memoria = diagnosticar_montagem_integrada(self.previa)
+        except (ValueError, KeyError, TypeError) as exc:
+            self._set_texto_montagem_integrada("Montagem bloqueada: " + str(exc))
+            self.status_var.set("Montagem integrada bloqueada; revisar os campos e documentos.")
+            return
+        fechamento = preparar_exportacao_integral(self.previa)
+        self._set_texto_montagem_integrada(
+            formatar_pre_validacao_integral(fechamento)
+        )
+        self.status_var.set(
+            f"Fechamento para TXT: {fechamento['total_pendencias']} pendencia(s). "
+            "Ainda nao liberar para PVA."
+        )
+
+    def _invalidar_previa(self) -> None:
+        self.previa = None
+        self.btn_exportar.configure(state="disabled")
+        self.btn_txt.configure(state="disabled")
+        self.btn_montagem_integrada.configure(state="disabled")
+        self._set_texto_montagem_integrada("Fontes alteradas: gere uma nova previa.")
+        self.btn_data.configure(state="disabled")
+        self.btn_credito_transf.configure(state="disabled")
+        self.btn_credito_cte.configure(state="disabled")
+        self.btn_custeio_cte.configure(state="disabled")
+        self.btn_datas_cte_lote.configure(state="disabled")
+        self.btn_revenda_transferencia.configure(state="disabled")
+        self.btn_descricao_unid.configure(state="disabled")
+        self.btn_cte_credito_lote.configure(state="disabled")
+        self.resumo_var.set("Fontes alteradas. Gere uma nova previa.")
+        self.tabela.delete(*self.tabela.get_children())
+        self._set_texto_e110("Gere uma nova previa para consultar o E110.")
+        self._set_texto_auditoria_cde("Fontes alteradas. Gere uma nova previa para auditar C/D/E.")
+        self._set_texto_ajustes_e("Gere uma nova previa para consultar E111 e E116.")
+        self._set_texto_ctes("Gere uma nova previa para conferir os CT-e.")
+        self._set_texto_frete_ml("Selecione conciliação ML e gere uma nova prévia.")
+        self._set_texto_difal("Gere uma nova previa para conferir DIFAL/FCP.")
+
+    def adicionar_arquivos(self) -> None:
+        nomes = filedialog.askopenfilenames(
+            parent=self, title="Selecione XMLs e/ou ZIPs",
+            filetypes=[("XML ou ZIP", "*.xml *.zip"), ("XML", "*.xml"), ("ZIP", "*.zip")],
+        )
+        if nomes:
+            self._adicionar_fontes(nomes)
+
+    def adicionar_pasta(self) -> None:
+        pasta = filedialog.askdirectory(parent=self, title="Pasta com XMLs")
+        if pasta:
+            self._adicionar_fontes([pasta])
+
+    def _adicionar_fontes(self, fontes) -> None:
+        adicionou = False
+        for fonte in fontes:
+            path = str(Path(fonte).resolve())
+            if path not in self.fontes:
+                self.fontes.append(path)
+                self.lista_fontes.insert(END, path)
+                adicionou = True
+        if adicionou:
+            self._invalidar_previa()
+            self.status_var.set(f"{len(self.fontes)} fonte(s) selecionada(s).")
+
+    def remover_fontes(self) -> None:
+        for indice in reversed(self.lista_fontes.curselection()):
+            del self.fontes[indice]
+            self.lista_fontes.delete(indice)
+        self._invalidar_previa()
+        self.status_var.set(f"{len(self.fontes)} fonte(s) selecionada(s).")
+
+    def _set_texto_pendencias(self, texto: str) -> None:
+        self.txt_pendencias.configure(state="normal")
+        self.txt_pendencias.delete("1.0", END)
+        self.txt_pendencias.insert(END, texto)
+        self.txt_pendencias.configure(state="disabled")
+
+    def auditar_json_historico(self) -> None:
+        """Audita snapshot historico sem mexer na sessao atual ou nos XMLs."""
+        nome = filedialog.askopenfilename(
+            parent=self, title="Auditar previa historica (somente leitura)",
+            filetypes=[("Previa SPED XML", "*.json")],
+        )
+        if not nome:
+            return
+        try:
+            diagnostico = auditar_arquivo_previa_historica(nome)
+            # O relatorio historico nao aplica correcoes ao preview atual:
+            # apenas exibe as conclusoes do JSON que foi selecionado.
+            self._set_texto_auditoria_cde(
+                formatar_auditoria_previa_historica(diagnostico)
+            )
+            self.status_var.set(
+                "Auditoria historica concluida em memoria: "
+                f"{diagnostico['bloqueios_historicos']} bloqueios originais; "
+                f"{diagnostico['reauditoria_cde']['bloqueios']} na reauditoria C/D/E. "
+                "Nao modifica a sessao nem libera PVA."
+            )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror(
+                "Previa historica invalida", str(exc), parent=self,
+            )
+
+    def _declaracoes_cde(self) -> dict[str, object]:
+        if self.previa is None:
+            raise ValueError("Gere a previa dos XMLs antes das correcoes")
+        chave = (self.previa.cnpj, self.previa.competencia)
+        if chave not in self.correcoes_cde_por_periodo:
+            self.correcoes_cde_por_periodo[chave] = {
+                "cnpj_empresa": chave[0], "competencia": chave[1],
+                "origem": "DECLARADO_PELO_USUARIO", "itens": [],
+            }
+        return self.correcoes_cde_por_periodo[chave]
+
+    def _atualizar_auditoria_cde(self) -> None:
+        if self.previa is None:
+            return
+        dados = self._declaracoes_cde()
+        self.previa.correcoes_cde_documentadas = {
+            **dados, "itens": [dict(item) for item in dados["itens"]],
+        }
+        _, consolidacao = consolidar_auditoria_com_correcoes(self.previa)
+        self._set_texto_auditoria_cde(formatar_consolidacao_cde(consolidacao))
+        if getattr(self, "cadastro_por_periodo", None) is not None:
+            chave = (self.previa.cnpj, self.previa.competencia)
+            cadastro = self.cadastro_por_periodo.get(chave)
+            confirmacoes = self._obter_confirmacoes()
+            memoria = conferir_apuracao_icms(
+                confirmacoes.campos_e110_declarados(),
+                confirmacoes.campos_e110_com_documentacao(),
+            )
+            painel = consolidar_bloqueios_sped_xml(
+                self.previa,
+                cadastro_efd=cadastro.cadastro_efd if cadastro else {},
+                apuracao_icms=memoria,
+            )
+            self._set_texto_pendencias(
+                formatar_triagem_prioritaria_efd(painel["triagem_prioritaria"])
+                + "\n\n" + formatar_bloqueios_sped_xml(painel)
+            )
+
+    def corrigir_cde(self) -> None:
+        try:
+            dados = self._declaracoes_cde()
+            registro = simpledialog.askstring(
+                "Correcao documental C/D", "Registro: C190, D100 ou D190", parent=self,
+            )
+            if registro is None:
+                return
+            registro = registro.strip().upper()
+            if registro not in CAMPOS_CORRIGIVEIS:
+                raise ValueError("Registro nao permitido")
+            chave = simpledialog.askstring(
+                "Chave do documento", "Informe a chave NF-e/CT-e de 44 digitos:", parent=self,
+            )
+            if chave is None:
+                return
+            indice = simpledialog.askinteger(
+                "Indice do grupo", "Indice do grupo: 0 para D100, ou a partir de 0 para C190/D190.",
+                initialvalue=0, minvalue=0, maxvalue=9999, parent=self,
+            )
+            if indice is None:
+                return
+            campo = simpledialog.askstring(
+                "Campo a documentar", "Campo disponivel: " + ", ".join(sorted(CAMPOS_CORRIGIVEIS[registro])),
+                parent=self,
+            )
+            if campo is None:
+                return
+            valor = simpledialog.askstring(
+                "Valor documentado", "Informe o valor confirmado (zero somente se comprovado):",
+                parent=self,
+            )
+            if valor is None:
+                return
+            referencia = simpledialog.askstring(
+                "Documento suporte", "Referencia documental (minimo 8 caracteres):", parent=self,
+            )
+            if referencia is None:
+                return
+            justificativa = simpledialog.askstring(
+                "Justificativa", "Justificativa fiscal da correcao (minimo 8 caracteres):", parent=self,
+            )
+            if justificativa is None:
+                return
+            if not messagebox.askyesno(
+                "Confirmar correcao documental",
+                "Confirma que o valor e a referencia foram conferidos?\n"
+                "A correcao sera aplicada SOMENTE a memoria do SPED, sem alterar o XML.\n"
+                "Nao autoriza PVA ou transmissao.",
+                default="no", parent=self,
+            ):
+                return
+            item = criar_correcao_cde(
+                _dados(self.previa), registro=registro, chave=chave.strip(),
+                indice=indice, campo=campo.strip().upper(), valor=valor,
+                referencia=referencia, justificativa=justificativa,
+            )
+            proposta = {**dados, "itens": [*dados["itens"], item]}
+            validar_correcoes_cde(
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                declaracoes=proposta,
+            )
+            dados.update(proposta)
+            self._atualizar_auditoria_cde()
+            self.status_var.set("Correcao registrada apenas na memoria. Confira os bloqueios e a montagem.")
+        except ValueError as exc:
+            messagebox.showerror("Correcao C/D nao aplicada", str(exc), parent=self)
+
+    def confirmar_cst_d190_lote(self) -> None:
+        """Registra CST 000 informado pelo responsavel, chave a chave."""
+        try:
+            if self.previa is None:
+                raise ValueError("Gere a previa com os CT-e antes de confirmar CST")
+            dados = self._declaracoes_cde()
+            referencia = simpledialog.askstring(
+                "CST D190 dos CT-e",
+                "Referencia da classificacao fiscal CST 000 (8 a 200 caracteres):",
+                parent=self,
+            )
+            if referencia is None:
+                return
+            justificativa = (
+                "CST 000 confirmado para os CT-e da Rota pelo responsavel fiscal"
+            )
+            itens = criar_correcoes_cst_d190_lote(
+                _dados(self.previa), cst="000",
+                referencia=referencia, justificativa=justificativa,
+            )
+            existentes = {
+                (x["registro"], x["chave"], x["indice"], x["campo"])
+                for x in dados["itens"]
+            }
+            itens = [
+                x for x in itens
+                if (x["registro"], x["chave"], x["indice"], x["campo"]) not in existentes
+            ]
+            if not itens:
+                self.status_var.set("CST D190 ja documentado; nenhuma correcao nova.")
+                return
+            if not messagebox.askyesno(
+                "Confirmar CST 000 por lote",
+                f"Aplicar CST 000 a {len(itens)} D190 dos CT-e carregados?\\n"
+                "Nao altera XML nem confirma credito/base/reducao de ICMS.\\n"
+                "Somente memoria de teste, sem transmissao.",
+                default="no", parent=self,
+            ):
+                return
+            proposta = {**dados, "itens": [*dados["itens"], *itens]}
+            validar_correcoes_cde(
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                declaracoes=proposta,
+            )
+            dados.update(proposta)
+            self._atualizar_auditoria_cde()
+            self.status_var.set(
+                f"CST 000 documentado em {len(itens)} D190; ICMS e base pendentes."
+            )
+        except ValueError as exc:
+            messagebox.showerror("CST D190 nao aplicado", str(exc), parent=self)
+
+    def calcular_d190_lote(self) -> None:
+        """Calcula D100/D190 documentados sem determinar credito no E110."""
+        try:
+            if self.previa is None:
+                raise ValueError("Gere a previa e carregue os CT-e antes do calculo")
+            dados = self._declaracoes_cde()
+            if not messagebox.askyesno(
+                "Confirmacao fiscal dos CT-e",
+                "Confirma que os CT-e do lote tem CST 000, base integral, "
+                "aliquota do XML e reducao zero, E que a escrituracao "
+                "dos respectivos valores de base/ICMS no D100/D190 foi "
+                "conferida sob a otica do tomador?\\n"
+                "Isto NAO confirma credito no E110 nem sua apropriacao.\\n"
+                "Se o frete nao gerar credito, cancele e revise o tratamento.",
+                default="no", parent=self,
+            ):
+                return
+            referencia = simpledialog.askstring(
+                "Suporte fiscal D190",
+                "Referencia fiscal para BC 100%, aliquota XML e reducao zero:",
+                parent=self,
+            )
+            if referencia is None:
+                return
+            itens = criar_correcoes_calculo_d190_lote(
+                _dados(self.previa), referencia=referencia,
+                justificativa="CST 000, base integral e ICMS por aliquota de cada CTe",
+            )
+            existentes = {
+                (x["registro"], x["chave"], x["indice"], x["campo"])
+                for x in dados["itens"]
+            }
+            novos = [
+                x for x in itens
+                if (x["registro"], x["chave"], x["indice"], x["campo"]) not in existentes
+            ]
+            if not novos:
+                self.status_var.set("Calculo D190 ja registrado para os CT-e.")
+                return
+            proposta = {**dados, "itens": [*dados["itens"], *novos]}
+            validar_correcoes_cde(
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                declaracoes=proposta,
+            )
+            dados.update(proposta)
+            self._atualizar_auditoria_cde()
+            self.status_var.set(
+                f"{len(novos)} campos D100/D190 documentados; E110 ainda nao homologado."
+            )
+        except ValueError as exc:
+            messagebox.showerror("Calculo D190 nao aplicado", str(exc), parent=self)
+
+    def retirar_correcao_cde(self) -> None:
+        try:
+            dados = self._declaracoes_cde()
+            if not dados["itens"]:
+                raise ValueError("Nenhuma correcao assistida a retirar")
+            if not messagebox.askyesno(
+                "Desfazer correcao", "Retirar a ultima correcao C/D documentada? XML original sera preservado.",
+                default="no", parent=self,
+            ):
+                return
+            dados["itens"].pop()
+            self._atualizar_auditoria_cde()
+        except ValueError as exc:
+            messagebox.showerror("Correcao C/D", str(exc), parent=self)
+
+    def _set_texto_auditoria_cde(self, texto: str) -> None:
+        self.txt_auditoria_cde.configure(state="normal")
+        self.txt_auditoria_cde.delete("1.0", END)
+        self.txt_auditoria_cde.insert(END, texto)
+        self.txt_auditoria_cde.configure(state="disabled")
+
+    def _set_texto_difal(self, texto: str) -> None:
+        self.txt_difal.configure(state="normal")
+        self.txt_difal.delete("1.0", END)
+        self.txt_difal.insert(END, texto)
+        self.txt_difal.configure(state="disabled")
+
+    def _set_texto_frete_ml(self, texto: str) -> None:
+        self.txt_frete_ml.configure(state="normal")
+        self.txt_frete_ml.delete("1.0", END)
+        self.txt_frete_ml.insert(END, texto)
+        self.txt_frete_ml.configure(state="disabled")
+
+    def importar_conciliacao_frete_ml(self) -> None:
+        nome = filedialog.askopenfilename(
+            parent=self, title="Conciliação por vendas Mercado Livre",
+            filetypes=[("Planilha Excel", "*.xlsx")],
+        )
+        if not nome:
+            return
+        self.planilha_fretes_ml = nome
+        if self.previa is not None:
+            self.gerar_previa()
+        else:
+            self.status_var.set("Planilha Mercado Livre selecionada. Gere a prévia dos XMLs.")
+
+    def _set_texto_ctes(self, texto: str) -> None:
+        self.txt_ctes.configure(state="normal")
+        self.txt_ctes.delete("1.0", END)
+        self.txt_ctes.insert(END, texto)
+        self.txt_ctes.configure(state="disabled")
+
+    def _set_texto_e110(self, texto: str) -> None:
+        self.txt_e110.configure(state="normal")
+        self.txt_e110.delete("1.0", END)
+        self.txt_e110.insert(END, texto)
+        self.txt_e110.configure(state="disabled")
+
+    def _set_texto_ajustes_e(self, texto: str) -> None:
+        self.txt_ajustes_e.configure(state="normal")
+        self.txt_ajustes_e.delete("1.0", END)
+        self.txt_ajustes_e.insert(END, texto)
+        self.txt_ajustes_e.configure(state="disabled")
+
+    def _set_texto_aplicabilidade(self, texto: str) -> None:
+        self.txt_aplicabilidade.configure(state="normal")
+        self.txt_aplicabilidade.delete("1.0", END)
+        self.txt_aplicabilidade.insert(END, texto)
+        self.txt_aplicabilidade.configure(state="disabled")
+
+    def _declaracoes_aplicabilidade(self) -> dict[str, object]:
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        uf = self.uf_var.get().strip().upper()
+        analisar_aplicabilidade_blocos(cnpj=cnpj, competencia=competencia, uf=uf)
+        chave = (cnpj, competencia)
+        if chave not in self.aplicabilidade_por_periodo:
+            self.aplicabilidade_por_periodo[chave] = {
+                "cnpj_empresa": cnpj, "competencia": competencia, "uf": uf,
+                "origem": "DECLARADO_PELO_USUARIO", "blocos": {},
+            }
+        return self.aplicabilidade_por_periodo[chave]
+
+    def _atualizar_aplicabilidade(self) -> None:
+        if self.previa is None:
+            return
+        dados = self._declaracoes_aplicabilidade()
+        memoria = analisar_aplicabilidade_blocos(
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+            uf=self.previa.uf, declaracoes=dados,
+        )
+        self.previa.confirmacoes_aplicabilidade = {
+            **dados, "blocos": {k: dict(v) for k, v in dados["blocos"].items()}
+        }
+        self._set_texto_aplicabilidade(formatar_painel_aplicabilidade(memoria))
+
+    def revisar_aplicabilidade(self) -> None:
+        try:
+            dados = self._declaracoes_aplicabilidade()
+            uf = dados["uf"]
+            disponiveis = ("B", "G", "H", "K", "1") if uf == "DF" else ("G", "H", "K", "1")
+            bloco = simpledialog.askstring(
+                "Aplicabilidade EFD", "Informe o bloco a revisar: " + ", ".join(disponiveis),
+                parent=self,
+            )
+            if bloco is None:
+                return
+            bloco = bloco.strip().upper()
+            if bloco not in disponiveis:
+                raise ValueError("Bloco nao disponivel para esta UF")
+            estados = SITUACOES_POR_BLOCO[bloco]
+            escolha = simpledialog.askstring(
+                f"Bloco {bloco}",
+                f"1 = {estados[0]}\n2 = {estados[1]}\n3 = REMOVER REVISAO\n"
+                "Nenhuma opcao presume ausencia de operacao.",
+                parent=self,
+            )
+            if escolha is None:
+                return
+            if escolha.strip() not in ("1", "2", "3"):
+                raise ValueError("Informe 1, 2 ou 3")
+            candidato = {**dados, "blocos": dict(dados["blocos"])}
+            if escolha.strip() == "3":
+                candidato["blocos"].pop(bloco, None)
+            else:
+                referencia = simpledialog.askstring(
+                    f"Fundamento bloco {bloco}",
+                    "Referencia documental ou fundamento da revisao (8 a 200 caracteres):",
+                    parent=self,
+                )
+                if referencia is None:
+                    return
+                if not messagebox.askyesno(
+                    "Confirmar revisao do bloco",
+                    f"CNPJ {dados['cnpj_empresa']} / {dados['competencia']} / {uf}\n"
+                    f"Bloco {bloco}: {estados[int(escolha.strip()) - 1]}\n"
+                    "Confirma a revisao documental? Nao libera o PVA.",
+                    default="no", parent=self,
+                ):
+                    return
+                registro_bloco = {
+                    "situacao": estados[int(escolha.strip()) - 1],
+                    "revisado": True, "referencia": referencia,
+                }
+                if bloco == "1" and escolha.strip() == "1":
+                    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+                    # Usar a caixa existente: 13 respostas explicitas S/N.
+                    # Sem confirmacao, nao inventar N nem gerar registro 1010.
+                    anterior = (dados["blocos"].get("1") or {}).get("indicadores_1010") or {}
+                    exemplo = ",".join(str(anterior.get(c, "?")) for c in CAMPOS_1010)
+                    respostas = simpledialog.askstring(
+                        "Registro 1010 - 13 respostas S/N",
+                        "Informe S (sim) ou N (nao), separados por virgula,\\n"
+                        "na ordem: " + ", ".join(CAMPOS_1010) + "\\n"
+                        "Confira com a contabilidade e a UF. Nao presuma N.",
+                        initialvalue=exemplo, parent=self,
+                    )
+                    if respostas is None:
+                        return
+                    valores = [v.strip().upper() for v in respostas.split(",")]
+                    if len(valores) != len(CAMPOS_1010) or any(v != "N" for v in valores):
+                        raise ValueError(
+                            "Para SEM_REGISTROS_ADICIONAIS, confirme 13 indicadores N. "
+                            "Algum S exige escrituracao adicional e revisao especifica."
+                        )
+                    registro_bloco["indicadores_1010"] = dict(zip(CAMPOS_1010, valores))
+                candidato["blocos"][bloco] = registro_bloco
+            memoria = analisar_aplicabilidade_blocos(
+                cnpj=str(dados["cnpj_empresa"]), competencia=str(dados["competencia"]),
+                uf=str(uf), declaracoes=candidato,
+            )
+            dados.update(candidato)
+            if self.previa is not None:
+                self._atualizar_aplicabilidade()
+            self.status_var.set(
+                "Revisao de aplicabilidade registrada. "
+                f"Blocos pendentes: {', '.join(memoria['blocos_pendentes']) or 'nenhum'}."
+            )
+        except ValueError as exc:
+            messagebox.showerror("Aplicabilidade invalida", str(exc), parent=self)
+
+    def _declaracoes_difal(self) -> dict[str, object]:
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        uf = self.uf_var.get().strip().upper()
+        chave = (cnpj, competencia)
+        if chave not in self.difal_por_periodo:
+            destinos = sorted({
+                item["uf_destino"] for item in self.previa.triagem_difal_nfe
+            }) if self.previa is not None else []
+            self.difal_por_periodo[chave] = modelo_conferencia_difal(
+                cnpj=cnpj, competencia=competencia,
+                uf_origem=uf, ufs_destino=destinos,
+            )
+        dados = self.difal_por_periodo[chave]
+        # Ao regenerar XMLs, acrescentar destinos descobertos posteriormente
+        # sem perder declaracoes existentes na sessao.
+        if self.previa is not None:
+            destinos = {
+                item["uf_destino"] for item in self.previa.triagem_difal_nfe
+            }
+            ausentes = destinos - set(dados["ufs"])
+            if ausentes:
+                modelo = modelo_conferencia_difal(
+                    cnpj=cnpj, competencia=competencia, uf_origem=uf,
+                    ufs_destino=sorted(ausentes),
+                )
+                dados["ufs"].update(modelo["ufs"])
+        return dados
+
+    def _atualizar_memoria_difal(self) -> None:
+        if self.previa is None:
+            return
+        dados = self._declaracoes_difal()
+        resultado = preparar_e300_e310_e316(
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+            uf_origem=self.previa.uf, declaracoes=dados,
+            triagens=self.previa.triagem_difal_nfe,
+        )
+        self.previa.confirmacoes_difal_por_uf = {
+            **dados, "ufs": {
+                uf: {**item, "e310": dict(item["e310"]), "e316": [
+                    dict(obr) for obr in item["e316"]
+                ]} for uf, item in dados["ufs"].items()
+            },
+        }
+        self._set_texto_difal(
+            formatar_painel_difal_nfe(
+                self.previa.triagem_difal_nfe, self.previa.resumo_difal_nfe,
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                uf_origem=self.previa.uf,
+            ) + "\n\n" + formatar_painel_e300(resultado)
+        )
+
+    def _selecionar_uf_difal(self) -> tuple[dict[str, object], str]:
+        if self.previa is None:
+            raise ValueError("Gere a previa antes de revisar DIFAL/FCP")
+        dados = self._declaracoes_difal()
+        if not dados["ufs"]:
+            raise ValueError("Nenhuma UF de destino cadastrada para revisao")
+        uf = simpledialog.askstring(
+            "UF de destino DIFAL", "Informe a UF: " + ", ".join(sorted(dados["ufs"])),
+            parent=self,
+        )
+        if uf is None:
+            return dados, ""
+        uf = uf.strip().upper()
+        if uf not in dados["ufs"]:
+            raise ValueError("UF nao encontrada; revise o XML e o cadastro de destinos")
+        return dados, uf
+
+    def preencher_e310_uf(self) -> None:
+        try:
+            dados, uf = self._selecionar_uf_difal()
+            if not uf:
+                return
+            campo = simpledialog.askstring(
+                "Campo E310", "Informe IND_MOV_FCP_DIFAL ou campo monetario:\n"
+                + ", ".join(CAMPOS_E310), parent=self,
+            )
+            if campo is None:
+                return
+            campo = campo.strip().upper()
+            if campo not in (*CAMPOS_E310, "IND_MOV_FCP_DIFAL"):
+                raise ValueError("Campo E310 desconhecido")
+            item = dados["ufs"][uf]
+            valor = simpledialog.askstring(
+                f"E310 {uf}: {campo}",
+                "Informe valor comprovado, inclusive zero expresso. "
+                "Nao utilizar valor estimado dos XMLs.",
+                initialvalue=item["e310"].get(campo, ""), parent=self,
+            )
+            if valor is None:
+                return
+            copia_uf = {**item, "e310": {**item["e310"], campo: valor.strip()}, "revisado": False}
+            copia = {**dados, "ufs": {**dados["ufs"], uf: copia_uf}}
+            preparar_e300_e310_e316(
+                cnpj=dados["cnpj_empresa"], competencia=dados["competencia"],
+                uf_origem=dados["uf_origem"], declaracoes=copia,
+            )
+            dados["ufs"][uf] = copia_uf
+            self._atualizar_memoria_difal()
+            self.status_var.set(f"E310 de {uf}: campo {campo} registrado sem homologacao.")
+        except ValueError as exc:
+            messagebox.showerror("E310 invalido", str(exc), parent=self)
+
+    def adicionar_e316_uf(self) -> None:
+        try:
+            dados, uf = self._selecionar_uf_difal()
+            if not uf:
+                return
+            item: dict[str, object] = {}
+            for nome in ("COD_OR", "VL_OR", "DT_VCTO", "COD_REC", "MES_REF"):
+                valor = simpledialog.askstring(f"E316 {uf}", f"Informe {nome} documentado:", parent=self)
+                if valor is None:
+                    return
+                item[nome] = valor.strip()
+            referencia = simpledialog.askstring(
+                f"E316 {uf}", "Referencia documental da guia/recolhimento:", parent=self,
+            )
+            if referencia is None:
+                return
+            item["referencia_documental"] = referencia.strip()
+            if not messagebox.askyesno(
+                "Comprovacao E316", "Confirma os dados da guia ou obrigacao fiscal?",
+                default="no", parent=self,
+            ):
+                return
+            item["documentacao_validada"] = True
+            original = dados["ufs"][uf]
+            novo = {**original, "e316": [*original["e316"], item], "revisado": False}
+            copia = {**dados, "ufs": {**dados["ufs"], uf: novo}}
+            preparar_e300_e310_e316(
+                cnpj=dados["cnpj_empresa"], competencia=dados["competencia"],
+                uf_origem=dados["uf_origem"], declaracoes=copia,
+            )
+            dados["ufs"][uf] = novo
+            self._atualizar_memoria_difal()
+        except ValueError as exc:
+            messagebox.showerror("E316 invalido", str(exc), parent=self)
+
+    def revisar_difal_uf(self) -> None:
+        try:
+            dados, uf = self._selecionar_uf_difal()
+            if not uf:
+                return
+            item = dados["ufs"][uf]
+            referencia = simpledialog.askstring(
+                f"Revisao DIFAL {uf}",
+                "Referencia da apuracao (minimo 8 caracteres):",
+                initialvalue=item.get("referencia_documental", ""), parent=self,
+            )
+            if referencia is None:
+                return
+            if not messagebox.askyesno(
+                "Confirmar revisao por UF",
+                f"Confirma a revisao documental de {uf}, {dados['competencia']}?\n"
+                "Notas, devolucoes, saldos, codigos e guias precisam estar completos.",
+                default="no", parent=self,
+            ):
+                return
+            novo = {**item, "revisado": True,
+                    "referencia_documental": referencia,
+                    "documentos_conciliados": True,
+                    "codigos_receita_conferidos": True}
+            copia = {**dados, "ufs": {**dados["ufs"], uf: novo}}
+            resultado = preparar_e300_e310_e316(
+                cnpj=dados["cnpj_empresa"], competencia=dados["competencia"],
+                uf_origem=dados["uf_origem"], declaracoes=copia,
+                triagens=self.previa.triagem_difal_nfe if self.previa else [],
+            )
+            if uf in resultado["ufs_sem_candidato"]:
+                raise ValueError("Ha divergencias ou campos pendentes em " + uf
+                                 + "; nao e possivel confirmar a revisao.")
+            dados["ufs"][uf] = novo
+            self._atualizar_memoria_difal()
+        except ValueError as exc:
+            messagebox.showerror("Revisao DIFAL invalida", str(exc), parent=self)
+
+    def _declaracoes_bloco_e(self) -> dict[str, object]:
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        # Reutilizar a validacao de estabelecimento e competencia.
+        ConfirmacoesICMSXML(cnpj, competencia)
+        chave = (cnpj, competencia)
+        if chave not in self.bloco_e_por_periodo:
+            self.bloco_e_por_periodo[chave] = {
+                "cnpj_empresa": cnpj, "competencia": competencia,
+                "origem": "DECLARADO_PELO_USUARIO",
+                "ajustes_e111": [], "obrigacoes_e116": [],
+                "revisao_ajustes_e111_confirmada": False,
+                "revisao_obrigacoes_e116_confirmada": False,
+            }
+        return self.bloco_e_por_periodo[chave]
+
+    def _atualizar_bloco_e(self) -> None:
+        if self.previa is None:
+            return
+        declaracoes = self._declaracoes_bloco_e()
+        self.previa.confirmacoes_bloco_e = {
+            **declaracoes,
+            "ajustes_e111": [dict(item) for item in declaracoes["ajustes_e111"]],
+            "obrigacoes_e116": [dict(item) for item in declaracoes["obrigacoes_e116"]],
+        }
+        memoria = montar_memoria_e110_rascunho(
+            confirmacoes=self.previa.confirmacoes_apuracao,
+            memoria_documental=self.previa.memoria_pre_apuracao_e110,
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+        )
+        painel = preparar_e111_e116(
+            confirmacoes=declaracoes,
+            registro_e110=memoria["registro_e110_candidato"],
+            cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+        )
+        self._set_texto_ajustes_e(formatar_painel_e111_e116(painel))
+
+    def _incluir_lancamento_bloco_e(self, campo: str, item: dict[str, object]) -> None:
+        declaracoes = self._declaracoes_bloco_e()
+        copia = {**declaracoes, campo: [*declaracoes[campo], item]}
+        if campo == "ajustes_e111":
+            copia["revisao_ajustes_e111_confirmada"] = False
+        else:
+            copia["revisao_obrigacoes_e116_confirmada"] = False
+        preparar_e111_e116(
+            confirmacoes=copia, registro_e110={},
+            cnpj=str(copia["cnpj_empresa"]), competencia=str(copia["competencia"]),
+        )
+        declaracoes.update(copia)
+        self._atualizar_bloco_e()
+        self.status_var.set("Lancamento registrado para revisao documental. TXT definitivo bloqueado.")
+
+    def adicionar_e111(self) -> None:
+        try:
+            self._declaracoes_bloco_e()
+            codigo = simpledialog.askstring("Ajuste E111", "COD_AJ_APUR (8 caracteres da tabela UF):", parent=self)
+            if codigo is None:
+                return
+            valor = simpledialog.askstring("Ajuste E111", "Valor documentado do ajuste (R$):", parent=self)
+            if valor is None:
+                return
+            descricao = simpledialog.askstring("Ajuste E111", "Descricao complementar (opcional):", parent=self)
+            if descricao is None:
+                return
+            if not messagebox.askyesno("Documentacao E111",
+                                      "Confirma que o documento fiscal de suporte foi conferido?",
+                                      default="no", parent=self):
+                return
+            self._incluir_lancamento_bloco_e("ajustes_e111", {
+                "COD_AJ_APUR": codigo, "DESCR_COMPL_AJ": descricao,
+                "VL_AJ_APUR": valor, "documentacao_validada": True,
+            })
+        except ValueError as exc:
+            messagebox.showerror("E111 invalido", str(exc), parent=self)
+
+    def adicionar_e116(self) -> None:
+        try:
+            self._declaracoes_bloco_e()
+            campos = [
+                ("COD_OR", "Codigo da obrigacao COD_OR:"),
+                ("VL_OR", "Valor da obrigacao (R$):"),
+                ("DT_VCTO", "Vencimento DDMMAAAA:"),
+                ("COD_REC", "Codigo de receita confirmado:"),
+                ("MES_REF", "Mes de referencia MMAAAA:"),
+            ]
+            item: dict[str, object] = {}
+            for nome, pergunta in campos:
+                valor = simpledialog.askstring("Obrigacao E116", pergunta, parent=self)
+                if valor is None:
+                    return
+                item[nome] = valor
+            if not messagebox.askyesno("Documentacao E116",
+                                      "Confirma guia, vencimento e codigo de receita conferidos?",
+                                      default="no", parent=self):
+                return
+            item["documentacao_validada"] = True
+            self._incluir_lancamento_bloco_e("obrigacoes_e116", item)
+        except ValueError as exc:
+            messagebox.showerror("E116 invalido", str(exc), parent=self)
+
+    def _revisar_grupo_bloco_e(self, campo: str, flag: str, titulo: str) -> None:
+        try:
+            declaracoes = self._declaracoes_bloco_e()
+            if not messagebox.askyesno(
+                titulo,
+                f"CNPJ {declaracoes['cnpj_empresa']} - {declaracoes['competencia']}\n"
+                f"Itens cadastrados: {len(declaracoes[campo])}.\n\n"
+                "Confirma que TODOS os lancamentos ou sua ausencia foram revisados?\n"
+                "Nenhum dado sera transmitido.",
+                default="no", parent=self,
+            ):
+                return
+            copia = {**declaracoes, flag: True}
+            preparar_e111_e116(
+                confirmacoes=copia, registro_e110={},
+                cnpj=str(copia["cnpj_empresa"]), competencia=str(copia["competencia"]),
+            )
+            declaracoes[flag] = True
+            self._atualizar_bloco_e()
+        except ValueError as exc:
+            messagebox.showerror("Revisao invalida", str(exc), parent=self)
+
+    def revisar_e111(self) -> None:
+        self._revisar_grupo_bloco_e("ajustes_e111", "revisao_ajustes_e111_confirmada", "Revisar E111")
+
+    def revisar_e116(self) -> None:
+        self._revisar_grupo_bloco_e("obrigacoes_e116", "revisao_obrigacoes_e116_confirmada", "Revisar E116")
+
+    def excluir_ultimo_bloco_e(self) -> None:
+        try:
+            dados = self._declaracoes_bloco_e()
+            escolha = simpledialog.askstring(
+                "Excluir lancamento", "Informe E111 ou E116 para excluir o ultimo item:",
+                parent=self,
+            )
+            if escolha is None:
+                return
+            grupo = {"E111": ("ajustes_e111", "revisao_ajustes_e111_confirmada"),
+                     "E116": ("obrigacoes_e116", "revisao_obrigacoes_e116_confirmada")}.get(escolha.strip().upper())
+            if grupo is None or not dados[grupo[0]]:
+                raise ValueError("Grupo invalido ou sem lancamentos")
+            if not messagebox.askyesno("Confirmar exclusao",
+                                      f"Excluir o ultimo item {escolha.upper()}? A revisao sera desfeita.",
+                                      default="no", parent=self):
+                return
+            dados[grupo[0]].pop()
+            dados[grupo[1]] = False
+            self._atualizar_bloco_e()
+        except ValueError as exc:
+            messagebox.showerror("Exclusao invalida", str(exc), parent=self)
+
+    def gerar_previa(self) -> None:
+        if not self.fontes:
+            messagebox.showwarning("XMLs nao selecionados", "Adicione XMLs, ZIPs ou pastas.", parent=self)
+            return
+        if not self.uf_var.get():
+            messagebox.showwarning("UF obrigatoria", "Selecione a UF do estabelecimento.", parent=self)
+            return
+        self.status_var.set("Conferindo documentos, chaves e valores...")
+        self.update_idletasks()
+        try:
+            resultado = montar_previa_sped_xml(
+                self.fontes, self.cnpj_var.get(), self.competencia_var.get(),
+                self.uf_var.get(), self.datas_entrada,
+                self.classificacoes_credito_cte,
+                self.custeio_frete_cte_declarado,
+            )
+        except (ValueError, OSError) as exc:
+            self._invalidar_previa()
+            self.status_var.set("Erro na conferencia.")
+            messagebox.showerror("Nao foi possivel gerar a previa", str(exc), parent=self)
+            return
+        self.previa = resultado
+        self._aplicar_confirmacoes_na_previa()
+        if self.planilha_fretes_ml:
+            try:
+                resultado.conciliacao_frete_ml = conciliar_fretes_ml(
+                    resultado, self.planilha_fretes_ml,
+                )
+                self._set_texto_frete_ml(formatar_painel_fretes_ml(
+                    resultado.conciliacao_frete_ml,
+                ))
+            except (OSError, ValueError) as exc:
+                resultado.conciliacao_frete_ml = {}
+                self._set_texto_frete_ml(f"Falha na conciliação ML: {exc}")
+                messagebox.showwarning("Conciliação ML não carregada", str(exc), parent=self)
+        else:
+            self._set_texto_frete_ml("Conciliação ML não selecionada. O crédito continua em análise.")
+        try:
+            aplicar_descricoes_unidades_confirmadas(
+                resultado, self.descricoes_unidades_confirmadas,
+            )
+            resultado.diagnostico_catalogo = aplicar_tipos_item_confirmados(
+                resultado, self.tipos_item_confirmados,
+            )
+            resultado.diagnostico_catalogo = conferir_catalogo_olist_compartilhado(
+                resultado, self.conferencia_catalogo_olist,
+            )
+            resultado.conferencia_catalogo_olist = dict(self.conferencia_catalogo_olist)
+        except ValueError as exc:
+            self._invalidar_previa()
+            messagebox.showerror("Classificacao de produtos invalida", str(exc), parent=self)
+            return
+        self.btn_descricao_unid.configure(
+            state="normal" if any(u.get("UNID") == "UNID" for u in resultado.unidades_0190)
+            else "disabled"
+        )
+        self.btn_revenda_transferencia.configure(
+            state="normal" if any(
+                item.c100.get("IND_OPER") == "0" and item.c100.get("NUM_DOC") == "329"
+                and item.c100.get("COD_MOD") == "55" and item.c170
+                for item in resultado.documentos
+            ) else "disabled"
+        )
+        resultado.memoria_pre_apuracao_e110 = montar_pre_apuracao_e110(resultado).como_dict()
+        self._atualizar_memoria_difal()
+        self._set_texto_ctes(montar_painel_conferencia_cte(
+            resultado.transportes_d100, resultado.triagem_creditos_cte,
+            cnpj=resultado.cnpj, competencia=resultado.competencia,
+            documentos_inventario=resultado.inventario.documentos,
+        ))
+        self.btn_datas_cte_lote.configure(
+            state="normal" if sugerir_datas_cte_emissao(
+                resultado.inventario.documentos, resultado.competencia, self.datas_entrada,
+            ) else "disabled"
+        )
+        self.btn_cte_credito_lote.configure(
+            state="normal" if sugerir_ctes_credito_a_conferir(
+                resultado.inventario.documentos, self.classificacoes_credito_cte,
+            ) else "disabled"
+        )
+        self.tabela.delete(*self.tabela.get_children())
+        for doc in resultado.inventario.documentos:
+            emissao = doc.emissao[:10]
+            data_entrada = doc.data_entrada_efetiva
+            dt_es = datetime.strptime(data_entrada, "%Y-%m-%d").strftime("%d/%m/%Y") if data_entrada else "-"
+            cfops = doc.cfop_entrada_sugerido or ", ".join(doc.cfops_documento)
+            if doc.modelo == "57":
+                transporte = next((t for t in resultado.transportes_d100 if t.chave == doc.chave), None)
+                if transporte is not None and transporte.d190:
+                    cfops = transporte.d190[0]["CFOP"] + " (sugerido)"
+            self.tabela.insert("", END, iid=doc.chave, values=(
+                doc.direcao, doc.numero, emissao, dt_es, cfops,
+                doc.valor, doc.situacao, doc.chave,
+            ))
+        resumo = resultado.resumo
+        registros = resumo.get("quantidades_por_registro_previa", {})
+        self.resumo_var.set(
+            "Entradas: {0} (R$ {1})  |  Saidas: {2} (R$ {3})  |  "
+            "C100: {4}  C170: {5}  C190: {6}  D100: {7}  D190: {8}".format(
+                resumo.get("documentos_entrada", 0),
+                resumo.get("valor_entradas_xml", "0.00"),
+                resumo.get("documentos_saida", 0),
+                resumo.get("valor_saidas_xml", "0.00"),
+                registros.get("C100", 0), registros.get("C170", 0), registros.get("C190", 0),
+                registros.get("D100", 0), registros.get("D190", 0),
+            )
+        )
+        pend = resultado.pendencias
+        confirmacoes = self._obter_confirmacoes()
+        declarados = confirmacoes.campos_e110_declarados()
+        documentados = confirmacoes.campos_e110_com_documentacao()
+        memoria = conferir_apuracao_icms(declarados, documentados)
+        chave_cadastro = (resultado.cnpj, resultado.competencia)
+        cadastro = self.cadastro_por_periodo.get(chave_cadastro)
+        aplicabilidade = analisar_aplicabilidade_blocos(
+            cnpj=resultado.cnpj, competencia=resultado.competencia, uf=resultado.uf,
+            declaracoes=self._declaracoes_aplicabilidade(),
+        )
+        fechamento = diagnosticar_pre_fechamento(
+            resultado,
+            cadastro_efd=cadastro.cadastro_efd if cadastro else {},
+            apuracao_icms=memoria,
+            aplicabilidade_blocos_conferida=aplicabilidade["revisao_completa"],
+            blocos_com_escrituracao_pendente=tuple(
+                aplicabilidade["blocos_com_registros_a_escriturar"]
+            ),
+        )
+        resultado.cadastro_preliminar = cadastro.como_dict() if cadastro else {}
+        memoria_e110_tela = montar_memoria_e110_rascunho(
+            confirmacoes=resultado.confirmacoes_apuracao,
+            memoria_documental=resultado.memoria_pre_apuracao_e110,
+            cnpj=resultado.cnpj, competencia=resultado.competencia,
+        )
+        self._set_texto_e110(formatar_checklist_e110_para_tela(memoria_e110_tela))
+        self._atualizar_bloco_e()
+        self._atualizar_aplicabilidade()
+        conferencia_bloco_e = diagnosticar_conciliacao_bloco_e(
+            cnpj=resultado.cnpj, competencia=resultado.competencia,
+            campos_e110=declarados, campos_documentados=documentados,
+            declaracoes_e111_e116=resultado.confirmacoes_bloco_e,
+        )
+        self._set_texto_ajustes_e(
+            self.txt_ajustes_e.get("1.0", END).rstrip()
+            + "\n\n" + formatar_conciliacao_bloco_e(conferencia_bloco_e)
+        )
+        referencias = resumo.get("nfe_referenciadas_fora_lote", [])
+        conciliacao_fretes = resultado.conciliacao_cte
+        credito_fretes = resultado.resumo_creditos_cte
+        previa_e110 = resultado.memoria_pre_apuracao_e110
+        texto = (
+            f"PREVIA, NAO TRANSMITIR  |  {resultado.cnpj}  |  {resultado.competencia}  |  {resultado.uf}\n"
+            f"Apontamentos: {len(pend)}\n"
+            f"NF-e referenciadas fora do lote: {len(referencias)}\n"
+            f"CT-e identificados: {conciliacao_fretes.get('qtd_ctes', 0)}\n"
+            f"Frete CT-e nos XMLs: R$ {conciliacao_fretes.get('valor_frete_ctes_xml', '0.00')}\n"
+            f"ICMS destacado no CT-e (NAO e credito automatico): R$ {conciliacao_fretes.get('icms_destacado_ctes_xml', '0.00')}\n"
+            f"Credito potencial de CT-e, sujeito a comprovacao: R$ {credito_fretes.get('credito_potencial_condicionado', '0.00')}\n"
+            f"CT-e com credito potencial condicionado: {credito_fretes.get('qtd_credito_potencial_condicionado', 0)}\n"
+            f"CT-e com desconto nos repasses declarado: {credito_fretes.get('qtd_custeio_desconto_repasses_declarado', 0)} (comprovacao pendente)\n"
+            f"Produtos 0200 com TIPO_ITEM 00 confirmado: {resultado.diagnostico_catalogo.get('qtd_itens_tipo_00_confirmados', 0)}\n"
+            f"Catalogo compartilhado Olist: {resultado.diagnostico_catalogo.get('qtd_skus_conciliados_olist', 0)} SKU(s) conciliados, {resultado.diagnostico_catalogo.get('qtd_produtos_nao_conciliados_olist', 0)} divergencia(s)\n"
+            f"Unidades 0190 sem descricao homologada: {', '.join(resultado.diagnostico_catalogo.get('unidades_0190_descricao_pendente', [])) or 'nenhuma'}\n"
+            f"NF-e saida sem CT-e no lote: {len(conciliacao_fretes.get('nfes_sem_cte_correspondente_no_lote', []))}\n"
+            f"ICMS saidas C190 (memoria documental): R$ {previa_e110['total_icms_c190_saidas_xml']}\n"
+            f"NF-e saidas conferidas C100 x C190: {previa_e110['quantidade_nfes_saida_conferidas']}/{previa_e110['quantidade_nfes_saida_encontradas']}\n"
+            f"E110: debitos/creditos finais nao apurados; credito CT-e condicionado R$ {previa_e110['credito_potencial_cte_condicionado']}\n"
+            f"Apuracao ICMS: {memoria.situacao} - imposto a recolher nao calculado\n"
+            f"Pre-fechamento EFD: {fechamento.qtd_bloqueios} bloqueio(s)\n"
+            f"Saldo credor anterior declarado: {confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
+            f"Créditos de transferência declarados: {len(confirmacoes.creditos_transferencia_por_chave)} documento(s)\n"
+            f"Campos E110 a confirmar/documentar: {', '.join(memoria.campos_pendentes)}\n\n"
+            + "\n".join(f"{i}. {item}" for i, item in enumerate(pend, 1))
+            + "\n\nPRE-APURACAO ICMS POR CFOP (C190 - NAO E E110 FINAL):\n"
+            + "\n".join(
+                f"CFOP {cfop}: ICMS R$ {dados['vl_icms']} em {dados['registros_c190']} C190"
+                for cfop, dados in previa_e110['icms_c190_por_cfop'].items()
+            )
+            + "\n\nPRE-FECHAMENTO POR REGISTRO:\n"
+            + "\n".join(f"[{p.registro}] {p.mensagem} - {p.proxima_acao}" for p in fechamento.pendencias)
+            + "\n\nBLOQUEIO DE TXT: apuracao, ajustes, creditos, saldos, perfil, "
+            "completude dos documentos e PVA ainda nao concluidos."
+        )
+        resultado.diagnostico_fechamento = fechamento.como_dict()
+        painel_unificado = consolidar_bloqueios_sped_xml(
+            resultado, cadastro_efd=cadastro.cadastro_efd if cadastro else {},
+            apuracao_icms=memoria, aplicabilidade=aplicabilidade,
+        )
+        self._atualizar_auditoria_cde()
+        self._set_texto_pendencias(
+            formatar_triagem_prioritaria_efd(painel_unificado["triagem_prioritaria"])
+            + "\n\n" + formatar_bloqueios_sped_xml(painel_unificado)
+            + "\n\nDETALHAMENTO DA PREVIA:\n" + texto
+        )
+        self.btn_exportar.configure(state="normal")
+        self.btn_txt.configure(state="normal")
+        self.btn_montagem_integrada.configure(state="normal")
+        self._set_texto_montagem_integrada("Previa atualizada. Clique em Conferir montagem integrada EFD.")
+        self.status_var.set(
+            f"Previa concluida: {len(resultado.inventario.documentos)} documento(s). "
+            "TXT desabilitado ate validacao integral."
+        )
+        self._atualizar_botao_data()
+
+    def _atualizar_botao_data(self) -> None:
+        if self.previa is None or not self.tabela.selection():
+            self.btn_data.configure(state="disabled")
+            self.btn_credito_transf.configure(state="disabled")
+            self.btn_credito_cte.configure(state="disabled")
+            self.btn_custeio_cte.configure(state="disabled")
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
+        entrada = doc is not None and doc.direcao == "ENTRADA"
+        transferencia = (
+            entrada and doc.modelo == "55"
+            and doc.cfop_entrada_sugerido == "2152"
+        )
+        self.btn_data.configure(state="normal" if entrada else "disabled")
+        self.btn_data.configure(
+            text="Confirmar data do CT-e" if entrada and doc.modelo == "57"
+            else "Confirmar data de entrada"
+        )
+        self.btn_credito_transf.configure(state="normal" if transferencia else "disabled")
+        cte_tomado = entrada and doc.modelo == "57"
+        self.btn_credito_cte.configure(state="normal" if cte_tomado else "disabled")
+        self.btn_custeio_cte.configure(state="normal" if cte_tomado else "disabled")
+
+    def confirmar_descricao_unid(self) -> None:
+        """Confirma descricao da unidade no 0190 sem homologar catalogo."""
+        if self.previa is None:
+            return
+        if not any(u.get("UNID") == "UNID" for u in self.previa.unidades_0190):
+            return
+        anterior = self.descricoes_unidades_confirmadas.get("UNID", "")
+        descricao = simpledialog.askstring(
+            "Unidade do registro 0190",
+            "O XML utiliza o codigo UNID.\n"
+            "Informe a descricao que corresponde a esta unidade no cadastro da filial.\n"
+            "Ex.: UNIDADE (somente se for unidade individual, nao caixa/pacote).\n\n"
+            "Isso nao homologa os codigos internos nem libera o SPED TXT.",
+            initialvalue=anterior, parent=self,
+        )
+        if descricao is None:
+            return
+        estado_anterior = dict(self.descricoes_unidades_confirmadas)
+        self.descricoes_unidades_confirmadas["UNID"] = descricao.strip()
+        self.gerar_previa()
+        if self.previa is None:
+            self.descricoes_unidades_confirmadas = estado_anterior
+            return
+        messagebox.showinfo(
+            "Unidade confirmada",
+            f"0190.UNID=UNID, DESCR={descricao.strip()}.\n"
+            "Codigo interno de produtos e catalogo continuam pendentes.",
+            parent=self,
+        )
+
+    def confirmar_revenda_transferencia(self) -> None:
+        """Classifica somente itens da transferencia selecionada e autorizada."""
+        if self.previa is None:
+            return
+        documentos = [
+            doc for doc in self.previa.documentos
+            if doc.c100.get("IND_OPER") == "0"
+            and doc.c100.get("NUM_DOC") == "329"
+            and doc.c100.get("COD_MOD") == "55"
+        ]
+        if len(documentos) != 1:
+            messagebox.showerror(
+                "Transferencia nao localizada",
+                "A previa deve conter exatamente uma NF-e 329 de entrada.",
+                parent=self,
+            )
+            return
+        chave = documentos[0].chave
+        try:
+            codigos = codigos_revenda_transferencia(self.previa, chave)
+            if len(codigos) != 18:
+                raise ValueError(
+                    "A transferencia selecionada nao contem os 18 codigos "
+                    "esperados. Confira os XMLs e o estabelecimento."
+                )
+        except ValueError as exc:
+            messagebox.showerror("Classificacao bloqueada", str(exc), parent=self)
+            return
+        if not messagebox.askyesno(
+            "Confirmar mercadorias para revenda",
+            f"NF-e 329 - {len(codigos)} COD_ITEM diferentes:\n"
+            + ", ".join(codigos)
+            + "\n\nConfirma que todos sao mercadorias para revenda "
+            "(TIPO_ITEM = 00 no registro 0200)?\n\n"
+            "Isso nao comprova os codigos de estoque internos, "
+            "nem valida o NCM/CEST ou a descricao 0190. "
+            "O TXT continuara bloqueado.",
+            icon="warning", default="no", parent=self,
+        ):
+            return
+        anterior = dict(self.tipos_item_confirmados)
+        self.tipos_item_confirmados[chave] = {cod: "00" for cod in codigos}
+        self.gerar_previa()
+        if self.previa is None:
+            self.tipos_item_confirmados = anterior
+            return
+        messagebox.showinfo(
+            "Classificacao preliminar registrada",
+            f"{len(codigos)} mercadorias da NF-e 329 receberam TIPO_ITEM 00 "
+            "na previa. Unidade 0190 e codigos internos continuam em conferencia.",
+            parent=self,
+        )
+
+    def classificar_ctes_credito_lote(self) -> None:
+        """Marca CT-e nao classificados para revisao, sem apropriar credito."""
+        if self.previa is None:
+            return
+        propostas = sugerir_ctes_credito_a_conferir(
+            self.previa.inventario.documentos, self.classificacoes_credito_cte,
+        )
+        if not propostas:
+            messagebox.showinfo(
+                "Sem CT-e novos",
+                "Nao ha CT-e autorizado e tomado sem classificacao.", parent=self,
+            )
+            return
+        if not messagebox.askyesno(
+            "Classificacao de CT-e para conferencia",
+            f"Marcar {len(propostas)} CT-e como CREDITO_A_CONFERIR?\\n\\n"
+            "Isso NAO confirma o direito ao credito, NAO altera valores "
+            "de imposto e NAO apropria ICMS no E110. O extrato do Mercado Livre "
+            "e a revisao fiscal permanecem pendentes.\\n\\n"
+            "As classificacoes anteriores serao preservadas.",
+            icon="warning", default="no", parent=self,
+        ):
+            return
+        anteriores = dict(self.classificacoes_credito_cte)
+        self.classificacoes_credito_cte.update(propostas)
+        self.gerar_previa()
+        if self.previa is None:
+            self.classificacoes_credito_cte = anteriores
+            return
+        messagebox.showinfo(
+            "CT-e marcados para revisao",
+            f"{len(propostas)} CT-e classificados como CREDITO_A_CONFERIR. "
+            "O valor de ICMS continua fora do E110; a revisao documental "
+            "e o TXT permanecem pendentes.",
+            parent=self,
+        )
+
+    def confirmar_datas_cte_lote(self) -> None:
+        """Sugere emissao como data de aquisicao em lote, so com consentimento."""
+        if self.previa is None:
+            return
+        sugeridas = sugerir_datas_cte_emissao(
+            self.previa.inventario.documentos,
+            self.previa.competencia,
+            self.datas_entrada,
+        )
+        if not sugeridas:
+            messagebox.showinfo(
+                "Nenhuma data nova", "Nao ha CT-e elegivel sem data confirmada.", parent=self,
+            )
+            return
+        linhas = []
+        for doc in self.previa.inventario.documentos:
+            if doc.chave in sugeridas:
+                linhas.append(f"CT-e {doc.numero}: {sugeridas[doc.chave]}")
+        mensagem = (
+            f"{len(sugeridas)} CT-e possuem data de emissao no XML:\n\n"
+            + "\n".join(linhas)
+            + "\n\nA data de emissao (dhEmi) nao comprova, sozinha, "
+            "a data de aquisicao/prestacao (DT_A_P) do D100.\n\n"
+            "Confirma que, NESTES CT-e, as datas efetivas coincidem "
+            "com as datas de emissao indicadas?\n"
+            "Caso alguma seja diferente, clique Nao e confirme-a individualmente."
+        )
+        if not messagebox.askyesno(
+            "Confirmar datas do CT-e em lote",
+            mensagem, icon="warning", default="no", parent=self,
+        ):
+            return
+        anteriores = dict(self.datas_entrada)
+        self.datas_entrada.update(sugeridas)
+        self.gerar_previa()
+        if self.previa is None:
+            self.datas_entrada = anteriores
+            return
+        messagebox.showinfo(
+            "Datas confirmadas",
+            f"{len(sugeridas)} data(s) confirmada(s) e reaplicada(s) a previa. "
+            "O SPED TXT continua indisponivel.",
+            parent=self,
+        )
+
+    def confirmar_data_entrada(self) -> None:
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
+        if doc is None or doc.direcao != "ENTRADA":
+            return
+        anterior = self.datas_entrada.get(chave, "")
+        resposta = simpledialog.askstring(
+            "Confirmar data de aquisicao do CT-e" if doc.modelo == "57"
+            else "Confirmar data de entrada da NF-e",
+            (f"CT-e {doc.numero}\nInforme a data confirmada de aquisicao do servico (DD/MM/AAAA).\n"
+             if doc.modelo == "57" else
+             f"NF-e {doc.numero}\nDigite a data efetiva de entrada (DD/MM/AAAA).\n")
+            + "Deixe em branco para remover a confirmacao.",
+            initialvalue=anterior, parent=self,
+        )
+        if resposta is None:
+            return
+        resposta = resposta.strip()
+        if resposta:
+            try:
+                recebido = datetime.strptime(resposta, "%d/%m/%Y").date()
+                emissao = datetime.fromisoformat(doc.emissao[:10]).date()
+                if recebido < emissao:
+                    raise ValueError("A entrada nao pode ser anterior a emissao.")
+                if recebido.strftime("%m/%Y") != self.competencia_var.get():
+                    raise ValueError("A data deve pertencer a competencia selecionada.")
+            except ValueError as exc:
+                messagebox.showerror("Data invalida", str(exc), parent=self)
+                return
+            self.datas_entrada[chave] = recebido.strftime("%d/%m/%Y")
+        else:
+            self.datas_entrada.pop(chave, None)
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
+            self.tabela.see(chave)
+
+    def _obter_confirmacoes(self) -> ConfirmacoesICMSXML:
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        chave = (cnpj, competencia)
+        if chave not in self.confirmacoes_por_periodo:
+            self.confirmacoes_por_periodo[chave] = ConfirmacoesICMSXML(cnpj, competencia)
+        return self.confirmacoes_por_periodo[chave]
+
+    def _aplicar_confirmacoes_na_previa(self) -> None:
+        if self.previa is not None:
+            confirmacoes = self._obter_confirmacoes()
+            self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def confirmar_campo_e110(self) -> None:
+        """Registra referencia documental; nao considera o campo homologado."""
+        try:
+            confirmacoes = self._obter_confirmacoes()
+            campo = simpledialog.askstring(
+                "Campo E110", "Informe o nome do campo base E110:\\n"
+                + ", ".join(CAMPOS_E110),
+                parent=self,
+            )
+            if campo is None:
+                return
+            campo = campo.strip().upper()
+            if campo not in CAMPOS_E110:
+                raise ValueError("Selecione um dos 11 campos base do E110")
+            valor = simpledialog.askstring(
+                "Valor documentado E110",
+                f"Valor de {campo} (0,00 somente quando comprovado):",
+                initialvalue=confirmacoes.campos_e110_declarados().get(campo, ""),
+                parent=self,
+            )
+            if valor is None:
+                return
+            referencia = simpledialog.askstring(
+                "Referencia documental E110",
+                "Identifique a origem documental conferida (SPED anterior, "
+                "apuração, relatório ou documento). Não informe senhas ou CPFs.",
+                parent=self,
+            )
+            if referencia is None:
+                return
+            if not messagebox.askyesno(
+                "Confirmacao de registro E110",
+                f"Confirma o valor de {campo} com a referencia documental informada?\\n"
+                "Nao conclui a apuracao, nem libera o TXT.",
+                default="no", parent=self,
+            ):
+                return
+            confirmacoes.informar_campo_e110_documentado(campo, valor, referencia)
+            self._aplicar_confirmacoes_na_previa()
+            if self.previa is not None:
+                self.gerar_previa()
+            self.status_var.set(f"{campo} documentado para conferencia. TXT definitivo bloqueado.")
+        except ValueError as exc:
+            messagebox.showerror("E110 invalido", str(exc), parent=self)
+
+    def confirmar_conciliacoes_e110(self) -> None:
+        """Pede evidencia separada; nao deduz conclusao pela existencia de XML."""
+        try:
+            confirmacoes = self._obter_confirmacoes()
+            escolha = simpledialog.askstring(
+                "Conciliar E110",
+                "Qual revisao foi concluida?\n"
+                "1 = Creditos da transferencia MG/SP conferidos\n"
+                "2 = NF-e/CT-e, devolucoes, referencias e fretes conciliados\n"
+                "3 = Retirar revisao de transferencia\n"
+                "4 = Retirar revisao de documentos",
+                parent=self,
+            )
+            if escolha is None:
+                return
+            escolha = escolha.strip()
+            if escolha not in ("1", "2", "3", "4"):
+                raise ValueError("Escolha 1, 2, 3 ou 4")
+            tipo = "TRANSFERENCIA" if escolha in ("1", "3") else "DOCUMENTOS"
+            if escolha in ("3", "4"):
+                if not messagebox.askyesno(
+                    "Remover conciliacao",
+                    "Confirma a retirada desta revisao do E110?",
+                    default="no", parent=self,
+                ):
+                    return
+                confirmacoes.remover_conciliacao_e110(tipo)
+            else:
+                referencia = simpledialog.askstring(
+                    "Evidencia da conciliacao E110",
+                    "Informe a referencia documental conferida (8 a 200 caracteres).\n"
+                    "Nao informe dados pessoais sensiveis ou senhas.",
+                    parent=self,
+                )
+                if referencia is None:
+                    return
+                if not messagebox.askyesno(
+                    "Confirmar revisao documental",
+                    f"CNPJ: {confirmacoes.cnpj_empresa}\n"
+                    f"Competencia: {confirmacoes.competencia}\n"
+                    f"Conferencia: {tipo}\n\n"
+                    "A revisao dos documentos foi realmente concluida e comprovada?\n"
+                    "Nenhuma resposta autoriza credito ou liberacao do TXT.",
+                    default="no", parent=self,
+                ):
+                    return
+                confirmacoes.documentar_conciliacao_e110(tipo, referencia)
+            self._aplicar_confirmacoes_na_previa()
+            if self.previa is not None:
+                self.gerar_previa()
+            self.status_var.set(
+                "Conciliacao E110 atualizada. Saldos derivados somente com "
+                "11 campos documentados e ambas as revisoes concluidas."
+            )
+        except ValueError as exc:
+            messagebox.showerror("Conciliacao E110 invalida", str(exc), parent=self)
+
+    def remover_campo_e110(self) -> None:
+        try:
+            confirmacoes = self._obter_confirmacoes()
+            campo = simpledialog.askstring(
+                "Retirar referencia E110", "Qual campo E110 deseja desdocumentar?",
+                parent=self,
+            )
+            if campo is None:
+                return
+            campo = campo.strip().upper()
+            if campo not in confirmacoes.campos_e110_com_documentacao():
+                raise ValueError("Campo nao possui referencia documental registrada")
+            if not messagebox.askyesno(
+                "Retirar referencia E110",
+                f"Retirar comprovacao declarada de {campo}? O saldo anterior, "
+                "quando informado, permanece como declaracao sem comprovacao.",
+                default="no", parent=self,
+            ):
+                return
+            confirmacoes.remover_campo_e110_documentado(campo)
+            self._aplicar_confirmacoes_na_previa()
+            if self.previa is not None:
+                self.gerar_previa()
+        except ValueError as exc:
+            messagebox.showerror("E110 invalido", str(exc), parent=self)
+
+    def confirmar_finalidade_efd(self) -> None:
+        """Confirmacao por competencia, sem inferir retificacao de outro mes."""
+        try:
+            confirmacoes = self._obter_confirmacoes()
+        except ValueError as exc:
+            messagebox.showerror("Empresa/competencia invalida", str(exc), parent=self)
+            return
+        if not messagebox.askyesno(
+            "Finalidade do arquivo EFD ICMS/IPI",
+            f"CNPJ: {confirmacoes.cnpj_empresa}\\n"
+            f"Competencia: {confirmacoes.competencia}\\n\\n"
+            "Confirma que esta competencia sera entregue pela PRIMEIRA VEZ "
+            "(arquivo ORIGINAL, COD_FIN=0)?\\n\\n"
+            "Se ja houve transmissao deste mesmo periodo, responda NAO. "
+            "Uma entrega de outro mes nao torna esta retificadora.",
+            icon="question", default="no", parent=self,
+        ):
+            return
+        confirmacoes.confirmar_finalidade_efd("0")
+        self._aplicar_confirmacoes_na_previa()
+        if self.previa is not None:
+            self.gerar_previa()
+        self.status_var.set(
+            f"COD_FIN=0 confirmado somente para {confirmacoes.competencia}. "
+            "TXT definitivo continua bloqueado."
+        )
+
+    def confirmar_saldo_anterior(self) -> None:
+        try:
+            confirmacoes = self._obter_confirmacoes()
+        except ValueError as exc:
+            messagebox.showerror("Empresa/competencia invalida", str(exc), parent=self)
+            return
+        valor = simpledialog.askstring(
+            "Saldo credor de ICMS anterior",
+            "Informe o saldo credor anterior confirmado (ex.: 0,00).\\n"
+            "Nao preenche outros creditos nem encerra a apuracao.",
+            initialvalue=confirmacoes.saldo_credor_anterior_informado or "", parent=self,
+        )
+        if valor is None:
+            return
+        try:
+            confirmacoes.informar_saldo_credor_anterior(valor.replace(",", "."))
+        except ValueError as exc:
+            messagebox.showerror("Saldo invalido", str(exc), parent=self)
+            return
+        self._aplicar_confirmacoes_na_previa()
+        self.status_var.set("Saldo anterior declarado; falta conciliacao da apuracao.")
+        if self.previa is not None:
+            self.gerar_previa()
+
+    def confirmar_credito_transferencia(self) -> None:
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
+        if (
+            doc is None or doc.direcao != "ENTRADA" or doc.modelo != "55"
+            or doc.cfop_entrada_sugerido != "2152"
+        ):
+            return
+        try:
+            confirmacoes = self._obter_confirmacoes()
+        except ValueError as exc:
+            messagebox.showerror("Empresa/competencia invalida", str(exc), parent=self)
+            return
+        anterior = confirmacoes.creditos_transferencia_por_chave.get(chave, "")
+        valor = simpledialog.askstring(
+            "Credito de transferencia declarado",
+            f"NF-e {doc.numero}: valor de credito transferido confirmado.\\n"
+            "Informe 0,00 quando nao houver credito; depende de conferencia da origem.",
+            initialvalue=anterior, parent=self,
+        )
+        if valor is None:
+            return
+        try:
+            confirmacoes.informar_credito_transferencia(chave, valor.replace(",", "."))
+        except ValueError as exc:
+            messagebox.showerror("Valor invalido", str(exc), parent=self)
+            return
+        self._aplicar_confirmacoes_na_previa()
+        self.status_var.set("Credito da transferencia declarado; comprovacao fiscal pendente.")
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
+
+    def confirmar_custeio_frete_cte(self) -> None:
+        """Registra relato do usuario, sem substituir comprovante financeiro."""
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next((d for d in self.previa.inventario.documentos if d.chave == chave), None)
+        if doc is None or doc.modelo != "57" or doc.direcao != "ENTRADA":
+            return
+        atual = self.custeio_frete_cte_declarado.get(chave, "NAO_INFORMADO")
+        resposta = simpledialog.askstring(
+            "Custeio do transporte",
+            f"CT-e {doc.numero} - atual: {atual}\n"
+            "1 = Marketplace desconta frete dos repasses da filial (declarado)\n"
+            "2 = Remover declaracao e deixar pendente\n\n"
+            "O extrato financeiro continua necessario como comprovacao.",
+            parent=self,
+        )
+        if resposta is None:
+            return
+        if resposta.strip() == "1":
+            self.custeio_frete_cte_declarado[chave] = "DESCONTO_REPASSE_DECLARADO"
+        elif resposta.strip() == "2":
+            self.custeio_frete_cte_declarado.pop(chave, None)
+        else:
+            messagebox.showerror("Opcao invalida", "Escolha 1 ou 2.", parent=self)
+            return
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
+
+    def classificar_credito_cte(self) -> None:
+        """Registro da decisao do usuario, sem assumir credito fiscal."""
+        if self.previa is None or not self.tabela.selection():
+            return
+        chave = self.tabela.selection()[0]
+        doc = next(
+            (item for item in self.previa.inventario.documentos if item.chave == chave),
+            None,
+        )
+        if doc is None or doc.modelo != "57" or doc.direcao != "ENTRADA":
+            return
+        opcoes = (
+            "1 = SEM CREDITO (confirmado na analise fiscal)\\n"
+            "2 = CREDITO A CONFERIR (nao apropriar)\\n"
+            "3 = REMOVER CLASSIFICACAO / manter pendente"
+        )
+        atual = self.classificacoes_credito_cte.get(chave, "NAO_CLASSIFICADO")
+        resposta = simpledialog.askstring(
+            "Classificar credito de CT-e",
+            f"CT-e {doc.numero}\\nSituacao: {atual}\\n\\n{opcoes}\\n\\n"
+            "Informe 1, 2 ou 3.",
+            parent=self,
+        )
+        if resposta is None:
+            return
+        escolha = {"1": "SEM_CREDITO", "2": "CREDITO_A_CONFERIR", "3": "NAO_CLASSIFICADO"}.get(
+            resposta.strip()
+        )
+        if escolha not in TRATAMENTOS_CREDITO_CTE:
+            messagebox.showerror("Opcao invalida", "Escolha 1, 2 ou 3.", parent=self)
+            return
+        if escolha == "NAO_CLASSIFICADO":
+            self.classificacoes_credito_cte.pop(chave, None)
+        else:
+            self.classificacoes_credito_cte[chave] = escolha
+        self.gerar_previa()
+        if self.tabela.exists(chave):
+            self.tabela.selection_set(chave)
+
+    def retomar_teste_json(self) -> None:
+        nome = filedialog.askopenfilename(
+            parent=self, title="Retomar teste a partir de sessao ou previa JSON",
+            filetypes=[("Arquivos de teste JSON", "*.json")],
+        )
+        if not nome:
+            return
+        try:
+            estado = carregar_estado_teste(nome)
+            import re
+            cnpj_atual = re.sub(r"\D", "", self.cnpj_var.get())
+            competencia_atual = self.competencia_var.get().strip()
+            uf_atual = self.uf_var.get().strip().upper()
+            # Nao misturar dados ja vinculados a XMLs de outra empresa ou periodo.
+            bloqueado = bool(self.fontes or self.previa is not None)
+            if (
+                (cnpj_atual and cnpj_atual != estado.cnpj) or
+                (bloqueado and competencia_atual and competencia_atual != estado.competencia) or
+                (uf_atual and uf_atual != estado.uf)
+            ):
+                raise ValueError(
+                    "A sessao nao corresponde ao estabelecimento/competencia atual. "
+                    "Abra outra janela de teste para essa empresa."
+                )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("Nao foi possivel retomar o teste", str(exc), parent=self)
+            return
+        self.cnpj_var.set(estado.cnpj)
+        self.competencia_var.set(estado.competencia)
+        self.uf_var.set(estado.uf)
+        chave_periodo = (estado.cnpj, estado.competencia)
+        if estado.cadastro:
+            self.cadastro_por_periodo[chave_periodo] = estado.cadastro
+        self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
+        if estado.confirmacoes_bloco_e:
+            self.bloco_e_por_periodo[chave_periodo] = dict(estado.confirmacoes_bloco_e)
+        if estado.confirmacoes_aplicabilidade:
+            self.aplicabilidade_por_periodo[chave_periodo] = dict(estado.confirmacoes_aplicabilidade)
+        if estado.confirmacoes_difal_por_uf:
+            self.difal_por_periodo[chave_periodo] = dict(estado.confirmacoes_difal_por_uf)
+        if estado.correcoes_cde_documentadas.get("itens"):
+            self.correcoes_cde_por_periodo[chave_periodo] = dict(estado.correcoes_cde_documentadas)
+        self.datas_entrada.update(estado.datas_entrada)
+        self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
+        self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
+        self.tipos_item_confirmados.update(estado.tipos_item_confirmados)
+        self.descricoes_unidades_confirmadas.update(estado.descricoes_unidades_confirmadas)
+        self.conferencia_catalogo_olist = dict(estado.conferencia_catalogo_olist)
+        if self.previa is not None:
+            self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
+        self.status_var.set(
+            "Sessao retomada: cadastro/datas/valores informados recuperados. "
+            "XMLs devem ser conferidos novamente. TXT indisponivel."
+        )
+        messagebox.showinfo(
+            "Sessao de conferencia retomada",
+            f"Empresa: {estado.cnpj}, competencia: {estado.competencia}\n"
+            f"Datas confirmadas: {len(estado.datas_entrada)}\n"
+            f"Saldo anterior informado: {estado.confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
+            f"Creditos transferidos declarados: {len(estado.confirmacoes.creditos_transferencia_por_chave)}\n"
+            f"Classificacoes CT-e recuperadas: {len(estado.classificacoes_credito_cte)}\n\n"
+            "Apenas dados declarados foram recuperados. Nao e SPED TXT.",
+            parent=self,
+        )
+
+    def importar_cadastro_efd(self) -> None:
+        nome = filedialog.askopenfilename(
+            parent=self, title="Importar cadastro preliminar EFD",
+            filetypes=[("Cadastro JSON", "*.json")],
+        )
+        if not nome:
+            return
+        try:
+            cadastro = CadastroEFDPreliminar.carregar_json(nome)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("Cadastro invalido", str(exc), parent=self)
+            return
+        import re
+        cnpj_atual = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia_atual = self.competencia_var.get().strip()
+        uf_atual = self.uf_var.get().strip().upper()
+        # Competencia inicial vem do relogio; permite substitui-la quando
+        # ainda nao existem fontes/previa nem CNPJ de outra empresa.
+        competencia_bloqueada = bool(self.fontes or self.previa is not None or cnpj_atual)
+        if (cnpj_atual and cnpj_atual != cadastro.cnpj_empresa) or (
+            competencia_bloqueada and competencia_atual and competencia_atual != cadastro.competencia
+        ) or (uf_atual and uf_atual != cadastro.uf):
+            messagebox.showerror(
+                "Estabelecimento ou competencia divergente",
+                "O cadastro nao corresponde ao CNPJ, UF ou competencia selecionados. "
+                "Nao foi importado para evitar mistura de empresas.",
+                parent=self,
+            )
+            return
+        self.cnpj_var.set(cadastro.cnpj_empresa)
+        self.competencia_var.set(cadastro.competencia)
+        self.uf_var.set(cadastro.uf)
+        self.cadastro_por_periodo[(cadastro.cnpj_empresa, cadastro.competencia)] = cadastro
+        self.status_var.set(
+            "Cadastro preliminar importado. Perfil EFD e contabilista precisam "
+            "ser confirmados; nenhum dado foi enviado ao PVA."
+        )
+        if self.previa is not None:
+            self.gerar_previa()
+
+    def exportar_txt_teste(self) -> None:
+        """Gera arquivo de teste importavel no PVA, nao transmissivel."""
+        if self.previa is None:
+            messagebox.showwarning("Sem previa", "Gere a previa antes de exportar.", parent=self)
+            return
+        try:
+            relatorio = preparar_exportacao_integral(self.previa)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            messagebox.showerror("Fechamento invalido", str(exc), parent=self)
+            return
+        if not relatorio["estruturalmente_montado"]:
+            messagebox.showwarning(
+                "Estrutura integral incompleta",
+                "Blocos ou registros complementares nao foram montados. "
+                "Abra Conferir fechamento para TXT antes de testar no PVA.",
+                parent=self,
+            )
+            return
+        if not messagebox.askyesno(
+            "TXT de TESTE para PVA - NAO TRANSMITIR",
+            "Este TXT contem os blocos e totalizadores 0 a 9, mas AINDA "
+            "TEM PENDENCIAS TRIBUTARIAS.\\n\\n"
+            f"Ocorrencias tecnicas: {relatorio['total_pendencias']}.\\n"
+            "Sera gerado um TXT apenas com linhas SPED e um relatorio separado.\\n\\n"
+            "Importe o TXT no PVA SOMENTE para obter a lista de erros.\\n"
+            "NAO ASSINE, NAO TRANSMITA e NAO trate um eventual sucesso "
+            "estrutural como homologacao fiscal. Deseja gerar?",
+            icon="warning", default="no", parent=self,
+        ):
+            return
+        padrao = (
+            f"TESTE_PVA_NAO_TRANSMITIR_{self.previa.cnpj}_"
+            f"{self.previa.competencia.replace('/', '-')}.txt"
+        )
+        destino = filedialog.asksaveasfilename(
+            parent=self, title="Salvar TXT apenas para teste no PVA",
+            defaultextension=".txt", initialfile=padrao,
+            filetypes=[("TXT para diagnostico PVA", "*.txt")],
+        )
+        if not destino:
+            return
+        try:
+            salvo, checklist = salvar_txt_teste_pva(self.previa, destino)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            messagebox.showerror("Erro ao gerar TXT de teste PVA", str(exc), parent=self)
+            return
+        self.status_var.set("TXT para diagnostico no PVA gerado; NAO transmitir.")
+        messagebox.showinfo(
+            "Teste no PVA",
+            f"Arquivo para importar no PVA:\\n{salvo}\\n\\n"
+            f"Pendencias em separado:\\n{checklist}\\n\\n"
+            "Abra o TXT no PVA, execute a validacao e exporte os erros. "
+            "NAO ASSINE E NAO TRANSMITA.",
+            parent=self,
+        )
+
+    def exportar_json(self) -> None:
+        if self.previa is None:
+            messagebox.showwarning("Sem previa", "Gere a previa antes de exportar.", parent=self)
+            return
+        padrao = f"PREVIA_SPED_{self.previa.cnpj}_{self.previa.competencia.replace('/', '-')}.json"
+        destino = filedialog.asksaveasfilename(
+            parent=self, title="Exportar previa (NAO TRANSMITIR)",
+            defaultextension=".json", initialfile=padrao,
+            filetypes=[("JSON de previa", "*.json")],
+        )
+        if not destino:
+            return
+        try:
+            salvo = self.previa.salvar_json(destino)
+        except OSError as exc:
+            messagebox.showerror("Erro de exportacao", str(exc), parent=self)
+            return
+        self.status_var.set(f"Previa salva: {salvo}")
+        messagebox.showinfo(
+            "Previa exportada",
+            f"Arquivo salvo em:\n{salvo}\n\nNAO e um SPED TXT para o PVA.",
+            parent=self,
+        )
