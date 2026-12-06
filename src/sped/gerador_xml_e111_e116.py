@@ -196,14 +196,21 @@ def preparar_e111_e116(
                          f"{campo}: E110 {valor_e110:.2f}; soma E111 {total:.2f}.")
     recolher = e110.get("VL_ICMS_RECOLHER")
     especial = e110.get("DEB_ESP")
-    if revisao_obrigacoes and recolher is not None and especial is not None and str(recolher).strip() and str(especial).strip():
+    # Mostrar divergencia independentemente do botao "revisado". O PVA
+    # compara E110 contra E116 inclusive quando o registro filho falta.
+    # Nenhuma pendencia fabrica codigo de receita, guia ou vencimento.
+    total_e110 = None
+    total_e116 = sum((Decimal(x["VL_OR"]) for x in e116), Decimal("0.00"))
+    if recolher is not None and especial is not None and str(recolher).strip() and str(especial).strip():
         total_e110 = Decimal(_valor(recolher, "E110.VL_ICMS_RECOLHER", aceita_zero=True))
         total_e110 += Decimal(_valor(especial, "E110.DEB_ESP", aceita_zero=True))
-        total_e116 = sum((Decimal(x["VL_OR"]) for x in e116), Decimal("0.00"))
         if total_e110 != total_e116:
             pendente("E116_E110_DIVERGENTE", "E110/E116",
-                     f"E110 recolher + debito especial: {total_e110:.2f}; E116: {total_e116:.2f}.")
-    elif revisao_obrigacoes and e116:
+                     f"E110 recolher + debito especial: R$ {total_e110:.2f}; "
+                     f"E116 informado: R$ {total_e116:.2f}; "
+                     f"diferenca: R$ {total_e110-total_e116:.2f}. "
+                     "Revisar obrigacoes, COD_OR, COD_REC e vencimento.")
+    elif e116:
         pendente("E116_AGUARDA_E110", "E110/E116",
                  "Total E110 ainda nao confirmado; nao homologar as obrigacoes.")
 
@@ -218,6 +225,12 @@ def preparar_e111_e116(
         "registros_e116_candidatos": e116 if revisao_obrigacoes else [],
         "rascunhos_e111_nao_revisados": e111 if not revisao_ajustes or ajustes_sem_indicador else [],
         "rascunhos_e116_nao_revisados": e116 if not revisao_obrigacoes else [],
+        "conciliacao_e116": {
+            "total_e110": f"{total_e110:.2f}" if total_e110 is not None else None,
+            "total_e116": f"{total_e116:.2f}",
+            "diferenca": f"{total_e110-total_e116:.2f}" if total_e110 is not None else None,
+            "com_documentacao_confirmada": revisao_obrigacoes,
+        },
         "revisao_ajustes_declarada": revisao_ajustes,
         "revisao_obrigacoes_declarada": revisao_obrigacoes,
         "pendencias": pendencias,
