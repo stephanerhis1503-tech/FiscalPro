@@ -112,6 +112,10 @@ def test_formatador_checklist_para_aba_sem_apropriar_creditos():
     )
     tela = formatar_checklist_e110_para_tela(memoria)
     assert "Campos declarados: 1 de 14" in tela
+    assert "PVA E110: 13 campo(s) obrigatorio(s) ainda vazio(s)." in tela
+    assert "Campos com referencia documental: 0 de 11 campos-base." in tela
+    assert "Campos de saldo calculados apos conciliacao: 0 de 3." in tela
+    assert "VL_TOT_DEBITOS" in tela
     assert "VL_SLD_CREDOR_ANT - DECLARADO_SEM_COMPROVACAO | R$ 0,00" in tela
     assert "VL_TOT_CREDITOS - PENDENTE | NAO INFORMADO" in tela
     assert "R$ 188,50" in tela
