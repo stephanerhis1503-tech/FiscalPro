@@ -292,6 +292,7 @@ def test_retomada_preserva_duas_conciliacoes_e110(tmp_path: Path):
 
 def test_retomada_rejeita_flag_solto_de_conciliacao_e110(tmp_path: Path):
     payload = base()
+    payload["confirmacoes_apuracao"]["origem"] = "DECLARADO_PELO_USUARIO"
     payload["confirmacoes_apuracao"]["revisao_transferencia_credito"] = {
         "confirmado": True, "referencia": ""
     }
