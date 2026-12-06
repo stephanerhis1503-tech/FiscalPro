@@ -140,3 +140,17 @@ def test_painel_distingue_rascunhos_de_candidatos():
     assert "E111 / E116" in texto
     assert "Revisao de ajustes: PENDENTE" in texto
     assert "NAO TRANSMITIR" in texto
+
+
+def test_e116_pva_mostra_diferenca_mesmo_sem_revisao_das_obrigacoes():
+    r = executar(
+        {"cnpj_empresa": EMPRESA, "competencia": MES,
+         "origem": "DECLARADO_PELO_USUARIO", "obrigacoes_e116": []},
+        {"VL_ICMS_RECOLHER": "188.50", "DEB_ESP": "0.00"},
+    )
+    assert r["conciliacao_e116"]["total_e110"] == "188.50"
+    assert r["conciliacao_e116"]["total_e116"] == "0.00"
+    assert r["conciliacao_e116"]["diferenca"] == "188.50"
+    assert "E116_E110_DIVERGENTE" in {p["codigo"] for p in r["pendencias"]}
+    assert r["registros_e116_candidatos"] == []
+    assert not r["apto_pva"]
