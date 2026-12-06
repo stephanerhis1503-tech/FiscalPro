@@ -135,3 +135,54 @@ def test_cst_d190_lote_nao_sobrescreve_codigo_existente():
             p, cst="000", referencia="Classificacao fiscal conferida",
             justificativa="Classificacao tributaria do tomador",
         )
+
+
+def test_lote_d190_calcula_bc_integral_aliquota_12_e_reducao_zero():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcoes_calculo_d190_lote
+    p = _origem()
+    t = p["transportes_d100"][0]
+    t["tratamento_credito"] = "CREDITO_A_CONFERIR"
+    t["d190"][0]["ALIQ_ICMS"] = "12.00"
+    itens = criar_correcoes_calculo_d190_lote(
+        p, referencia="CT-e fiscal e regra confirmada para 11/2026",
+        justificativa="Base integral e ICMS conforme aliquota documental",
+    )
+    campos = {(i["registro"], i["campo"]): i["valor_corrigido"] for i in itens}
+    assert campos == {
+        ("D190", "CST_ICMS"): "000",
+        ("D190", "VL_BC_ICMS"): "26.05",
+        ("D190", "VL_ICMS"): "3.13",
+        ("D190", "VL_RED_BC"): "0.00",
+        ("D100", "VL_BC_ICMS"): "26.05",
+        ("D100", "VL_ICMS"): "3.13",
+    }
+    d = {"cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+         "origem": "DECLARADO_PELO_USUARIO", "itens": itens}
+    copia, rel = aplicar_correcoes_cde(p, d)
+    assert rel["quantidade_aplicadas"] == 6
+    assert copia["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "3.13"
+    assert copia["transportes_d100"][0]["d100"]["VL_ICMS"] == "3.13"
+    assert p["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_lote_d190_calcula_aliquota_7_por_cte_e_bloqueia_divergencia_xml():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcoes_calculo_d190_lote
+    p = _origem()
+    t = p["transportes_d100"][0]
+    t["tratamento_credito"] = "CREDITO_A_CONFERIR"
+    t["d190"][0].update({
+        "ALIQ_ICMS": "7.00", "BASE_ICMS_XML_INFORMADA": True,
+        "BASE_ICMS_XML": "26.05", "ICMS_XML_INFORMADO": True,
+        "ICMS_DESTACADO_XML": "1.82",
+    })
+    itens = criar_correcoes_calculo_d190_lote(
+        p, referencia="CT-e fiscal e regra confirmada para 11/2026",
+        justificativa="Base integral e ICMS conforme aliquota documental",
+    )
+    assert next(i for i in itens if i["registro"] == "D190" and i["campo"] == "VL_ICMS")["valor_corrigido"] == "1.82"
+    t["d190"][0]["ICMS_DESTACADO_XML"] = "2.00"
+    with pytest.raises(ValueError, match="difere do XML"):
+        criar_correcoes_calculo_d190_lote(
+            p, referencia="CT-e fiscal e regra confirmada para 11/2026",
+            justificativa="Base integral e ICMS conforme aliquota documental",
+        )
