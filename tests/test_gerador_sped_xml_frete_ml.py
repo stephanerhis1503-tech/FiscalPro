@@ -41,7 +41,7 @@ def arquivo_ml(tmp_path):
 def documento(chave, numero, envio, sku):
     return SimpleNamespace(
         chave=chave,
-        c100={"IND_OPER": "1", "NUM_DOC": numero},
+        c100={"IND_OPER": "1", "COD_MOD": "55", "NUM_DOC": numero},
         ids_envio_ml=[envio] if envio else [],
         codigos_itens_xml=[sku],
     )
