@@ -117,7 +117,9 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
     # Campos apenas declarados, sem comprovacao, continuam pendentes para
     # apuracao, embora aparecam como valores no registro de teste E110.
     faltantes_e110 = sorted(
-        set(e110["registro_e110_candidato"]) - set(e110["campos_documentados"])
+        set(e110["registro_e110_candidato"])
+        - set(e110["campos_documentados"])
+        - set(e110["campos_derivados"])
     )
     if faltantes_e110:
         adicionar(
