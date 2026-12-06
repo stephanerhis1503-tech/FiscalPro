@@ -50,7 +50,7 @@ def test_relatorio_nao_contem_uf_inferida_ou_credito_presumido():
     r = preparar_exportacao_integral(previa())
     texto = formatar_pre_validacao_integral(r)
     assert "Fechamento" in texto or "FECHAMENTO" in texto
-    assert "CONCILIACAO_EXTERNA_PENDENTE" in texto
+    assert "Conciliacao completa de NF-e, CT-e e eventos:" in texto
     assert "apto_pva" not in texto
 
 
