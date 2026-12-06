@@ -225,5 +225,26 @@ def test_diagnostico_expoe_pendencias_analiticas_sem_apropriar_credito():
     detalhes = relatorio["detalhes_analiticos"]
     assert isinstance(detalhes, list)
     assert any(x["registro"] == "D190" and x["campo"] == "CST_ICMS" for x in detalhes)
-    assert all(x["motivo"] == "NAO_INFORMADO_OU_EM_REVISAO" for x in detalhes)
+    assert all(x["motivo"] in {"NAO_INFORMADO_OU_EM_REVISAO", "OBRIGATORIO_PVA_NAO_INFORMADO"} for x in detalhes)
     assert relatorio["apto_pva"] is False
+
+
+def test_pva_campos_obrigatorios_documentados_por_grupo_sem_zeros():
+    from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
+    p = previa()
+    relatorio = diagnosticar_campos_txt_rascunho(p)
+    faltantes = relatorio["campos_a_conferir"]
+    assert faltantes["0150.END"] == 1
+    assert faltantes["C100.IND_PGTO"] == 2
+    assert faltantes["C100.IND_FRT"] == 2
+    assert faltantes["D100.IND_FRT"] == 1
+    assert p["documentos"][0]["c100"].get("IND_PGTO") is None
+    assert p["transportes_d100"][0]["d100"].get("IND_FRT") is None
+    p["participantes_0150"][0]["END"] = "RUA DOCUMENTADA"
+    p["documentos"][0]["c100"].update(IND_PGTO="0", IND_FRT="9")
+    p["transportes_d100"][0]["d100"]["IND_FRT"] = "0"
+    campos = diagnosticar_campos_txt_rascunho(p)["campos_a_conferir"]
+    assert "0150.END" not in campos
+    assert campos["C100.IND_PGTO"] == 1
+    assert campos["C100.IND_FRT"] == 1
+    assert "D100.IND_FRT" not in campos
