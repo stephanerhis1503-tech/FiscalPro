@@ -115,6 +115,10 @@ def criar_previa_cte(
     valor_total = _monetario(_campo(inf, "vPrest/vTPrest"))
     inf_imposto = inf.find("imp/ICMS")
     grupo_icms = next(iter(inf_imposto), None) if inf_imposto is not None else None
+    # Distinguir campo inexistente de imposto efetivamente zerado no XML.
+    base_xml_informada = bool(_campo(grupo_icms, "vBC"))
+    icms_xml_informado = bool(_campo(grupo_icms, "vICMS"))
+    reducao_xml = _campo(grupo_icms, "vRedBC")
     cst_doc = _campo(grupo_icms, "CST")
     aliquota_doc = _campo(grupo_icms, "pICMS")
     base_doc = _monetario(_campo(grupo_icms, "vBC"))
@@ -207,6 +211,9 @@ def criar_previa_cte(
         "CST_ORIGINAL_XML": cst_doc,
         "BASE_ICMS_XML": base_doc,
         "ICMS_DESTACADO_XML": imposto_doc,
+        "BASE_ICMS_XML_INFORMADA": base_xml_informada,
+        "ICMS_XML_INFORMADO": icms_xml_informado,
+        "REDUCAO_BC_XML": reducao_xml,
         "CST_EFD_CANDIDATO": cst_candidato,
         "CONFERENCIA_CALCULO_XML": conferencia_calculo,
     }]
