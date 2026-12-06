@@ -14,6 +14,36 @@ from src.sped.gerador_xml_aplicabilidade_blocos import (
 from src.sped.gerador_xml_bloco9_memoria import memorizar_bloco_9
 from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
 
+# Guia Pratico 3.2.2, registro 1010, leiaute 020/2026.
+# As 13 respostas S/N devem ser declaradas: "nao" nao e presumido.
+CAMPOS_1010 = (
+    "IND_EXP", "IND_CCRF", "IND_COMB", "IND_USINA", "IND_VA",
+    "IND_EE", "IND_CART", "IND_FORM", "IND_AER", "IND_GIAF1",
+    "IND_GIAF3", "IND_GIAF4", "IND_REST_RESSARC_COMPL_ICMS",
+)
+
+
+def _linhas_1010_confirmado(declaracoes: Mapping[str, object] | None) -> list[str]:
+    dados = (declaracoes or {}).get("blocos") or {}
+    item = dados.get("1") or {}
+    if item.get("revisado") is not True:
+        return []
+    indicadores = item.get("indicadores_1010") or {}
+    if not indicadores:
+        return []
+    if not isinstance(indicadores, Mapping):
+        raise ValueError("Registro 1010 exige indicadores S/N documentados")
+    if set(indicadores) != set(CAMPOS_1010):
+        raise ValueError("Registro 1010 exige os 13 indicadores S/N sem omissoes")
+    if any(indicadores[c] not in ("S", "N") for c in CAMPOS_1010):
+        raise ValueError("Registro 1010: cada indicador precisa ser S ou N")
+    if item.get("situacao") == "SEM_REGISTROS_ADICIONAIS" and any(
+        indicadores[c] == "S" for c in CAMPOS_1010
+    ):
+        raise ValueError("Bloco 1 sem adicionais contradiz indicador 1010=Sim")
+    return ["|1001|0|", "|1010|" + "|".join(indicadores[c] for c in CAMPOS_1010) + "|", "|1990|3|"]
+
+
 _ABERTURAS = {"B": "B001", "G": "G001", "H": "H001", "K": "K001", "1": "1001"}
 _FECHAMENTOS = {"B": "B990", "G": "G990", "H": "H990", "K": "K990", "1": "1990"}
 _ORDEM = ("0", "B", "C", "D", "E", "G", "H", "K", "1")
@@ -36,10 +66,18 @@ def montar_blocos_auxiliares_candidatos(
         if nome == "B" and uf != "DF":
             blocos[nome] = ["|B001|1|", "|B990|2|"]
         elif nome in analise["blocos_sem_registros_declarados"]:
-            blocos[nome] = [
-                f"|{_ABERTURAS[nome]}|1|",
-                f"|{_FECHAMENTOS[nome]}|2|",
-            ]
+            if nome == "1":
+                # 1010 e obrigatorio mesmo sem outras informacoes no bloco.
+                # Na falta de S/N revisados, manter apenas estrutura de
+                # teste com alerta; nunca inferir 13 respostas negativas.
+                blocos[nome] = _linhas_1010_confirmado(declaracoes) or [
+                    "|1001|1|", "|1990|2|"
+                ]
+            else:
+                blocos[nome] = [
+                    f"|{_ABERTURAS[nome]}|1|",
+                    f"|{_FECHAMENTOS[nome]}|2|",
+                ]
     return {
         "tipo": "BLOCOS_ESTRUTURAIS_CANDIDATOS_NAO_HOMOLOGADOS",
         "cnpj": cnpj, "competencia": competencia, "uf": uf,
