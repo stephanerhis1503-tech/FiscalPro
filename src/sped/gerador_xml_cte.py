@@ -106,6 +106,11 @@ def criar_previa_cte(
         "IE": _campo(emit, "IE"),
         "COD_MUN": _campo(ender_emit, "cMun"),
         "UF_CONFERENCIA": _campo(ender_emit, "UF"),
+        # Endereco fiscal somente quando informado no XML do participante.
+        "END": _campo(ender_emit, "xLgr"),
+        "NUM": _campo(ender_emit, "nro"),
+        "COMPL": _campo(ender_emit, "xCpl"),
+        "BAIRRO": _campo(ender_emit, "xBairro"),
     }
     valor_total = _monetario(_campo(inf, "vPrest/vTPrest"))
     inf_imposto = inf.find("imp/ICMS")
