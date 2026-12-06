@@ -414,8 +414,6 @@ class JanelaGeradorSPEDXML(Toplevel):
         fechamento = preparar_exportacao_integral(self.previa)
         self._set_texto_montagem_integrada(
             formatar_pre_validacao_integral(fechamento)
-            + "\n\n--- DIAGNOSTICO TECNICO DETALHADO ---\n\n"
-            + formatar_montagem_integrada(memoria)
         )
         self.status_var.set(
             f"Fechamento para TXT: {fechamento['total_pendencias']} pendencia(s). "
