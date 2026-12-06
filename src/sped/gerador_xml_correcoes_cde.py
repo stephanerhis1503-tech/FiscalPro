@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, is_dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
 
 
@@ -269,6 +269,95 @@ def criar_correcoes_cst_d190_lote(
                 justificativa=justificativa,
             ))
     return itens
+
+
+
+def criar_correcoes_calculo_d190_lote(
+    preview: object, *, referencia: str, justificativa: str,
+) -> list[dict[str, object]]:
+    """CST 000, BC 100%, ICMS por aliquota do CT-e e reducao zero.
+
+    Exige confirmacao do responsavel, consistencia XML e um D190 por CT-e.
+    Nao conclui apropriacao de credito no E110. Falhas interrompem TODO o
+    lote sem registrar correcao parcial.
+    """
+    dados = _objeto(preview)
+    transportes = dados.get("transportes_d100") or []
+    if not isinstance(transportes, list) or not transportes:
+        raise ValueError("Nenhum CT-e na previa para calcular D190")
+    correcoes: list[dict[str, object]] = []
+    for transporte in transportes:
+        doc = _objeto(transporte)
+        principal = _objeto(doc.get("d100") or {})
+        chave = str(doc.get("chave") or principal.get("CHV_CTE") or "")
+        if not re.fullmatch(r"\d{44}", chave):
+            raise ValueError("CT-e sem chave de 44 digitos")
+        if doc.get("tratamento_credito") == "SEM_CREDITO":
+            raise ValueError(
+                f"CT-e {chave}: marcado SEM_CREDITO; revisar classificacao "
+                "antes de escriturar base e imposto no D100/D190"
+            )
+        grupos = doc.get("d190") or []
+        if not isinstance(grupos, list) or len(grupos) != 1:
+            raise ValueError(f"CT-e {chave}: calculo exige exatamente um D190")
+        analitico = _objeto(grupos[0])
+        try:
+            valor_operacao = Decimal(str(analitico["VL_OPR"]).replace(",", "."))
+            valor_documento = Decimal(str(principal["VL_DOC"]).replace(",", "."))
+            aliquota = Decimal(str(analitico["ALIQ_ICMS"]).replace(",", "."))
+        except (InvalidOperation, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"CT-e {chave}: valor/aliquota nao documentados") from exc
+        if (
+            any(not valor.is_finite() for valor in (valor_operacao, valor_documento, aliquota))
+            or valor_operacao <= 0 or valor_operacao != valor_documento
+            or aliquota <= 0 or aliquota > 100
+            or valor_operacao != valor_operacao.quantize(Decimal("0.01"))
+        ):
+            raise ValueError(f"CT-e {chave}: VL_OPR, VL_DOC ou aliquota inconsistentes")
+        base = valor_operacao
+        imposto = (base * aliquota / Decimal(100)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if analitico.get("BASE_ICMS_XML_INFORMADA"):
+            xml_bc = Decimal(str(analitico["BASE_ICMS_XML"]).replace(",", "."))
+            if xml_bc != base:
+                raise ValueError(f"CT-e {chave}: base XML difere de 100% do servico")
+        if analitico.get("ICMS_XML_INFORMADO"):
+            xml_icms = Decimal(str(analitico["ICMS_DESTACADO_XML"]).replace(",", "."))
+            if abs(xml_icms - imposto) > Decimal("0.01"):
+                raise ValueError(f"CT-e {chave}: ICMS calculado difere do XML")
+        reducao_xml = str(analitico.get("REDUCAO_BC_XML") or "").strip()
+        if reducao_xml:
+            try:
+                if Decimal(reducao_xml.replace(",", ".")) != 0:
+                    raise ValueError(f"CT-e {chave}: XML informa reducao de BC nao-zero")
+            except InvalidOperation as exc:
+                raise ValueError(f"CT-e {chave}: reducao XML invalida") from exc
+        cst_atual = str(analitico.get("CST_ICMS") or "").strip()
+        if cst_atual != "000" and not _ausente(cst_atual):
+            raise ValueError(f"CT-e {chave}: CST ja preenchido diferente de 000")
+        campos = [
+            ("D190", "CST_ICMS", "000"),
+            ("D190", "VL_BC_ICMS", f"{base:.2f}"),
+            ("D190", "VL_ICMS", f"{imposto:.2f}"),
+            ("D190", "VL_RED_BC", "0.00"),
+            ("D100", "VL_BC_ICMS", f"{base:.2f}"),
+            ("D100", "VL_ICMS", f"{imposto:.2f}"),
+        ]
+        for registro, campo, valor in campos:
+            atual = analitico.get(campo) if registro == "D190" else principal.get(campo)
+            if not _ausente(atual):
+                if str(atual).replace(",", ".") != valor:
+                    raise ValueError(
+                        f"CT-e {chave}: {registro}.{campo} existente diverge do calculo"
+                    )
+                continue
+            correcoes.append(criar_correcao_cde(
+                dados, registro=registro, chave=chave, indice=0,
+                campo=campo, valor=valor, referencia=referencia,
+                justificativa=justificativa,
+            ))
+    return correcoes
 
 
 def aplicar_correcoes_cde(
