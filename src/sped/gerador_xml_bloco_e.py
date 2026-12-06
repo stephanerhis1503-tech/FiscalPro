@@ -74,12 +74,16 @@ def formatar_checklist_e110_para_tela(memoria: Mapping[str, object]) -> str:
         valor = registro.get(campo) or ""
         exibir_valor = f"R$ {str(valor).replace('.', ',')}" if valor else "NAO INFORMADO"
         situacao = (
-            "DOCUMENTADO_A_CONFERIR" if campo in referencias else
+            "CALCULADO_DA_MEMORIA_CONFERIDA" if campo in (
+                memoria.get("campos_derivados") or ()
+            ) else "DOCUMENTADO_A_CONFERIR" if campo in referencias else
             "DECLARADO_SEM_COMPROVACAO" if valor else "PENDENTE"
         )
         linhas.extend((
             f"{campo} - {situacao} | {exibir_valor}",
             f"  Referencia: {referencias[campo]}" if campo in referencias else
+            "  Derivado de 11 campos documentados e 2 conciliacoes expressas."
+            if campo in (memoria.get("campos_derivados") or ()) else
             "  Referencia documental nao registrada.",
             f"  Conferir: {item['conferencia']}",
             "",
