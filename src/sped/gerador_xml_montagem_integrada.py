@@ -116,10 +116,12 @@ def diagnosticar_montagem_integrada(preview: object) -> dict[str, object]:
 
     # Campos apenas declarados, sem comprovacao, continuam pendentes para
     # apuracao, embora aparecam como valores no registro de teste E110.
+    # Somente os 11 campos-base precisam de evidencia individual.
+    # Os tres saldos de resultado sao derivados apos conciliacao; exigir
+    # comprovacao individual tambem deles criaria pendencia impossivel.
+    from src.sped.gerador_xml_apuracao import CAMPOS_E110
     faltantes_e110 = sorted(
-        set(e110["registro_e110_candidato"])
-        - set(e110["campos_documentados"])
-        - set(e110["campos_derivados"])
+        set(CAMPOS_E110) - set(e110["campos_documentados"])
     )
     if faltantes_e110:
         adicionar(
