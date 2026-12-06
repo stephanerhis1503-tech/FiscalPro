@@ -348,6 +348,10 @@ def test_d190_conferencia_xml_cst_candidato_sem_credito_automatico(tmp_path: Pat
     analitico = cte.d190[0]
     assert analitico["CST_EFD_CANDIDATO"] == "000"
     assert analitico["CONFERENCIA_CALCULO_XML"] == "CONFERENCIA_MATEMATICA_OK"
+    assert analitico["BASE_ICMS_XML_INFORMADA"] is True
+    assert analitico["ICMS_XML_INFORMADO"] is True
+    assert analitico["BASE_ICMS_XML"] == "26.05"
+    assert analitico["REDUCAO_BC_XML"] == ""
     assert analitico["CST_ICMS"] == "REVISAR_ORIGEM"
     assert analitico["VL_ICMS"] == "REVISAR_CREDITO"
     assert cte.icms_destacado_xml == "3.13"
@@ -449,3 +453,14 @@ def test_d100_ind_frt_tomador_remetente_ou_destinatario_comprovado(tmp_path: Pat
     # Emissao de prestacao propria nao equivale a tomador rem/dest.
     prestacao = replace(documento, direcao="SAIDA")
     assert criar_previa_cte(prestacao).d100["IND_FRT"] == ""
+
+
+def test_d190_xml_sem_base_nao_inventa_base_documentada(tmp_path: Path):
+    xml = cte_xml().replace(b"<vBC>26.05</vBC>", b"")
+    (tmp_path / "frete.xml").write_bytes(xml)
+    res = montar_previa_sped_xml([tmp_path], EMPRESA, "11/2026", "SP")
+    analitico = res.transportes_d100[0].d190[0]
+    assert analitico["BASE_ICMS_XML_INFORMADA"] is False
+    assert analitico["BASE_ICMS_XML"] == "0.00"
+    assert analitico["VL_BC_ICMS"] == "REVISAR_CREDITO"
+    assert analitico["VL_ICMS"] == "REVISAR_CREDITO"
