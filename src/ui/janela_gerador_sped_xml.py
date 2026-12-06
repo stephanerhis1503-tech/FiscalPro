@@ -218,6 +218,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT)
         ttk.Button(acoes_e110, text="Retirar comprovacao E110", command=self.remover_campo_e110).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes_e110, text="Conciliar E110 (transferencia/documentos)",
+            command=self.confirmar_conciliacoes_e110,
+        ).pack(side=LEFT, padx=(7, 0))
 
         acoes_bloco_e = Frame(self, bg=COR_FUNDO)
         acoes_bloco_e.pack(fill=X, padx=12, pady=(1, 2))
@@ -1590,6 +1594,63 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.status_var.set(f"{campo} documentado para conferencia. TXT definitivo bloqueado.")
         except ValueError as exc:
             messagebox.showerror("E110 invalido", str(exc), parent=self)
+
+    def confirmar_conciliacoes_e110(self) -> None:
+        """Pede evidencia separada; nao deduz conclusao pela existencia de XML."""
+        try:
+            confirmacoes = self._obter_confirmacoes()
+            escolha = simpledialog.askstring(
+                "Conciliar E110",
+                "Qual revisao foi concluida?\\n"
+                "1 = Creditos da transferencia MG/SP conferidos\\n"
+                "2 = NF-e/CT-e, devolucoes, referencias e fretes conciliados\\n"
+                "3 = Retirar revisao de transferencia\\n"
+                "4 = Retirar revisao de documentos",
+                parent=self,
+            )
+            if escolha is None:
+                return
+            escolha = escolha.strip()
+            if escolha not in ("1", "2", "3", "4"):
+                raise ValueError("Escolha 1, 2, 3 ou 4")
+            tipo = "TRANSFERENCIA" if escolha in ("1", "3") else "DOCUMENTOS"
+            if escolha in ("3", "4"):
+                if not messagebox.askyesno(
+                    "Remover conciliacao",
+                    "Confirma a retirada desta revisao do E110?",
+                    default="no", parent=self,
+                ):
+                    return
+                confirmacoes.remover_conciliacao_e110(tipo)
+            else:
+                referencia = simpledialog.askstring(
+                    "Evidencia da conciliacao E110",
+                    "Informe a referencia documental conferida (8 a 200 caracteres).\\n"
+                    "Nao informe dados pessoais sensiveis ou senhas.",
+                    parent=self,
+                )
+                if referencia is None:
+                    return
+                if not messagebox.askyesno(
+                    "Confirmar revisao documental",
+                    f"CNPJ: {confirmacoes.cnpj_empresa}\\n"
+                    f"Competencia: {confirmacoes.competencia}\\n"
+                    f"Conferencia: {tipo}\\n\\n"
+                    "A revisao dos documentos foi realmente concluida e comprovada?\\n"
+                    "Nenhuma resposta autoriza credito ou liberacao do TXT.",
+                    default="no", parent=self,
+                ):
+                    return
+                confirmacoes.documentar_conciliacao_e110(tipo, referencia)
+            self._aplicar_confirmacoes_na_previa()
+            if self.previa is not None:
+                self.gerar_previa()
+            self.status_var.set(
+                "Conciliacao E110 atualizada. Saldos derivados somente com "
+                "11 campos documentados e ambas as revisoes concluidas."
+            )
+        except ValueError as exc:
+            messagebox.showerror("Conciliacao E110 invalida", str(exc), parent=self)
 
     def remover_campo_e110(self) -> None:
         try:
