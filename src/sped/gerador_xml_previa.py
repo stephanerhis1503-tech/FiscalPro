@@ -137,6 +137,13 @@ def _indicadores_c100_xml(inf: ET.Element) -> dict[str, str]:
     pagamento = indicadores[0] if indicadores and all(
         valor == indicadores[0] for valor in indicadores
     ) and indicadores[0] in {"0", "1"} else ""
+    # A NF-e declara expressamente "sem pagamento" (tPag=90).
+    # Esse caso prevalece sobre indicador vista/prazo inconsistente.
+    meios = [(no.text or "").strip() for no in inf.findall("pag/detPag/tPag")]
+    if meios and all(meio == "90" for meio in meios):
+        pagamento = "9"
+    elif "90" in meios:
+        pagamento = ""  # Pagamento misto: nao inferir modalidade fiscal.
     return {"IND_FRT": frete, "IND_PGTO": pagamento}
 
 
