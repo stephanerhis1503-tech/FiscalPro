@@ -120,9 +120,65 @@ def ler_envios_conciliacao_ml(arquivo: str | Path) -> dict:
     }
 
 
+
+def resumir_cobertura_vendas_full(preview, relatorio: Mapping[str, object]) -> dict:
+    """Compara vendas pagas do ML com NF-e do lote por ID de envio explicito.
+
+    Relatorio financeiro nao comprova sozinho faturamento fiscal completo:
+    pode conter contas/CNPJs diferentes, ajuste em periodo posterior,
+    cancelamentos, trocas e multiplas notas para uma venda.
+    """
+    envios = relatorio.get("envios")
+    if not isinstance(envios, Mapping):
+        raise ValueError("Relatorio ML sem envios para conferencia do Full")
+    nfes = [
+        doc for doc in preview.documentos
+        if doc.c100.get("IND_OPER") == "1" and doc.c100.get("COD_MOD") == "55"
+    ]
+    vinculados: dict[str, set[str]] = defaultdict(set)
+    nfes_sem_id: list[str] = []
+    nfes_varios_ids: list[str] = []
+    nfes_ids_fora_relatorio: list[str] = []
+    for nota in nfes:
+        ids = sorted(set(getattr(nota, "ids_envio_ml", []) or []))
+        if not ids:
+            nfes_sem_id.append(str(nota.chave))
+        if len(ids) > 1:
+            nfes_varios_ids.append(str(nota.chave))
+        if ids and any(x not in envios for x in ids):
+            nfes_ids_fora_relatorio.append(str(nota.chave))
+        for envio in ids:
+            if envio in envios:
+                vinculados[envio].add(str(nota.chave))
+    sem_vinculo = sorted(set(envios) - set(vinculados))
+    duplicidades = sorted(x for x, chaves in vinculados.items() if len(chaves) > 1)
+    return {
+        "tipo": "COBERTURA_VENDAS_ML_FULL_POR_ID_NAO_HOMOLOGADA",
+        "nfes_saida_xml": len(nfes),
+        "envios_pagos_relatorio": len(envios),
+        "envios_com_nfe_vinculada": len(vinculados),
+        "envios_sem_nfe_vinculada_no_lote": len(sem_vinculo),
+        "ids_envios_sem_nfe_vinculada": sem_vinculo,
+        "nfes_sem_id_envio": len(nfes_sem_id),
+        "nfes_com_varios_ids_envio": len(nfes_varios_ids),
+        "nfes_com_id_fora_do_relatorio": len(nfes_ids_fora_relatorio),
+        "envios_vinculados_multiplas_nfes": len(duplicidades),
+        "cnpj_conta_ml_confirmado": False,
+        "cobertura_fiscal_completa_confirmada": False,
+        "observacoes": [
+            "Envio pago do ML nao equivale necessariamente a uma NF-e.",
+            "A conta/CNPJ do ML e o periodo fiscal precisam de confirmacao.",
+            "Envio sem NF-e vinculada neste lote NAO prova nota nao emitida.",
+            "Conciliar operacoes, NFe, cancelamentos, devolucoes e Full antes do E110.",
+        ],
+        "apto_transmitir": False,
+    }
+
+
 def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
     """Triagem por ID de envio, sem classificar credito fiscal."""
     relatorio = ler_envios_conciliacao_ml(arquivo)
+    cobertura_full = resumir_cobertura_vendas_full(previa, relatorio)
     envios = relatorio["envios"]
     saidas = [d for d in previa.documentos if d.c100.get("IND_OPER") == "1"]
     repetidos: dict[str, set[str]] = defaultdict(set)
@@ -201,6 +257,7 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
     return {
         "tipo": "CONCILIACAO_FRETE_ML_NAO_TRANSMITIR",
         "arquivo": relatorio["arquivo"], "cnpj_previa": previa.cnpj,
+        "cobertura_vendas_full": cobertura_full,
         "cnpj_titular_planilha": None,
         "qtd_envios_cobrados_planilha": relatorio["qtd_envios_cobrados"],
         "total_fretes_planilha": relatorio["total_frete_cobrado"],
@@ -248,6 +305,20 @@ def formatar_painel_fretes_ml(dados: Mapping[str, object]) -> str:
         "Nenhum credito de ICMS apropriado.",
         "",
     ]
+    cobertura = dados.get("cobertura_vendas_full")
+    if cobertura:
+        linhas.extend((
+            "COBERTURA DAS VENDAS FULL - CONFERENCIA POR ID, NAO APURACAO:",
+            f"NF-e de saida no lote XML: {cobertura['nfes_saida_xml']}",
+            f"Envios pagos no relatorio: {cobertura['envios_pagos_relatorio']}",
+            f"Envios com NF-e vinculada por ID: {cobertura['envios_com_nfe_vinculada']}",
+            f"Envios sem NF-e vinculada neste lote: {cobertura['envios_sem_nfe_vinculada_no_lote']}",
+            f"NF-e sem ID de envio: {cobertura['nfes_sem_id_envio']}",
+            "ATENCAO: envios do relatorio podem pertencer a outra conta, "
+            "periodo ou CNPJ; nao representam automaticamente NF-e faltantes.",
+            "Nao usar totais de envio como base de calculo de ICMS.",
+            "",
+        ))
     for c in dados["ctes"]:
         linhas.append(
             f"CT-e {c['numero_cte']} / NF-e {c['numero_nfe']} | envio {c['envio'] or 'SEM ID'}"
