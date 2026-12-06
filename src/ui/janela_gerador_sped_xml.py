@@ -36,7 +36,7 @@ from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_a
 from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_previa_historica, formatar_auditoria_previa_historica)
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
 from src.sped.gerador_xml_triagem_pendencias import formatar_triagem_prioritaria_efd
-from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, criar_correcoes_cst_d190_lote, aplicar_correcoes_cde, validar_correcoes_cde)
+from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, criar_correcoes_cst_d190_lote, criar_correcoes_calculo_d190_lote, aplicar_correcoes_cde, validar_correcoes_cde)
 from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
@@ -208,6 +208,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
         ttk.Button(acoes_cde, text="CST 000 nos CT-e (confirmar lote)", command=self.confirmar_cst_d190_lote).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_cde, text="Calcular BC/ICMS D190 (lote)", command=self.calcular_d190_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_cde, text="Retirar ultima correcao C/D", command=self.retirar_correcao_cde).pack(side=LEFT, padx=(7, 0))
 
         ttk.Button(
@@ -665,6 +666,58 @@ class JanelaGeradorSPEDXML(Toplevel):
             )
         except ValueError as exc:
             messagebox.showerror("CST D190 nao aplicado", str(exc), parent=self)
+
+    def calcular_d190_lote(self) -> None:
+        """Calcula D100/D190 documentados sem determinar credito no E110."""
+        try:
+            if self.previa is None:
+                raise ValueError("Gere a previa e carregue os CT-e antes do calculo")
+            dados = self._declaracoes_cde()
+            if not messagebox.askyesno(
+                "Confirmacao fiscal dos CT-e",
+                "Confirma que os CT-e do lote tem CST 000, base integral, "
+                "aliquota do XML e reducao zero, E que a escrituracao "
+                "dos respectivos valores de base/ICMS no D100/D190 foi "
+                "conferida sob a otica do tomador?\\n"
+                "Isto NAO confirma credito no E110 nem sua apropriacao.\\n"
+                "Se o frete nao gerar credito, cancele e revise o tratamento.",
+                default="no", parent=self,
+            ):
+                return
+            referencia = simpledialog.askstring(
+                "Suporte fiscal D190",
+                "Referencia fiscal para BC 100%, aliquota XML e reducao zero:",
+                parent=self,
+            )
+            if referencia is None:
+                return
+            itens = criar_correcoes_calculo_d190_lote(
+                _dados(self.previa), referencia=referencia,
+                justificativa="CST 000, base integral e ICMS por aliquota de cada CTe",
+            )
+            existentes = {
+                (x["registro"], x["chave"], x["indice"], x["campo"])
+                for x in dados["itens"]
+            }
+            novos = [
+                x for x in itens
+                if (x["registro"], x["chave"], x["indice"], x["campo"]) not in existentes
+            ]
+            if not novos:
+                self.status_var.set("Calculo D190 ja registrado para os CT-e.")
+                return
+            proposta = {**dados, "itens": [*dados["itens"], *novos]}
+            validar_correcoes_cde(
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                declaracoes=proposta,
+            )
+            dados.update(proposta)
+            self._atualizar_auditoria_cde()
+            self.status_var.set(
+                f"{len(novos)} campos D100/D190 documentados; E110 ainda nao homologado."
+            )
+        except ValueError as exc:
+            messagebox.showerror("Calculo D190 nao aplicado", str(exc), parent=self)
 
     def retirar_correcao_cde(self) -> None:
         try:
