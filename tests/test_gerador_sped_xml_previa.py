@@ -229,7 +229,7 @@ def test_indicadores_c100_extraidos_somente_quando_nfe_declara():
                          "IND_FRT": "9", "IND_PGTO": "0"}
     assert verificar("<infNFe><transp><modFrete>0</modFrete></transp>"
                      "<pag><detPag><tPag>90</tPag></detPag></pag></infNFe>") == {
-                         "IND_FRT": "0", "IND_PGTO": "9"}
+                         "IND_FRT": "0", "IND_PGTO": "2"}
     assert verificar("<infNFe><pag><detPag><tPag>03</tPag></detPag></pag></infNFe>") == {
         "IND_FRT": "", "IND_PGTO": ""}
     assert verificar("<infNFe><transp><modFrete>9</modFrete></transp>"
