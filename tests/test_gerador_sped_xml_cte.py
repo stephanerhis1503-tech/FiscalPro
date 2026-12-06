@@ -73,6 +73,7 @@ def test_cte_previa_d100_d190_e_cruzamento_nfe(tmp_path: Path):
     assert reg.d100["IND_OPER"] == "0"
     assert reg.d100["CHV_CTE"] == CHAVE_CTE
     assert reg.d100["VL_DOC"] == "26.05"
+    assert reg.d100["IND_FRT"] == "1"  # Tomador remetente comprovado
     assert reg.d100["VL_ICMS"] == "REVISAR_CREDITO"
     assert reg.d190[0]["CFOP"] == "2353"
     assert reg.icms_destacado_xml == "3.13"
@@ -432,3 +433,19 @@ def test_resumo_cte_sinaliza_cfop_incompativel_sem_alterar_documento(tmp_path: P
     assert r["cfops_compativeis"] == 0
     assert previa.transportes_d100[0].d190[0]["CFOP"] == "1353"
     assert previa.transportes_d100[0].d190[0]["VL_ICMS"] == "REVISAR_CREDITO"
+
+
+def test_d100_ind_frt_tomador_remetente_ou_destinatario_comprovado(tmp_path: Path):
+    from src.sped.gerador_xml_cte import criar_previa_cte
+    from dataclasses import replace
+    arquivo = tmp_path / "cte.xml"
+    arquivo.write_bytes(cte_xml())
+    inv = inventariar_xmls([tmp_path], EMPRESA, "11/2026", uf_estabelecimento="SP")
+    documento = inv.documentos[0]
+    assert criar_previa_cte(documento).d100["IND_FRT"] == "1"
+    # Tomador terceiro (toma4) nao autoriza atribuir 1 automaticamente.
+    terceiro = replace(documento, tomador_papel="toma4")
+    assert criar_previa_cte(terceiro).d100["IND_FRT"] == ""
+    # Emissao de prestacao propria nao equivale a tomador rem/dest.
+    prestacao = replace(documento, direcao="SAIDA")
+    assert criar_previa_cte(prestacao).d100["IND_FRT"] == ""
