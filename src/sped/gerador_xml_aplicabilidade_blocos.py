@@ -107,7 +107,11 @@ def analisar_aplicabilidade_blocos(
         if bloco == "1":
             # Os indicadores S/N nao podem ser deduzidos da situacao geral.
             # 1010 e exigido mesmo sem demais registros do Bloco 1.
-            from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+            CAMPOS_1010 = (
+    "IND_EXP", "IND_CCRF", "IND_COMB", "IND_USINA", "IND_VA",
+    "IND_EE", "IND_CART", "IND_FORM", "IND_AER", "IND_GIAF1",
+    "IND_GIAF3", "IND_GIAF4", "IND_REST_RESSARC_COMPL_ICMS",
+            )
             indicadores = item.get("indicadores_1010") or {}
             if not isinstance(indicadores, Mapping):
                 raise ValueError("Bloco 1: indicadores 1010 invalidos")
