@@ -273,6 +273,16 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
                         "campo": chave, "cst_icms": str(analitico.get("CST_ICMS") or ""),
                         "cfop": str(analitico.get("CFOP") or ""),
                         "motivo": "NAO_INFORMADO_OU_EM_REVISAO",
+                        # Valores do prestador sao evidencia, nao credito
+                        # automaticamente apropriavel pelo tomador.
+                        "cst_xml": str(analitico.get("CST_ORIGINAL_XML") or ""),
+                        "cst_efd_candidato": str(analitico.get("CST_EFD_CANDIDATO") or ""),
+                        "base_xml": str(analitico.get("BASE_ICMS_XML") or ""),
+                        "icms_xml": str(analitico.get("ICMS_DESTACADO_XML") or ""),
+                        "base_xml_informada": bool(analitico.get("BASE_ICMS_XML_INFORMADA")),
+                        "icms_xml_informado": bool(analitico.get("ICMS_XML_INFORMADO")),
+                        "reducao_bc_xml": str(analitico.get("REDUCAO_BC_XML") or ""),
+                        "conferencia_calculo_xml": str(analitico.get("CONFERENCIA_CALCULO_XML") or ""),
                     })
     return {
         "tipo": "DIAGNOSTICO_PRE_PVA_NAO_HOMOLOGADO",
