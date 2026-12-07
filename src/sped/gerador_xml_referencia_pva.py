@@ -211,3 +211,82 @@ def formatar_referencia_pva(r: ReferenciaPVA) -> str:
         "Validacao tecnica no PVA nao equivale a homologacao tributaria.",
     ])
     return "\n".join(linhas)
+
+def formatar_conferencia_previa_x_pva(referencia: ReferenciaPVA, previa: object) -> str:
+    """Compara somente o status da sessao; NUNCA recupera campos fiscais.
+
+    A EFD PVA exportada contem valores finais, mas nao e prova do direito
+    ao credito nem da completude do lote XML. A comparacao nao altera a previa.
+    """
+    identidade = (getattr(previa, "cnpj", None),
+                  getattr(previa, "competencia", None),
+                  getattr(previa, "uf", None))
+    if identidade != (referencia.cnpj, referencia.competencia, referencia.uf):
+        raise ValueError("PVA e previa XML sao de estabelecimentos ou periodos diferentes")
+    documentos = len(getattr(previa, "documentos", []) or [])
+    transportes = len(getattr(previa, "transportes_d100", []) or [])
+    pva_c100 = referencia.contagem.get("C100", 0)
+    pva_d100 = referencia.contagem.get("D100", 0)
+    pva_d190 = referencia.contagem.get("D190", 0)
+    campos_e110 = (
+        (getattr(previa, "confirmacoes_apuracao", {}) or {}).get(
+            "campos_e110_documentados"
+        ) or {}
+    )
+    conf_e116 = (getattr(previa, "confirmacoes_bloco_e", {}) or {})
+    e116_sessao = len(conf_e116.get("obrigacoes_e116") or [])
+    conf_difal = (getattr(previa, "confirmacoes_difal_por_uf", {}) or {})
+    ufs_sessao = (conf_difal.get("ufs") or {})
+    ufs_revisadas = sorted(
+        uf for uf, dados in ufs_sessao.items()
+        if isinstance(dados, dict) and dados.get("revisado") is True
+    )
+    tem_cadastro = bool(getattr(previa, "cadastro_preliminar", None))
+    texto = [
+        "COMPARATIVO: PREVIA XML x TXT CORRIGIDO NO PVA",
+        f"CNPJ {referencia.cnpj} | {referencia.competencia} | {referencia.uf}",
+        "O TXT PVA e referencia documental: seus registros NAO foram "
+        "copiados para a previa.",
+        "",
+        "DOCUMENTOS IDENTIFICADOS",
+        f"C100: previa XML {documentos} | referencia PVA {pva_c100}",
+        f"D100: previa XML {transportes} | referencia PVA {pva_d100}",
+        f"D190 no PVA: {pva_d190} | validar separadamente o tratamento fiscal.",
+        (
+            "Quantidades de documentos coincidem; "
+            "chaves, eventos e tributacao ainda exigem comparacao."
+            if (documentos == pva_c100 and transportes == pva_d100)
+            else "Quantidade de documentos DIVERGENTE; conferir fontes XML."
+        ),
+        "",
+        "VALORES DOCUMENTADOS NA REFERENCIA",
+    ]
+    if referencia.e110:
+        r = referencia.e110
+        texto.extend([
+            f"E110 PVA: debitos R$ {r['debitos']:.2f}, "
+            f"creditos R$ {r['creditos']:.2f}, "
+            f"recolher R$ {r['recolher']:.2f}",
+            f"E110 na sessao: {len(campos_e110)} campo(s) com referencia documental.",
+        ])
+        if not campos_e110:
+            texto.append(
+                "E110 do TXT nao foi restaurado na sessao; "
+                "nao apropriar o credito do CT-e automaticamente."
+            )
+    texto.extend([
+        f"E116: {len(referencia.e116)} obrigacao(oes) no PVA; "
+        f"{e116_sessao} na sessao do Gerador.",
+        f"Cadastro EFD na sessao: {'presente' if tem_cadastro else 'pendente'}",
+        "",
+        "DIFAL / FCP POR UF",
+        f"UFs com E310 no PVA: {', '.join(sorted(referencia.ufs)) or 'nenhuma'}",
+        f"UFs revisadas na sessao: {', '.join(ufs_revisadas) or 'nenhuma'}",
+        "",
+        "CONCLUSAO",
+        "Pendencias da previa nao sao erros novos do PVA.",
+        "Para gerar EFD nova, falta reconciliar dados e comprovantes "
+        "dos demais registros. Nao repetir manualmente o DIFAL ja importado.",
+        "Nao usar o TXT de referencia como atalho para validar credito ou transmitir.",
+    ])
+    return "\n".join(texto)
