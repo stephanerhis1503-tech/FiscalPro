@@ -8,10 +8,11 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 from tkinter import (
-    BOTH, END, LEFT, RIGHT, X, Y, Frame, Label, Listbox, Scrollbar,
+    BOTH, END, LEFT, RIGHT, X, Y, Canvas, Frame, Label, Listbox, Scrollbar,
     StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk,
 )
 
+from src.sped.gerador_xml_referencia_pva import ler_referencia_pva, formatar_referencia_pva
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms, CAMPOS_E110
@@ -74,6 +75,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.descricoes_unidades_confirmadas: dict[str, str] = {}
         self.conferencia_catalogo_olist: dict[str, object] = {}
         self.previa: PreviaSpedXML | None = None
+        self.referencia_pva = None
         self.cadastro_por_periodo: dict[tuple[str, str], CadastroEFDPreliminar] = {}
         self.confirmacoes_por_periodo: dict[tuple[str, str], ConfirmacoesICMSXML] = {}
         self.bloco_e_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
@@ -129,19 +131,78 @@ class JanelaGeradorSPEDXML(Toplevel):
         fontes.columnconfigure(0, weight=1)
         fontes.columnconfigure(1, minsize=190)
 
-        acoes = Frame(self, bg=COR_FUNDO)
+        # Comandos principais sempre visiveis; o resto fica em painel rolavel.
+        comandos = Frame(self, bg=COR_FUNDO)
+        comandos.pack(fill=X, padx=12, pady=(7, 2))
+        ttk.Button(comandos, text="1. Gerar previa / conferir XMLs",
+                   command=self.gerar_previa).pack(side=LEFT)
+        ttk.Button(comandos, text="2. Conferir TXT corrigido no PVA",
+                   command=self.importar_referencia_pva).pack(side=LEFT, padx=(6, 0))
+        self.btn_txt = ttk.Button(
+            comandos, text="3. Gerar TXT de teste", command=self.exportar_txt_teste,
+            state="disabled",
+        )
+        self.btn_txt.pack(side=LEFT, padx=(6, 0))
+        ttk.Button(comandos, text="Ferramentas e correcoes...",
+                   command=self._abrir_ferramentas_avancadas).pack(side=LEFT, padx=(6, 0))
+
+        comandos_sec = Frame(self, bg=COR_FUNDO)
+        comandos_sec.pack(fill=X, padx=12, pady=(1, 3))
+        ttk.Button(comandos_sec, text="Retomar sessao JSON",
+                   command=self.retomar_teste_json).pack(side=LEFT)
+        self.btn_exportar = ttk.Button(
+            comandos_sec, text="Exportar previa JSON", command=self.exportar_json,
+            state="disabled",
+        )
+        self.btn_exportar.pack(side=LEFT, padx=(6, 0))
+        self.btn_montagem_integrada = ttk.Button(
+            comandos_sec, text="Conferir fechamento",
+            command=self.conferir_montagem_integrada, state="disabled",
+        )
+        self.btn_montagem_integrada.pack(side=LEFT, padx=(6, 0))
+        ttk.Label(
+            comandos_sec, text="TXT do PVA: somente referencia, nunca importacao automatica de tributos."
+        ).pack(side=LEFT, padx=(10, 0))
+
+        # Janela avancada independente, com rolagem - evita ocultar as abas.
+        self.janela_ferramentas = Toplevel(self)
+        self.janela_ferramentas.title("FiscalPro - Ferramentas avancadas do Gerador SPED")
+        self.janela_ferramentas.geometry("1100x650")
+        self.janela_ferramentas.withdraw()
+        self.janela_ferramentas.protocol("WM_DELETE_WINDOW", self.janela_ferramentas.withdraw)
+        base_avancada = Frame(self.janela_ferramentas, bg=COR_FUNDO)
+        base_avancada.pack(fill=BOTH, expand=True)
+        canvas_avancado = Canvas(base_avancada, bg=COR_FUNDO, highlightthickness=0)
+        barra_avancada = ttk.Scrollbar(
+            base_avancada, orient="vertical", command=canvas_avancado.yview
+        )
+        canvas_avancado.configure(yscrollcommand=barra_avancada.set)
+        canvas_avancado.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_avancada.pack(side=RIGHT, fill=Y)
+        painel_avancado = Frame(canvas_avancado, bg=COR_FUNDO)
+        item_canvas = canvas_avancado.create_window(
+            (0, 0), window=painel_avancado, anchor="nw"
+        )
+        painel_avancado.bind(
+            "<Configure>",
+            lambda _ev: canvas_avancado.configure(scrollregion=canvas_avancado.bbox("all")),
+        )
+        canvas_avancado.bind(
+            "<Configure>",
+            lambda ev: canvas_avancado.itemconfigure(item_canvas, width=ev.width),
+        )
+        Label(
+            painel_avancado,
+            text="Ferramentas avancadas | selecione e confira cada operacao",
+            bg=COR_PRIMARIA, fg="white", font=("Segoe UI", 12, "bold"),
+        ).pack(fill=X, padx=12, pady=(8, 8), ipady=7)
+        acoes = Frame(painel_avancado, bg=COR_FUNDO)
         acoes.pack(fill=X, padx=12, pady=(6, 2))
-        ttk.Button(
-            acoes, text="Gerar previa / conferir XMLs", command=self.gerar_previa,
-        ).pack(side=LEFT)
         ttk.Button(
             acoes, text="Confirmar saldo anterior", command=self.confirmar_saldo_anterior,
         ).pack(side=LEFT, padx=(7, 0))
         ttk.Button(
             acoes, text="Importar cadastro EFD", command=self.importar_cadastro_efd,
-        ).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes, text="Retomar teste JSON", command=self.retomar_teste_json,
         ).pack(side=LEFT, padx=(7, 0))
 
         ttk.Button(
@@ -149,7 +210,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.importar_conciliacao_frete_ml,
         ).pack(side=LEFT, padx=(7, 0))
 
-        acoes_finalidade = Frame(self, bg=COR_FUNDO)
+        acoes_finalidade = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_finalidade.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(
             acoes_finalidade, text="Confirmar finalidade 0000 (original)",
@@ -158,7 +219,7 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         # Separar as acoes em linhas: nenhuma acao critica pode ficar
         # escondida fora da largura minima da janela (980 px).
-        acoes_documentos = Frame(self, bg=COR_FUNDO)
+        acoes_documentos = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_documentos.pack(fill=X, padx=12, pady=(1, 2))
         self.btn_data = ttk.Button(
             acoes_documentos, text="Confirmar data de entrada",
@@ -181,7 +242,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self.btn_custeio_cte.pack(side=LEFT, padx=(7, 0))
 
-        acoes_lote = Frame(self, bg=COR_FUNDO)
+        acoes_lote = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_lote.pack(fill=X, padx=12, pady=(1, 2))
         self.btn_datas_cte_lote = ttk.Button(
             acoes_lote, text="Sugerir datas CT-e do XML (lote)",
@@ -204,7 +265,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self.btn_cte_credito_lote.pack(side=LEFT, padx=(7, 0))
 
-        acoes_cde = Frame(self, bg=COR_FUNDO)
+        acoes_cde = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
         ttk.Button(acoes_cde, text="CST 000 nos CT-e (confirmar lote)", command=self.confirmar_cst_d190_lote).pack(side=LEFT, padx=(7, 0))
@@ -216,7 +277,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.auditar_json_historico,
         ).pack(side=LEFT, padx=(7, 0))
 
-        acoes_e110 = Frame(self, bg=COR_FUNDO)
+        acoes_e110 = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT)
         ttk.Button(acoes_e110, text="Retirar comprovacao E110", command=self.remover_campo_e110).pack(side=LEFT, padx=(7, 0))
@@ -225,7 +286,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.confirmar_conciliacoes_e110,
         ).pack(side=LEFT, padx=(7, 0))
 
-        acoes_bloco_e = Frame(self, bg=COR_FUNDO)
+        acoes_bloco_e = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_bloco_e.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_bloco_e, text="Adicionar E111", command=self.adicionar_e111).pack(side=LEFT)
         ttk.Button(acoes_bloco_e, text="Adicionar E116", command=self.adicionar_e116).pack(side=LEFT, padx=(7, 0))
@@ -233,46 +294,21 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(acoes_bloco_e, text="Revisar obrigações E116", command=self.revisar_e116).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_bloco_e, text="Excluir último lançamento E", command=self.excluir_ultimo_bloco_e).pack(side=LEFT, padx=(7, 0))
 
-        acoes_difal = Frame(self, bg=COR_FUNDO)
+        acoes_difal = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_difal.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_difal, text="Preencher campo E310 por UF", command=self.preencher_e310_uf).pack(side=LEFT)
         ttk.Button(acoes_difal, text="Adicionar guia E316 por UF", command=self.adicionar_e316_uf).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_difal, text="Revisar DIFAL/FCP por UF", command=self.revisar_difal_uf).pack(side=LEFT, padx=(7, 0))
 
-        acoes_aplicabilidade = Frame(self, bg=COR_FUNDO)
+        acoes_aplicabilidade = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_aplicabilidade, text="Revisar blocos B/G/H/K/1", command=self.revisar_aplicabilidade).pack(side=LEFT)
 
-        acoes_montagem = Frame(self, bg=COR_FUNDO)
-        acoes_montagem.pack(fill=X, padx=12, pady=(1, 2))
-        self.btn_montagem_integrada = ttk.Button(
-            acoes_montagem, text="Conferir fechamento para TXT",
-            command=self.conferir_montagem_integrada, state="disabled",
-        )
-        self.btn_montagem_integrada.pack(side=LEFT)
-
-        acoes_exportacao = Frame(self, bg=COR_FUNDO)
-        acoes_exportacao.pack(fill=X, padx=12, pady=(3, 3))
-        self.btn_txt = ttk.Button(
-            acoes_exportacao, text="Gerar TXT para teste no PVA (nao transmitir)",
-            command=self.exportar_txt_teste, state="disabled",
-        )
-        self.btn_txt.pack(side=LEFT)
-        self.btn_exportar = ttk.Button(
-            acoes_exportacao, text="Exportar previa JSON",
-            command=self.exportar_json, state="disabled",
-        )
-        self.btn_exportar.pack(side=LEFT, padx=(7, 0))
-        ttk.Label(
-            acoes_exportacao,
-            text="TXT de teste: importar e validar no PVA; NAO assinar ou transmitir.",
-        ).pack(side=LEFT, padx=(12, 0))
 
         ttk.Label(
-            self,
-            text="Datas CT-e: a emissao do XML e apenas sugestao. Confirme a data efetiva.",
-            wraplength=900,
-        ).pack(anchor="w", padx=12, pady=(0, 4))
+            painel_avancado,
+            text="CST e base de CT-e nao significam credito automatico. Confira o direito ao credito.",
+        ).pack(anchor="w", padx=12, pady=(5, 10))
 
         Label(
             self, textvariable=self.resumo_var, bg=COR_CARD, fg=COR_TEXTO,
@@ -293,6 +329,23 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.txt_auditoria_cde.pack(side=LEFT, fill=BOTH, expand=True)
         barra_cde.pack(side=RIGHT, fill=Y)
         self._set_texto_auditoria_cde("Gere uma previa para auditar C100/C170/C190, D100/D190 e E110.")
+
+        aba_referencia_pva = Frame(abas, bg=COR_FUNDO)
+        abas.add(aba_referencia_pva, text="TXT corrigido no PVA")
+        self.txt_referencia_pva = Text(
+            aba_referencia_pva, wrap="word", font=("Consolas", 10)
+        )
+        barra_referencia = ttk.Scrollbar(
+            aba_referencia_pva, command=self.txt_referencia_pva.yview
+        )
+        self.txt_referencia_pva.configure(yscrollcommand=barra_referencia.set)
+        self.txt_referencia_pva.pack(side=LEFT, fill=BOTH, expand=True)
+        barra_referencia.pack(side=RIGHT, fill=Y)
+        self._set_texto_referencia_pva(
+            "Importe o TXT corrigido no PVA no botao 2 para conferir sem alterar a previa."
+        )
+        self.abas_resultados = abas
+        self.aba_referencia_pva = aba_referencia_pva
 
         aba_difal = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_difal, text="Conferencia DIFAL/FCP")
@@ -395,6 +448,44 @@ class JanelaGeradorSPEDXML(Toplevel):
             self, textvariable=self.status_var, bg=COR_FUNDO, fg=COR_TEXTO,
             anchor="w", font=("Segoe UI", 9),
         ).pack(fill=X, padx=13, pady=(0, 8))
+
+
+    def _abrir_ferramentas_avancadas(self) -> None:
+        """Exibe os controles tecnicos sem roubar a area dos resultados."""
+        self.janela_ferramentas.deiconify()
+        self.janela_ferramentas.lift()
+        self.janela_ferramentas.focus_set()
+
+    def _set_texto_referencia_pva(self, texto: str) -> None:
+        self.txt_referencia_pva.configure(state="normal")
+        self.txt_referencia_pva.delete("1.0", END)
+        self.txt_referencia_pva.insert("1.0", texto)
+        self.txt_referencia_pva.configure(state="disabled")
+
+    def importar_referencia_pva(self) -> None:
+        """Conferencia dos totais de TXT do PVA - jamais modifica declaracoes."""
+        caminho = filedialog.askopenfilename(
+            parent=self, title="Selecionar TXT corrigido e exportado pelo PVA",
+            filetypes=[("TXT EFD", "*.txt"), ("Todos os arquivos", "*.*")],
+        )
+        if not caminho:
+            return
+        try:
+            referencia = ler_referencia_pva(
+                caminho,
+                cnpj_esperado=self.cnpj_var.get(),
+                competencia_esperada=self.competencia_var.get(),
+                uf_esperada=self.uf_var.get(),
+            )
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("TXT PVA invalido", str(exc), parent=self)
+            return
+        self.referencia_pva = referencia
+        self._set_texto_referencia_pva(formatar_referencia_pva(referencia))
+        self.abas_resultados.select(self.aba_referencia_pva)
+        self.status_var.set(
+            "Referencia PVA conferida em modo leitura; nenhum lancamento foi alterado."
+        )
 
     def _set_texto_montagem_integrada(self, texto: str) -> None:
         self.txt_montagem_integrada.configure(state="normal")
