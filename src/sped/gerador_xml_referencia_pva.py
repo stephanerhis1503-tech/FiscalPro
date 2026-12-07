@@ -28,6 +28,8 @@ class ReferenciaPVA:
     contagem: dict[str, int]
     e110: dict[str, Decimal] | None = None
     e116: list[dict[str, str]] = field(default_factory=list)
+    cadastro_0000: dict[str, str] = field(default_factory=dict)
+    cadastro_0100: dict[str, str] = field(default_factory=dict)
     chaves_c100: list[str] = field(default_factory=list)
     chaves_d100: list[str] = field(default_factory=list)
     ufs: dict[str, dict[str, object]] = field(default_factory=dict)
@@ -94,6 +96,13 @@ def ler_referencia_pva(
 
     registros: Counter[str] = Counter()
     resultado = ReferenciaPVA(cnpj, competencia, uf, len(linhas), {})
+    resultado.cadastro_0000 = {
+        "NOME": _campo(cabecalho, 5, "0000"),
+        "IE": _campo(cabecalho, 9, "0000"),
+        "COD_MUN": _campo(cabecalho, 10, "0000"),
+        "IND_PERFIL": _campo(cabecalho, 13, "0000"),
+        "IND_ATIV": _campo(cabecalho, 14, "0000"),
+    }
     uf_atual = ""
     for numero, linha in enumerate(linhas, 1):
         if not linha.startswith("|") or not linha.endswith("|"):
@@ -101,7 +110,18 @@ def ler_referencia_pva(
         campos = linha.split("|")[1:-1]
         codigo = campos[0]
         registros[codigo] += 1
-        if codigo == "C100":
+        if codigo == "0100":
+            from src.sped.gerador_xml_cadastro import CAMPOS_REGISTRO_0100
+            if resultado.cadastro_0100:
+                resultado.alertas.append("Mais de um registro 0100: conferir contabilista")
+            else:
+                resultado.cadastro_0100 = {
+                    nome: _campo(campos, pos, "0100")
+                    for pos, (nome, _campo_interno) in enumerate(
+                        CAMPOS_REGISTRO_0100, start=1
+                    )
+                }
+        elif codigo == "C100":
             # Campo 09 do registro (incluindo REG): chave NF-e do C100.
             chave = _campo(campos, 8, "C100")
             if re.fullmatch(r"\d{44}", chave):
