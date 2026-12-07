@@ -1,0 +1,199 @@
+"""Leitura segura e sem mutacoes de TXT exportado do PVA para conferencia EFD.
+
+A exportacao do PVA e referencia documental, nao homologacao fiscal nem
+permissao para inserir creditos, zerar campos ou transmitir a EFD.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+import re
+
+
+ZERO = Decimal("0.00")
+MAX_BYTES = 25 * 1024 * 1024
+
+
+@dataclass
+class ReferenciaPVA:
+    cnpj: str
+    competencia: str
+    uf: str
+    total_linhas: int
+    contagem: dict[str, int]
+    e110: dict[str, Decimal] | None = None
+    e116: list[dict[str, str]] = field(default_factory=list)
+    ufs: dict[str, dict[str, object]] = field(default_factory=dict)
+    alertas: list[str] = field(default_factory=list)
+
+
+def _valor(campos: list[str], posicao: int, origem: str) -> Decimal:
+    if posicao >= len(campos) or not campos[posicao].strip():
+        raise ValueError(f"{origem}: campo monetario {posicao} ausente")
+    try:
+        valor = Decimal(campos[posicao].strip().replace(",", "."))
+    except InvalidOperation as exc:
+        raise ValueError(f"{origem}: valor monetario invalido") from exc
+    if not valor.is_finite():
+        raise ValueError(f"{origem}: valor monetario invalido")
+    return valor
+
+
+def _campo(campos: list[str], posicao: int, origem: str) -> str:
+    if posicao >= len(campos):
+        raise ValueError(f"{origem}: campo {posicao} ausente")
+    return campos[posicao].strip()
+
+
+def ler_referencia_pva(
+    caminho: str | Path, *, cnpj_esperado: str = "",
+    competencia_esperada: str = "", uf_esperada: str = "",
+) -> ReferenciaPVA:
+    """Extrai apenas totais para conferencia; nao altera pre-escrituracao.
+
+    Os campos da EFD sao preservados como informados no TXT para exposicao.
+    A consistencia PVA e o direito ao credito NAO sao certificados aqui.
+    """
+    arquivo = Path(caminho)
+    if arquivo.stat().st_size > MAX_BYTES:
+        raise ValueError("TXT maior que o limite de 25 MB para conferencia")
+    bruto = arquivo.read_bytes()
+    try:
+        conteudo = bruto.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        conteudo = bruto.decode("cp1252")
+    linhas = [linha.strip() for linha in conteudo.splitlines() if linha.strip()]
+    if not linhas or not linhas[0].startswith("|0000|"):
+        raise ValueError("Arquivo nao comeca pelo registro 0000 da EFD")
+    if len(linhas) > 500000:
+        raise ValueError("Arquivo com quantidade de registros acima do limite de conferencia")
+    cabecalho = linhas[0].split("|")[1:-1]
+    cnpj = _campo(cabecalho, 6, "0000")
+    uf = _campo(cabecalho, 8, "0000")
+    inicio = _campo(cabecalho, 3, "0000")
+    fim = _campo(cabecalho, 4, "0000")
+    if not re.fullmatch(r"\d{14}", cnpj) or not re.fullmatch(r"\d{8}", inicio):
+        raise ValueError("CNPJ ou periodo invalidos no registro 0000")
+    if not re.fullmatch(r"\d{8}", fim) or inicio[2:] != fim[2:]:
+        raise ValueError("Periodo inicial/final divergente no registro 0000")
+    competencia = f"{inicio[2:4]}/{inicio[4:]}"
+    cnpj_comparacao = re.sub(r"\D", "", cnpj_esperado)
+    if cnpj_comparacao and cnpj != cnpj_comparacao:
+        raise ValueError("TXT pertence a outro CNPJ; nao misturar estabelecimentos")
+    if competencia_esperada and competencia != competencia_esperada.strip():
+        raise ValueError("TXT pertence a outra competencia")
+    if uf_esperada and uf != uf_esperada.strip().upper():
+        raise ValueError("TXT pertence a outra UF")
+
+    registros: Counter[str] = Counter()
+    resultado = ReferenciaPVA(cnpj, competencia, uf, len(linhas), {})
+    uf_atual = ""
+    for numero, linha in enumerate(linhas, 1):
+        if not linha.startswith("|") or not linha.endswith("|"):
+            raise ValueError(f"Linha {numero}: delimitadores EFD invalidos")
+        campos = linha.split("|")[1:-1]
+        codigo = campos[0]
+        registros[codigo] += 1
+        if codigo == "E110":
+            if resultado.e110 is not None:
+                resultado.alertas.append("Mais de um E110: conferir periodos separadamente")
+            resultado.e110 = {
+                "debitos": _valor(campos, 1, "E110"),
+                "creditos": _valor(campos, 5, "E110"),
+                "recolher": _valor(campos, 12, "E110"),
+            }
+        elif codigo == "E116":
+            resultado.e116.append({
+                "cod_or": _campo(campos, 1, "E116"),
+                "valor": _campo(campos, 2, "E116"),
+                "vencimento": _campo(campos, 3, "E116"),
+                "cod_rec": _campo(campos, 4, "E116"),
+                "mes_ref": _campo(campos, 9, "E116"),
+            })
+        elif codigo == "E300":
+            uf_atual = _campo(campos, 1, "E300")
+            if not re.fullmatch(r"[A-Z]{2}", uf_atual):
+                raise ValueError("UF invalida no registro E300")
+            resultado.ufs.setdefault(uf_atual, {"e310": [], "e316": []})
+        elif codigo == "E310":
+            if not uf_atual:
+                raise ValueError("E310 sem registro E300 anterior")
+            indicador = _campo(campos, 1, "E310")
+            resultado.ufs[uf_atual]["e310"].append({
+                "indicador": indicador,
+                "debitos": _valor(campos, 3, "E310"),
+                "a_recolher": sum((_valor(campos, i, "E310") for i in (9, 11, 19, 21)), ZERO),
+            })
+        elif codigo == "E316":
+            if not uf_atual:
+                raise ValueError("E316 sem registro E300 anterior")
+            resultado.ufs[uf_atual]["e316"].append({
+                "cod_or": _campo(campos, 1, "E316"),
+                "valor": _valor(campos, 2, "E316"),
+                "vencimento": _campo(campos, 3, "E316"),
+                "cod_rec": _campo(campos, 4, "E316"),
+                "mes_ref": _campo(campos, 9, "E316"),
+            })
+    resultado.contagem = dict(registros)
+    if _campo(linhas[-1].split("|")[1:-1], 0, "final") != "9999":
+        resultado.alertas.append("Registro 9999 nao encontrado no fim do arquivo")
+    elif int(linhas[-1].split("|")[2]) != len(linhas):
+        resultado.alertas.append("Contagem 9999 diverge do numero de linhas")
+    for uf_destino, bloco in resultado.ufs.items():
+        apuracoes = bloco["e310"]
+        guias = bloco["e316"]
+        if len(apuracoes) != 1:
+            resultado.alertas.append(f"{uf_destino}: quantidade de E310 diferente de um")
+            continue
+        recolher = apuracoes[0]["a_recolher"]
+        total_guias = sum((item["valor"] for item in guias), ZERO)
+        if recolher != total_guias:
+            resultado.alertas.append(f"{uf_destino}: E310 diverge da soma dos E316")
+        if apuracoes[0]["indicador"] == "0" and apuracoes[0]["debitos"] > ZERO:
+            resultado.alertas.append(f"{uf_destino}: IND_MOV=0 (sem operacoes) com debitos; revisar no PVA")
+    return resultado
+
+
+def formatar_referencia_pva(r: ReferenciaPVA) -> str:
+    """Exibe comparacao e alertas sem promover o TXT a verdade fiscal."""
+    dinheiro = lambda valor: f"R$ {valor:.2f}".replace(".", ",")
+    linhas = [
+        "TXT EXPORTADO DO PVA - REFERENCIA DE CONFERENCIA (SOMENTE LEITURA)",
+        f"CNPJ: {r.cnpj} | Competencia: {r.competencia} | UF: {r.uf}",
+        f"Linhas: {r.total_linhas} | NF-e C100: {r.contagem.get('C100',0)} | "
+        f"CT-e D100/D190: {r.contagem.get('D100',0)}/{r.contagem.get('D190',0)}",
+        "",
+    ]
+    if r.e110:
+        linhas.extend([
+            "ICMS PROPRIO - E110",
+            f"Debitos {dinheiro(r.e110['debitos'])} | "
+            f"Creditos {dinheiro(r.e110['creditos'])} | "
+            f"A recolher {dinheiro(r.e110['recolher'])}",
+        ])
+    linhas.append(f"E116: {len(r.e116)} obrigacao(oes)")
+    for item in r.e116:
+        linhas.append(
+            f"  COD_OR {item['cod_or']} | {item['valor']} | "
+            f"Venc. {item['vencimento']} | Receita {item['cod_rec']}"
+        )
+    linhas.extend(["", "DIFAL/FCP - E310 x E316"])
+    for uf, bloco in sorted(r.ufs.items()):
+        guias = bloco["e316"]
+        total = sum((item["valor"] for item in guias), ZERO)
+        e310 = bloco["e310"]
+        recolher = sum((item["a_recolher"] for item in e310), ZERO)
+        linhas.append(
+            f"{uf}: E310 {dinheiro(recolher)} | "
+            f"E316 {len(guias)} guia(s), {dinheiro(total)} | "
+            f"Diferenca {dinheiro(recolher-total)}"
+        )
+    if r.alertas:
+        linhas.extend(["", "PONTOS PARA CONFERIR:", *[f"- {x}" for x in r.alertas]])
+    linhas.extend([
+        "", "Importar este TXT NAO modifica XMLs, creditos, E110, E310 ou guias.",
+        "Validacao tecnica no PVA nao equivale a homologacao tributaria.",
+    ])
+    return "\n".join(linhas)
