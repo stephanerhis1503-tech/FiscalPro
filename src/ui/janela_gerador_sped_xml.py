@@ -16,7 +16,7 @@ from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pv
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
 )
-from src.sped.gerador_xml_referencia_pva import ler_referencia_pva, formatar_referencia_pva, formatar_conferencia_previa_x_pva
+from src.sped.gerador_xml_referencia_pva import ler_referencia_pva, formatar_referencia_pva, formatar_conferencia_previa_x_pva, formatar_conferencia_e110_d190_pva
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms, CAMPOS_E110
@@ -694,6 +694,9 @@ class JanelaGeradorSPEDXML(Toplevel):
             try:
                 texto_fechamento = (
                     formatar_conferencia_previa_x_pva(
+                        self.referencia_pva, self.previa
+                    ) + "\n\n" +
+                    formatar_conferencia_e110_d190_pva(
                         self.referencia_pva, self.previa
                     ) + "\n\n" + texto_fechamento
                 )
