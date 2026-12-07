@@ -13,6 +13,9 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
+from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
+    propor_cadastro_efd_pva, propor_e116_pva,
+)
 from src.sped.gerador_xml_referencia_pva import ler_referencia_pva, formatar_referencia_pva, formatar_conferencia_previa_x_pva
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
@@ -163,6 +166,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_montagem_integrada.pack(side=LEFT, padx=(6, 0))
         ttk.Button(comandos_sec, text="4. Importar DIFAL revisado (lote)",
                    command=self.importar_difal_pva_lote).pack(side=LEFT, padx=(6, 0))
+        ttk.Button(comandos_sec, text="5. Cadastro / E116 do PVA",
+                   command=self.importar_cadastro_e116_pva_lote).pack(side=LEFT, padx=(6, 0))
         ttk.Label(
             comandos_sec, text="TXT do PVA: somente referencia, nunca importacao automatica de tributos."
         ).pack(side=LEFT, padx=(10, 0))
@@ -491,6 +496,81 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.status_var.set(
             "Referencia PVA conferida em modo leitura; nenhum lancamento foi alterado."
         )
+
+    def importar_cadastro_e116_pva_lote(self) -> None:
+        """Importacao documental assistida sem sobrescrever cadastro nem E116."""
+        if self.referencia_pva is None or self.previa is None:
+            messagebox.showwarning(
+                "Faltam fontes", "Gere a previa XML e importe o TXT corrigido do PVA.",
+                parent=self,
+            )
+            return
+        ref = self.referencia_pva
+        previa = self.previa
+        if (previa.cnpj, previa.competencia, previa.uf) != (
+            ref.cnpj, ref.competencia, ref.uf
+        ):
+            messagebox.showerror(
+                "Empresa divergente",
+                "TXT PVA e previa XML pertencem a empresas ou periodos diferentes.",
+                parent=self,
+            )
+            return
+        chave = (ref.cnpj, ref.competencia)
+        cadastro_atual = self.cadastro_por_periodo.get(chave)
+        bloco_atual = self._declaracoes_bloco_e()
+        if cadastro_atual is not None and bloco_atual.get("obrigacoes_e116"):
+            messagebox.showinfo(
+                "Ja registrado",
+                "Cadastro e E116 ja existem na sessao. Nao sobrescrevemos dados.",
+                parent=self,
+            )
+            return
+        if not messagebox.askyesno(
+            "Cadastro e E116 - conferencia documental",
+            f"CNPJ {ref.cnpj} | {ref.competencia} | {ref.uf}\n\n"
+            f"Cadastro da empresa/contador: {'JA INFORMADO' if cadastro_atual else 'A IMPORTAR'}\n"
+            f"Obrigacoes E116 no TXT: {len(ref.e116)}\n"
+            f"ICMS E110 a recolher no TXT: "
+            f"R$ {ref.e110['recolher']:.2f}\n\n"
+            "Confirma que revisou os dados do estabelecimento, contador, "
+            "codigo de receita, vencimento e obrigacao fiscal na documentacao?\n"
+            "Nenhum credito, pagamento ou saldo sera importado automaticamente.\n"
+            "O TXT definitivo continua bloqueado.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        try:
+            novo_cadastro = None
+            novas_obrigacoes = None
+            if cadastro_atual is None:
+                novo_cadastro = propor_cadastro_efd_pva(
+                    ref, cnpj=ref.cnpj, competencia=ref.competencia, uf=ref.uf,
+                    revisao_documental_confirmada=True,
+                )
+            if not bloco_atual.get("obrigacoes_e116"):
+                novas_obrigacoes = propor_e116_pva(
+                    ref, cnpj=ref.cnpj, competencia=ref.competencia, uf=ref.uf,
+                    declaracoes_atuais=bloco_atual,
+                    revisao_documental_confirmada=True,
+                )
+            if novo_cadastro is not None:
+                self.cadastro_por_periodo[chave] = novo_cadastro
+            if novas_obrigacoes is not None:
+                self.bloco_e_por_periodo[chave] = novas_obrigacoes
+            # Regerar somente a memoria a partir dos XMLs; nenhuma linha do
+            # TXT de referencia e reaproveitada como EFD definitiva.
+            self.gerar_previa()
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror(
+                "Importacao do cadastro/E116 bloqueada", str(exc), parent=self,
+            )
+            return
+        self.status_var.set(
+            "Cadastro EFD e E116 revisados na sessao; confira fechamento e PVA."
+        )
+        self.abas_resultados.select(self.aba_montagem_integrada)
+        self.conferir_montagem_integrada()
 
     def importar_difal_pva_lote(self) -> None:
         """Importa exclusivamente apuracao DIFAL e guias, apos revisao completa."""
