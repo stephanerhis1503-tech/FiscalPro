@@ -6,6 +6,7 @@ permissao para inserir creditos, zerar campos ou transmitir a EFD.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -401,19 +402,47 @@ def formatar_conferencia_previa_x_pva(referencia: ReferenciaPVA, previa: object)
 
 
 def formatar_conferencia_e110_d190_pva(
-    referencia: ReferenciaPVA, previa: object,
+    referencia: ReferenciaPVA, previa: object, *,
+    previa_corrigida: Mapping[str, object] | None = None,
+    resultado_correcoes: Mapping[str, object] | None = None,
 ) -> str:
-    """Confronta campos escritos no PVA com os candidatos, sem mudar memoria."""
+    """Compara PVA com a memoria corrigida quando fornecida, sem mutacoes.
+
+    A montagem fiscal e o comparativo devem usar a MESMA copia das
+    correcoes documentadas; o XML original permanece intocado.
+    """
     identidade = (
         getattr(previa, "cnpj", None), getattr(previa, "competencia", None),
         getattr(previa, "uf", None),
     )
     if identidade != (referencia.cnpj, referencia.competencia, referencia.uf):
         raise ValueError("PVA e previa XML sao de empresas ou periodos distintos")
+    if previa_corrigida is not None:
+        if (
+            previa_corrigida.get("cnpj"), previa_corrigida.get("competencia"),
+            previa_corrigida.get("uf"),
+        ) != (referencia.cnpj, referencia.competencia, referencia.uf):
+            raise ValueError("Memoria corrigida pertence a outra empresa ou periodo")
     linhas = [
         "DETALHE E110 E D190 - PVA x XML (LEITURA; NAO TRANSMITIR)",
         f"CNPJ {referencia.cnpj} | {referencia.competencia} | {referencia.uf}",
+        (
+            "D190: comparando MEMORIA CORRIGIDA (XML original preservado)."
+            if previa_corrigida is not None
+            else "D190: comparando a PREVIA XML ORIGINAL, sem correcoes."
+        ),
     ]
+    if resultado_correcoes is not None and previa_corrigida is not None:
+        aplicadas = int(resultado_correcoes.get("quantidade_aplicadas", 0))
+        bloqueadas = int(resultado_correcoes.get("quantidade_bloqueadas", 0))
+        linhas.append(
+            f"Correcoes C/D aplicadas em memoria: {aplicadas}; "
+            f"bloqueadas: {bloqueadas}."
+        )
+        if bloqueadas:
+            linhas.append(
+                "ATENCAO: correcoes bloqueadas; conferir a aba Auditoria C/D/E."
+            )
     if referencia.e110_campos:
         campos = referencia.e110_campos
         linhas.append(
@@ -424,11 +453,21 @@ def formatar_conferencia_e110_d190_pva(
             linhas.append(f"  {nome}: {campos.get(nome) or 'AUSENTE'}")
     else:
         linhas.append("E110: registro integral nao encontrado no TXT PVA")
-    transportes = getattr(previa, "transportes_d100", []) or []
+    transportes = (
+        previa_corrigida.get("transportes_d100", []) if previa_corrigida is not None
+        else getattr(previa, "transportes_d100", [])
+    ) or []
     de_xml: dict[str, object] = {}
     for item in transportes:
-        chave = getattr(item, "chave", "") or (getattr(item, "d100", {}) or {}).get("CHV_CTE", "")
+        if isinstance(item, Mapping):
+            chave = item.get("chave") or (item.get("d100") or {}).get("CHV_CTE")
+        else:
+            chave = getattr(item, "chave", "") or (
+                getattr(item, "d100", {}) or {}
+            ).get("CHV_CTE", "")
         if chave:
+            if str(chave) in de_xml:
+                raise ValueError("CT-e duplicado na memoria de comparacao PVA")
             de_xml[str(chave)] = item
     nao_encontrados = sorted(set(referencia.d190_por_chave) - set(de_xml))
     linhas += [
@@ -444,7 +483,10 @@ def formatar_conferencia_e110_d190_pva(
         doc = de_xml.get(chave)
         if doc is None:
             continue
-        cands = getattr(doc, "d190", []) or []
+        cands = (
+            doc.get("d190", []) if isinstance(doc, Mapping)
+            else getattr(doc, "d190", [])
+        ) or []
         if len(grupos) != len(cands):
             linhas.append(
                 f"CT-e {chave}: PVA com {len(grupos)} D190, "
