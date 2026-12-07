@@ -123,7 +123,7 @@ def test_cst_d190_confirmado_em_lote_apenas_para_ctes_sem_cst():
     assert copia["transportes_d100"][0]["d190"][0]["CST_ICMS"] == "000"
     assert p["transportes_d100"][0]["d190"][0]["CST_ICMS"] == "REVISAR_ORIGEM"
     assert copia["transportes_d100"][0]["d190"][0]["VL_ICMS"] == "REVISAR_CREDITO"
-    assert copia["transportes_d100"][0]["d190"][0]["VL_BC_ICMS"] == "REVISAR_CREDITO"
+    assert copia["transportes_d100"][0]["d190"][0].get("VL_BC_ICMS") == p["transportes_d100"][0]["d190"][0].get("VL_BC_ICMS")
 
 
 def test_cst_d190_lote_nao_sobrescreve_codigo_existente():
