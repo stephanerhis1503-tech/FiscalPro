@@ -12,6 +12,7 @@ from pathlib import Path
 from src.sped.gerador_xml_montagem_integrada import diagnosticar_montagem_integrada
 from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
 from src.sped.gerador_xml_txt_rascunho import _dados
+from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 
 
 def preparar_exportacao_integral(previa: object) -> dict[str, object]:
@@ -157,6 +158,23 @@ def salvar_txt_teste_pva(previa: object, destino: str | Path) -> tuple[Path, Pat
             "Estrutura integral ainda nao montada. Revise aplicabilidade "
             "B/G/H/K/1 e registros exigidos antes do teste no PVA."
         )
+    # Antes de gravar o TXT de teste, bloquear erro de importacao basico
+    # do PVA. Nao presumir COD_FIN=0 nem permitir o campo em branco.
+    dados = _dados(previa)
+    cod_fin = obter_cod_fin_efd_confirmado(
+        dados.get("confirmacoes_apuracao"),
+        cnpj=str(dados["cnpj"]),
+        competencia=str(dados["competencia"]),
+    )
+    if cod_fin not in ("0", "1"):
+        raise ValueError(
+            "0000.COD_FIN nao confirmado: escolha 0 (original) ou 1 "
+            "(substituto, com EFD anterior recepcionada no mesmo periodo) "
+            "antes de gerar o TXT para o PVA."
+        )
+    campos_0000 = linhas[0].split("|")
+    if len(campos_0000) < 5 or campos_0000[1] != "0000" or campos_0000[3] != cod_fin:
+        raise ValueError("0000.COD_FIN do TXT diverge da finalidade confirmada.")
     estrutural = diagnosticar_estrutura_efd(linhas)
     if estrutural["total_achados"]:
         raise ValueError(
