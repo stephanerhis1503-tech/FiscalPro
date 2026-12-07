@@ -175,6 +175,19 @@ def salvar_txt_teste_pva(previa: object, destino: str | Path) -> tuple[Path, Pat
     campos_0000 = linhas[0].split("|")
     if len(campos_0000) < 5 or campos_0000[1] != "0000" or campos_0000[3] != cod_fin:
         raise ValueError("0000.COD_FIN do TXT diverge da finalidade confirmada.")
+    # Verificacao obrigatoria do filho 0005 do registro 0001, antes de salvar.
+    # Ausencia ou campos essenciais invalidos nunca deve chegar ao PVA.
+    from src.sped.gerador_xml_0005_pva import validar_0005_complementar
+    cadastro = dados.get("cadastro_preliminar") or {}
+    complementares = cadastro.get("dados_complementares") or {}
+    pendentes_0005 = validar_0005_complementar(complementares)
+    linhas_0005 = [linha for linha in linhas if linha.startswith("|0005|")]
+    if len(linhas_0005) != 1 or pendentes_0005:
+        raise ValueError(
+            "Registro 0005 obrigatorio ausente ou incompleto: "
+            + ", ".join(pendentes_0005 or ["registro nao gerado"])
+            + ". Importe o 0005 revisado do TXT PVA antes de exportar."
+        )
     estrutural = diagnosticar_estrutura_efd(linhas)
     if estrutural["total_achados"]:
         raise ValueError(
