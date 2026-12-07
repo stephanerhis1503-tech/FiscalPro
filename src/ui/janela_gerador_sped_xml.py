@@ -12,6 +12,7 @@ from tkinter import (
     StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk,
 )
 
+from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
 from src.sped.gerador_xml_referencia_pva import ler_referencia_pva, formatar_referencia_pva
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
@@ -160,6 +161,8 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.conferir_montagem_integrada, state="disabled",
         )
         self.btn_montagem_integrada.pack(side=LEFT, padx=(6, 0))
+        ttk.Button(comandos_sec, text="4. Importar DIFAL revisado (lote)",
+                   command=self.importar_difal_pva_lote).pack(side=LEFT, padx=(6, 0))
         ttk.Label(
             comandos_sec, text="TXT do PVA: somente referencia, nunca importacao automatica de tributos."
         ).pack(side=LEFT, padx=(10, 0))
@@ -349,6 +352,7 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         aba_difal = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_difal, text="Conferencia DIFAL/FCP")
+        self.aba_difal_resultados = aba_difal
         self.txt_difal = Text(aba_difal, wrap="word", font=("Consolas", 10))
         barra_difal = ttk.Scrollbar(aba_difal, command=self.txt_difal.yview)
         self.txt_difal.configure(yscrollcommand=barra_difal.set)
@@ -485,6 +489,88 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.abas_resultados.select(self.aba_referencia_pva)
         self.status_var.set(
             "Referencia PVA conferida em modo leitura; nenhum lancamento foi alterado."
+        )
+
+    def importar_difal_pva_lote(self) -> None:
+        """Importa exclusivamente apuracao DIFAL e guias, apos revisao completa."""
+        if self.referencia_pva is None:
+            messagebox.showwarning(
+                "Falta TXT do PVA",
+                "Primeiro clique em 2. Conferir TXT corrigido no PVA.",
+                parent=self,
+            )
+            return
+        if self.previa is None:
+            messagebox.showwarning(
+                "Faltam XMLs",
+                "Adicione os XMLs da competencia e gere a previa antes de importar DIFAL.",
+                parent=self,
+            )
+            return
+        ref = self.referencia_pva
+        if (ref.cnpj, ref.competencia, ref.uf) != (
+            self.previa.cnpj, self.previa.competencia, self.previa.uf
+        ):
+            messagebox.showerror(
+                "Empresas diferentes",
+                "TXT do PVA e previa XML nao pertencem ao mesmo estabelecimento/periodo.",
+                parent=self,
+            )
+            return
+        linhas = []
+        for uf, bloco in sorted(ref.ufs.items()):
+            try:
+                total = sum(guia["valor"] for guia in bloco["e316"])
+                linhas.append(
+                    f"{uf}: {len(bloco['e316'])} guia(s) | R$ {total:.2f} | "
+                    f"E310 R$ {sum(i['a_recolher'] for i in bloco['e310']):.2f}"
+                )
+            except (KeyError, ValueError, TypeError):
+                messagebox.showerror(
+                    "Referencia incompleta", "TXT do PVA nao contem guias completas.",
+                    parent=self,
+                )
+                return
+        resumo = "\n".join(linhas)
+        if not messagebox.askyesno(
+            "DIFAL por lote - revisao documental",
+            "Confira os XMLs e os comprovantes de cada GNRE antes de confirmar:\n\n"
+            + resumo
+            + "\n\nOs COD_OR, COD_REC, valores e vencimentos correspondem "
+            "aos documentos? O arquivo PVA e as GNREs foram conferidos "
+            "para ESTE CNPJ e competencia?\n\n"
+            "Nao importar duplicado e nao inferir credito, pagamento ou saldo.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        try:
+            dados = self._declaracoes_difal()
+            novos = preparar_proposta_difal_pva(
+                ref, dados, triagens=self.previa.triagem_difal_nfe,
+                comprovantes_conferidos=True,
+            )
+            chave = (ref.cnpj, ref.competencia)
+            anterior = self.difal_por_periodo.get(chave)
+            self.difal_por_periodo[chave] = novos
+            try:
+                self._atualizar_memoria_difal()
+            except Exception:
+                self.difal_por_periodo[chave] = anterior
+                raise
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Importacao DIFAL bloqueada", str(exc), parent=self)
+            return
+        self.status_var.set(
+            f"DIFAL importado para revisao em lote: {len(novos['ufs'])} UF(s). "
+            "Exporte nova previa e teste TXT no PVA."
+        )
+        self.abas_resultados.select(self.aba_difal_resultados)
+        messagebox.showinfo(
+            "Conferencia DIFAL importada",
+            "E310 e E316 foram cadastrados na sessao apos confirmacao documental. "
+            "Ainda e necessario conferir o TXT gerado no PVA; "
+            "nenhuma quitacao foi inferida.",
+            parent=self,
         )
 
     def _set_texto_montagem_integrada(self, texto: str) -> None:
