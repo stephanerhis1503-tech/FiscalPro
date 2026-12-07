@@ -14,6 +14,7 @@ from tkinter import (
 
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
+from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
 )
@@ -290,7 +291,9 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         acoes_e110 = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT)
+        ttk.Button(acoes_e110, text="E110 do PVA: revisar 11 campos (lote)",
+                   command=self.revisar_e110_pva_lote).pack(side=LEFT)
+        ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_e110, text="Retirar comprovacao E110", command=self.remover_campo_e110).pack(side=LEFT, padx=(7, 0))
         ttk.Button(
             acoes_e110, text="Conciliar E110 (transferencia/documentos)",
@@ -2038,6 +2041,91 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is not None:
             confirmacoes = self._obter_confirmacoes()
             self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def revisar_e110_pva_lote(self) -> None:
+        """Revisa a memoria E110, exigindo tres aceites e fontes distintas."""
+        if self.previa is None or self.referencia_pva is None:
+            messagebox.showwarning(
+                "Fontes ausentes",
+                "Gere a previa e importe o TXT do PVA antes de revisar o E110.",
+                parent=self,
+            )
+            return
+        ref = self.referencia_pva
+        if not ref.e110:
+            messagebox.showerror(
+                "E110 ausente", "TXT PVA nao contem apuracao E110.", parent=self,
+            )
+            return
+        try:
+            memoria_corrigida, correcoes = aplicar_correcoes_cde(
+                _dados(self.previa), self.previa.correcoes_cde_documentadas,
+            )
+            if correcoes["quantidade_bloqueadas"]:
+                raise ValueError("Correcoes C/D bloqueadas; revise os CT-e primeiro")
+            confirmado = self._obter_confirmacoes()
+            resumo = (
+                f"CNPJ {ref.cnpj} | {ref.competencia} | {ref.uf}\n"
+                f"E110 PVA: Debitos R$ {ref.e110['debitos']:.2f}, "
+                f"Creditos R$ {ref.e110['creditos']:.2f}, "
+                f"Recolher R$ {ref.e110['recolher']:.2f}\n\n"
+                "Os valores coincidentes NAO provam o direito aos creditos. "
+                "A revisao de creditos deve considerar tomador do frete, "
+                "contratacao, natureza das operacoes e documentos originais.\n\n"
+                "Confirma que TODOS os creditos CT-e informados no E110 "
+                "foram revisados fiscalmente, com comprovantes?"
+            )
+            if not messagebox.askyesno(
+                "1/3 - Creditos de CT-e",
+                resumo, default="no", icon="warning", parent=self,
+            ):
+                return
+            if not messagebox.askyesno(
+                "2/3 - Documentos",
+                "Confirma que NF-e/CT-e, eventos, devolucoes, ajustes, "
+                "recolhimentos e fretes do periodo foram conciliados "
+                "com documentos externos, e nao apenas com este lote XML?",
+                default="no", icon="warning", parent=self,
+            ):
+                return
+            if not messagebox.askyesno(
+                "3/3 - Saldo e transferencias",
+                "Confirma que o saldo credor anterior e eventuais "
+                "transferencias entre estabelecimentos foram verificados "
+                "no SPED anterior e nos documentos, inclusive os zeros?",
+                default="no", icon="warning", parent=self,
+            ):
+                return
+            referencias = []
+            for nome, pergunta in (
+                ("Apuracao E110", "Referencia da apuracao, NF-e e ajustes conferidos:"),
+                ("Creditos CT-e", "Referencia dos CT-e, tomador e direito ao credito conferidos:"),
+                ("Saldo/transferencias", "Referencia do SPED anterior, saldo e transferencias conferidos:"),
+            ):
+                valor = simpledialog.askstring(nome, pergunta, parent=self)
+                if valor is None:
+                    return
+                referencias.append(valor)
+            proposta, resultado = preparar_e110_lote_pva(
+                ref, confirmado, previa_corrigida=memoria_corrigida,
+                referencia_apuracao=referencias[0],
+                referencia_creditos=referencias[1],
+                referencia_saldo_transferencia=referencias[2],
+                revisao_fiscal_creditos_confirmada=True,
+                conciliacao_documentos_confirmada=True,
+                revisao_transferencia_confirmada=True,
+            )
+            self.confirmacoes_por_periodo[(ref.cnpj, ref.competencia)] = proposta
+            self._aplicar_confirmacoes_na_previa()
+            self._atualizar_bloco_e()
+            self.status_var.set(
+                f"E110: {resultado['campos_e110_documentados']} campos documentados; "
+                f"R$ {resultado['e110_recolher']} apenas para conferencia; "
+                "nao transmitir."
+            )
+            self.conferir_montagem_integrada()
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Revisao E110 bloqueada", str(exc), parent=self)
 
     def confirmar_campo_e110(self) -> None:
         """Registra referencia documental; nao considera o campo homologado."""
