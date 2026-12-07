@@ -13,7 +13,7 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
-from src.sped.gerador_xml_referencia_pva import ler_referencia_pva, formatar_referencia_pva
+from src.sped.gerador_xml_referencia_pva import ler_referencia_pva, formatar_referencia_pva, formatar_conferencia_previa_x_pva
 from src.sped.gerador_xml_previa import PreviaSpedXML, montar_previa_sped_xml
 from src.sped.gerador_xml_txt_rascunho import salvar_rascunho_txt
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao_icms, CAMPOS_E110
@@ -591,9 +591,20 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.status_var.set("Montagem integrada bloqueada; revisar os campos e documentos.")
             return
         fechamento = preparar_exportacao_integral(self.previa)
-        self._set_texto_montagem_integrada(
-            formatar_pre_validacao_integral(fechamento)
-        )
+        texto_fechamento = formatar_pre_validacao_integral(fechamento)
+        if self.referencia_pva is not None:
+            try:
+                texto_fechamento = (
+                    formatar_conferencia_previa_x_pva(
+                        self.referencia_pva, self.previa
+                    ) + "\n\n" + texto_fechamento
+                )
+            except ValueError:
+                texto_fechamento = (
+                    "ATENCAO: TXT do PVA de outro estabelecimento ou periodo.\n\n"
+                    + texto_fechamento
+                )
+        self._set_texto_montagem_integrada(texto_fechamento)
         self.status_var.set(
             f"Fechamento para TXT: {fechamento['total_pendencias']} pendencia(s). "
             "Ainda nao liberar para PVA."
