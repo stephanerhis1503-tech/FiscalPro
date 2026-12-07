@@ -6,6 +6,8 @@ Integracao independente do SPED Inteligente para evitar regressao.
 from __future__ import annotations
 
 from datetime import datetime
+import json
+import hashlib
 from pathlib import Path
 from tkinter import (
     BOTH, END, LEFT, RIGHT, X, Y, Canvas, Frame, Label, Listbox, Scrollbar,
@@ -26,6 +28,7 @@ from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
+from src.sped.gerador_xml_autosessao import (salvar_progresso, recuperar_progresso, ultimo_progresso)
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
 from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
@@ -90,6 +93,12 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.aplicabilidade_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self.correcoes_cde_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self._criar_interface()
+        self._ultimo_progresso_hash: str | None = None
+        self._restaurando_progresso = False
+        self._falha_progresso_avisada = False
+        self.protocol("WM_DELETE_WINDOW", self._fechar_com_progresso)
+        self.after_idle(self._oferecer_retomada_auto)
+        self.after(15000, self._salvamento_periodico)
 
     def _criar_interface(self) -> None:
         faixa = Frame(self, bg=COR_PRIMARIA)
@@ -2487,6 +2496,134 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
 
+    def _dados_progresso(self) -> dict[str, object]:
+        if self.previa is None:
+            raise ValueError("Gere uma previa antes de salvar o progresso")
+        prev = self.previa
+        chave = (prev.cnpj, prev.competencia)
+        cadastro = self.cadastro_por_periodo.get(chave)
+        confirmacoes = self.confirmacoes_por_periodo.get(chave)
+        if confirmacoes is None:
+            raise ValueError("Faltam confirmacoes de apuracao para salvar sessao")
+        return {
+            "cnpj": prev.cnpj, "competencia": prev.competencia, "uf": prev.uf,
+            "cadastro_preliminar": cadastro.como_dict() if cadastro else {},
+            "confirmacoes_apuracao": confirmacoes.como_dict(),
+            "confirmacoes_bloco_e": self.bloco_e_por_periodo.get(chave, {}),
+            "confirmacoes_aplicabilidade": self.aplicabilidade_por_periodo.get(chave, {}),
+            "confirmacoes_difal_por_uf": self.difal_por_periodo.get(chave, {}),
+            "correcoes_cde_documentadas": self.correcoes_cde_por_periodo.get(chave, {}),
+            "datas_entrada": self.datas_entrada,
+            "classificacoes_credito_cte": self.classificacoes_credito_cte,
+            "custeio_frete_cte_declarado": self.custeio_frete_cte_declarado,
+            "tipos_item_confirmados": self.tipos_item_confirmados,
+            "descricoes_unidades_confirmadas": self.descricoes_unidades_confirmadas,
+            "conferencia_catalogo_olist": self.conferencia_catalogo_olist,
+        }
+
+    def _salvar_progresso_atual(self) -> None:
+        if self.previa is None or self._restaurando_progresso or not self.fontes:
+            return
+        dados = self._dados_progresso()
+        assinatura = hashlib.sha256(json.dumps(
+            {"dados": dados, "fontes": sorted(self.fontes)},
+            ensure_ascii=False, sort_keys=True,
+        ).encode("utf-8")).hexdigest()
+        if assinatura == self._ultimo_progresso_hash:
+            return
+        salvar_progresso(dados, list(self.fontes))
+        self._ultimo_progresso_hash = assinatura
+        self._falha_progresso_avisada = False
+
+    def _salvamento_periodico(self) -> None:
+        try:
+            if self.winfo_exists():
+                self._salvar_progresso_atual()
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            if not self._falha_progresso_avisada:
+                self._falha_progresso_avisada = True
+                self.status_var.set("Falha no backup automatico. Exporte previa JSON. " + str(exc))
+        finally:
+            if self.winfo_exists():
+                self.after(15000, self._salvamento_periodico)
+
+    def _fechar_com_progresso(self) -> None:
+        try:
+            self._salvar_progresso_atual()
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            if not messagebox.askyesno(
+                "Progresso nao salvo",
+                "O backup automatico falhou: " + str(exc)
+                + "\n\nExporte a previa JSON antes de fechar. Deseja fechar mesmo assim?",
+                default="no", icon="warning", parent=self,
+            ):
+                return
+        self.destroy()
+
+    def _aplicar_estado_restaurado(self, estado: object) -> None:
+        self.cnpj_var.set(estado.cnpj)
+        self.competencia_var.set(estado.competencia)
+        self.uf_var.set(estado.uf)
+        chave_periodo = (estado.cnpj, estado.competencia)
+        if estado.cadastro:
+            self.cadastro_por_periodo[chave_periodo] = estado.cadastro
+        self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
+        if estado.confirmacoes_bloco_e:
+            self.bloco_e_por_periodo[chave_periodo] = dict(estado.confirmacoes_bloco_e)
+        if estado.confirmacoes_aplicabilidade:
+            self.aplicabilidade_por_periodo[chave_periodo] = dict(estado.confirmacoes_aplicabilidade)
+        if estado.confirmacoes_difal_por_uf:
+            self.difal_por_periodo[chave_periodo] = dict(estado.confirmacoes_difal_por_uf)
+        if estado.correcoes_cde_documentadas.get("itens"):
+            self.correcoes_cde_por_periodo[chave_periodo] = dict(estado.correcoes_cde_documentadas)
+        self.datas_entrada.update(estado.datas_entrada)
+        self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
+        self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
+        self.tipos_item_confirmados.update(estado.tipos_item_confirmados)
+        self.descricoes_unidades_confirmadas.update(estado.descricoes_unidades_confirmadas)
+        self.conferencia_catalogo_olist = dict(estado.conferencia_catalogo_olist)
+
+    def _oferecer_retomada_auto(self) -> None:
+        if self.previa is not None or self.fontes:
+            return
+        try:
+            arquivo = ultimo_progresso()
+            if arquivo is None:
+                return
+            if not messagebox.askyesno(
+                "Retomar trabalho anterior?",
+                "Foi encontrado um backup local do Gerador SPED.\n"
+                "Deseja recuperar as correcoes D190, o E110 e as outras "
+                "declaracoes ja conferidas?\n\n"
+                "Nenhum XML sera alterado e o TXT continua de teste.",
+                default="yes", parent=self,
+            ):
+                return
+            estado, fontes = recuperar_progresso(arquivo)
+            self._restaurando_progresso = True
+            try:
+                self._aplicar_estado_restaurado(estado)
+                self.fontes = list(fontes)
+                self.lista_fontes.delete(0, END)
+                for item in fontes:
+                    self.lista_fontes.insert(END, item)
+                self.gerar_previa()
+                if self.previa is None:
+                    raise ValueError("Nao foi possivel remontar a previa XML com o backup")
+                self.status_var.set(
+                    f"Sessao {estado.competencia} retomada; correcoes e E110 preservados. "
+                    "Confira o fechamento antes do PVA."
+                )
+            finally:
+                self._restaurando_progresso = False
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showwarning(
+                "Backup nao restaurado",
+                "O progresso anterior permanece guardado.\n"
+                + str(exc) + "\n\nUse Retomar sessao JSON ou revise as fontes.",
+                parent=self,
+            )
+
     def retomar_teste_json(self) -> None:
         nome = filedialog.askopenfilename(
             parent=self, title="Retomar teste a partir de sessao ou previa JSON",
@@ -2514,27 +2651,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         except (OSError, ValueError, TypeError, KeyError) as exc:
             messagebox.showerror("Nao foi possivel retomar o teste", str(exc), parent=self)
             return
-        self.cnpj_var.set(estado.cnpj)
-        self.competencia_var.set(estado.competencia)
-        self.uf_var.set(estado.uf)
-        chave_periodo = (estado.cnpj, estado.competencia)
-        if estado.cadastro:
-            self.cadastro_por_periodo[chave_periodo] = estado.cadastro
-        self.confirmacoes_por_periodo[chave_periodo] = estado.confirmacoes
-        if estado.confirmacoes_bloco_e:
-            self.bloco_e_por_periodo[chave_periodo] = dict(estado.confirmacoes_bloco_e)
-        if estado.confirmacoes_aplicabilidade:
-            self.aplicabilidade_por_periodo[chave_periodo] = dict(estado.confirmacoes_aplicabilidade)
-        if estado.confirmacoes_difal_por_uf:
-            self.difal_por_periodo[chave_periodo] = dict(estado.confirmacoes_difal_por_uf)
-        if estado.correcoes_cde_documentadas.get("itens"):
-            self.correcoes_cde_por_periodo[chave_periodo] = dict(estado.correcoes_cde_documentadas)
-        self.datas_entrada.update(estado.datas_entrada)
-        self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
-        self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
-        self.tipos_item_confirmados.update(estado.tipos_item_confirmados)
-        self.descricoes_unidades_confirmadas.update(estado.descricoes_unidades_confirmadas)
-        self.conferencia_catalogo_olist = dict(estado.conferencia_catalogo_olist)
+        self._aplicar_estado_restaurado(estado)
         if self.previa is not None:
             self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
         self.status_var.set(
