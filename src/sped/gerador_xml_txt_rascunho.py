@@ -369,6 +369,9 @@ def montar_rascunho_txt(preview) -> str:
             "NUM": dados_comp.get("numero", ""),
             "COMPL": dados_comp.get("complemento", ""),
             "BAIRRO": dados_comp.get("bairro", ""),
+            "FONE": dados_comp.get("fone", ""),
+            "FAX": dados_comp.get("fax", ""),
+            "EMAIL": dados_comp.get("email", ""),
         }, _0005, alertas))
     if contador:
         bloco0.append(_linha("0100", contador, _0100, alertas))
