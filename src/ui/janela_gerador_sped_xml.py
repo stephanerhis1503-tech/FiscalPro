@@ -15,6 +15,7 @@ from tkinter import (
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
+from src.sped.gerador_xml_blocos_pva_lote import propor_blocos_auxiliares_pva
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
 )
@@ -170,6 +171,8 @@ class JanelaGeradorSPEDXML(Toplevel):
                    command=self.importar_difal_pva_lote).pack(side=LEFT, padx=(6, 0))
         ttk.Button(comandos_sec, text="5. Cadastro / E116 do PVA",
                    command=self.importar_cadastro_e116_pva_lote).pack(side=LEFT, padx=(6, 0))
+        ttk.Button(comandos_sec, text="6. Blocos G/H/K/1 (PVA)",
+                   command=self.revisar_blocos_pva_lote).pack(side=LEFT, padx=(6, 0))
         ttk.Label(
             comandos_sec, text="TXT do PVA: somente referencia, nunca importacao automatica de tributos."
         ).pack(side=LEFT, padx=(10, 0))
@@ -502,6 +505,80 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.status_var.set(
             "Referencia PVA conferida em modo leitura; nenhum lancamento foi alterado."
         )
+
+    def revisar_blocos_pva_lote(self) -> None:
+        """Registra aplicabilidade revisada com base nos blocos do TXT PVA."""
+        if self.previa is None or self.referencia_pva is None:
+            messagebox.showwarning(
+                "Faltam fontes",
+                "Gere a previa XML e importe o TXT do PVA antes de revisar blocos.",
+                parent=self,
+            )
+            return
+        ref = self.referencia_pva
+        if (self.previa.cnpj, self.previa.competencia, self.previa.uf) != (
+            ref.cnpj, ref.competencia, ref.uf,
+        ):
+            messagebox.showerror(
+                "Referencia divergente",
+                "TXT PVA pertence a outro CNPJ, competencia ou UF.",
+                parent=self,
+            )
+            return
+        situacoes = []
+        for bloco in ("G", "H", "K", "1"):
+            dados = ref.blocos_auxiliares.get(bloco) or {}
+            extras = dados.get("registros_adicionais") or []
+            situacoes.append(
+                f"{bloco}: IND={dados.get('indicador') or '?'}; "
+                f"adicionais={', '.join(extras) if extras else 'nenhum no TXT'}"
+            )
+        texto = (
+            f"CNPJ {ref.cnpj} | {ref.competencia} | {ref.uf}\n\n"
+            + "\n".join(situacoes)
+            + "\n\nO TXT sozinho nao comprova que G/H/K/1 nao tenham "
+            "registros exigiveis. Verifique CIAP, inventario, RCPE, "
+            "registro 1010 e demais obrigacoes para a competencia.\n\n"
+            "Apos conferencia fiscal real, confirma a revisao destes blocos? "
+            "Itens que nao puderem ser comprovados continuarao pendentes."
+        )
+        if not messagebox.askyesno(
+            "Revisar blocos G/H/K/1 do PVA",
+            texto, default="no", icon="warning", parent=self,
+        ):
+            return
+        doc = simpledialog.askstring(
+            "Fundamento dos blocos",
+            "Informe documentos de suporte da revisao de G/H/K/1 "
+            "(nao use somente o TXT PVA como fundamento):",
+            parent=self,
+        )
+        if doc is None:
+            return
+        try:
+            declaracoes = self._declaracoes_aplicabilidade()
+            proposta, resumo = propor_blocos_auxiliares_pva(
+                ref, declaracoes_atuais=declaracoes,
+                referencia_documental=doc,
+                revisao_fiscal_confirmada=True,
+            )
+            declaracoes.update(proposta)
+            self._atualizar_aplicabilidade()
+            self.abas_resultados.select(self.aba_montagem_integrada)
+            self.conferir_montagem_integrada()
+            messagebox.showinfo(
+                "Revisao dos blocos",
+                "Blocos propostos: "
+                + (", ".join(resumo["blocos_propostos"]) or "nenhum")
+                + "\nBlocos que continuam exigindo revisao: "
+                + ("; ".join(resumo["blocos_nao_inferidos"]) or "nenhum")
+                + "\nNao libera transmissao nem supre obrigacoes.",
+                parent=self,
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror(
+                "Revisao de blocos bloqueada", str(exc), parent=self,
+            )
 
     def importar_cadastro_e116_pva_lote(self) -> None:
         """Importacao documental assistida sem sobrescrever cadastro nem E116."""
