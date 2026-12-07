@@ -47,9 +47,14 @@ def _dados():
                 "registro": "D190", "chave": "1"*44,
                 "indice": 0, "campo": "CST_ICMS",
                 "valor_corrigido": "000",
-                "referencia": "CT-e e TXT PVA revisados",
+                "referencia_documental": "CT-e e TXT PVA revisados",
                 "justificativa": "CST de origem conferido",
                 "documentacao_validada": True,
+                "valor_original": "REVISAR_ORIGEM",
+                "contexto": {
+                    "CST_ICMS": "REVISAR_ORIGEM",
+                    "CFOP": "2353", "ALIQ_ICMS": "12.00",
+                },
             }],
         },
     }
