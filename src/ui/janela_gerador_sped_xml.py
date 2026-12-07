@@ -685,6 +685,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         fechamento = preparar_exportacao_integral(self.previa)
         texto_fechamento = formatar_pre_validacao_integral(fechamento)
+        # A montagem integrada e o comparativo devem usar as mesmas
+        # correcoes documentadas; nunca alterar a previa original.
+        memoria_corrigida, diagnostico_correcoes = aplicar_correcoes_cde(
+            _dados(self.previa), self.previa.correcoes_cde_documentadas,
+        )
         if self.referencia_pva is None:
             texto_fechamento = (
                 "TXT CORRIGIDO DO PVA AINDA NAO IMPORTADO NESTA SESSAO.\n"
@@ -700,7 +705,9 @@ class JanelaGeradorSPEDXML(Toplevel):
                         self.referencia_pva, self.previa
                     ) + "\n\n" +
                     formatar_conferencia_e110_d190_pva(
-                        self.referencia_pva, self.previa
+                        self.referencia_pva, self.previa,
+                        previa_corrigida=memoria_corrigida,
+                        resultado_correcoes=diagnostico_correcoes,
                     ) + "\n\n" + texto_fechamento
                 )
             except ValueError:
