@@ -197,8 +197,13 @@ def formatar_painel_difal_nfe(
     cnpj: str,
     competencia: str,
     uf_origem: str = "A CONFERIR",
+    situacao_e300: Mapping[str, object] | None = None,
 ) -> str:
-    """Texto legivel de conferencia, preservado na previa JSON."""
+    """Triagem XML com estado opcional da apuracao E300/E310/E316.
+
+    Sem situacao_e300, preserva o checklist documental antigo; quando
+    recebido, o painel nao pode dizer 'NAO GERADOS' se ha candidatos.
+    """
     itens = sorted(list(triagens), key=lambda x: (str(x["uf_destino"]), str(x["numero"]), str(x["chave"])))
     linhas = [
         "CONFERENCIA DIFAL E FCP - DOCUMENTAL / NAO TRANSMITIR",
@@ -208,7 +213,17 @@ def formatar_painel_difal_nfe(
         f"DIFAL destino informado nos XMLs: R$ {str(resumo['difal_uf_destino_documentado']).replace('.', ',')}",
         f"FCP destino informado nos XMLs: R$ {str(resumo['fcp_uf_destino_documentado']).replace('.', ',')}",
         "VALORES PARCIAIS: campos XML ausentes nao foram estimados nem zerados.",
-        "E300/E310/E316 NAO GERADOS. Recolhimentos e ajustes por UF pendentes.",
+        (
+            "E300/E310/E316: registros ainda pendentes de revisao na sessao."
+            if situacao_e300 is not None and not situacao_e300.get("candidatos_por_uf")
+            else (
+                f"E300/E310/E316: {len(situacao_e300['candidatos_por_uf'])} "
+                f"UF(s) com registros candidatos; "
+                f"{situacao_e300['total_pendencias']} pendencia(s) na conferencia."
+                if situacao_e300 is not None
+                else "E300/E310/E316 NAO GERADOS. Recolhimentos e ajustes por UF pendentes."
+            )
+        ),
         "",
         "POR UF DESTINO:",
     ]
@@ -237,16 +252,28 @@ def formatar_painel_difal_nfe(
             "C101: " + ("CANDIDATO - CONFERIR" if item["c101_candidato"] else "NAO GERADO"),
         ]
         linhas.extend("  - " + str(alerta) for alerta in item["alertas"])
-    linhas += [
-        "",
-        "C101 e E300/E310 serao elaborados somente apos conciliacao e conferencia fiscal.",
-        "ICMS proprio do C190/E110 nao inclui automaticamente os valores de DIFAL/FCP.",
-        "Arquivo TXT definitivo permanece bloqueado para PVA/transmissao.",
-        "",
-        formatar_checklist_e300_e310(
-            preparar_memoria_e300_e310_por_uf(itens, uf_origem=uf_origem),
-        ),
-    ]
+    linhas.append("")
+    if situacao_e300 is None:
+        # A leitura documental standalone permanece igual a versao anterior.
+        linhas += [
+            "C101 e E300/E310 serao elaborados somente apos conciliacao e conferencia fiscal.",
+            "ICMS proprio do C190/E110 nao inclui automaticamente os valores de DIFAL/FCP.",
+            "Arquivo TXT definitivo permanece bloqueado para PVA/transmissao.",
+            "",
+            formatar_checklist_e300_e310(
+                preparar_memoria_e300_e310_por_uf(itens, uf_origem=uf_origem),
+            ),
+        ]
+    else:
+        linhas += [
+            "C101: candidatos da triagem XML; conferir tratamento fiscal no TXT.",
+            "E300/E310/E316: memoria por UF informada pelo usuario; "
+            "o resultado atualizado esta no quadro de apuracao acima.",
+            "A conciliacao de totais NAO certifica pagamentos, creditos nem "
+            "a validacao do novo TXT no PVA.",
+            "ICMS proprio do C190/E110 nao inclui automaticamente DIFAL/FCP.",
+            "Arquivo TXT definitivo permanece bloqueado; NAO TRANSMITIR.",
+        ]
     return "\n".join(linhas)
 
 
