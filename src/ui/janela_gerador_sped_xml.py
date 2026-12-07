@@ -15,6 +15,7 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
+from src.sped.gerador_xml_0005_pva import propor_complemento_0005_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
 from src.sped.gerador_xml_blocos_pva_lote import propor_blocos_auxiliares_pva
@@ -178,6 +179,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_montagem_integrada.pack(side=LEFT, padx=(6, 0))
         ttk.Button(comandos_sec, text="4. Importar DIFAL revisado (lote)",
                    command=self.importar_difal_pva_lote).pack(side=LEFT, padx=(6, 0))
+        ttk.Button(comandos_sec, text="0005 do PVA",
+                   command=self.importar_0005_pva).pack(side=LEFT, padx=(6, 0))
         ttk.Button(comandos_sec, text="5. Cadastro / E116 do PVA",
                    command=self.importar_cadastro_e116_pva_lote).pack(side=LEFT, padx=(6, 0))
         ttk.Button(comandos_sec, text="6. Blocos G/H/K/1 (PVA)",
@@ -587,6 +590,62 @@ class JanelaGeradorSPEDXML(Toplevel):
         except (ValueError, KeyError, TypeError) as exc:
             messagebox.showerror(
                 "Revisao de blocos bloqueada", str(exc), parent=self,
+            )
+
+    def importar_0005_pva(self) -> None:
+        """Restaurar apenas cadastro complementar, com confirmacao documental."""
+        if self.previa is None or self.referencia_pva is None:
+            messagebox.showwarning(
+                "Fontes pendentes",
+                "Gere a previa e selecione o TXT corrigido do PVA pelo botao 2.",
+                parent=self,
+            )
+            return
+        ref = self.referencia_pva
+        chave = (self.previa.cnpj, self.previa.competencia)
+        cadastro = self.cadastro_por_periodo.get(chave)
+        if cadastro is None:
+            messagebox.showerror(
+                "Cadastro EFD ausente",
+                "Recupere o cadastro da empresa pelo botao 5 antes do registro 0005.",
+                parent=self,
+            )
+            return
+        campos = ref.cadastro_0005
+        if not campos:
+            messagebox.showerror(
+                "0005 nao encontrado",
+                "O TXT do PVA selecionado nao contem o registro 0005.",
+                parent=self,
+            )
+            return
+        resumo = "\n".join(
+            f"{rotulo}: {campos.get(rotulo, '') or '(vazio)'}"
+            for rotulo in ("FANTASIA", "CEP", "END", "NUM", "COMPL",
+                           "BAIRRO", "FONE", "FAX", "EMAIL")
+        )
+        if not messagebox.askyesno(
+            "0005 do PVA - conferencia do endereco",
+            f"CNPJ {ref.cnpj} | {ref.competencia} | {ref.uf}\n\n"
+            + resumo
+            + "\n\nOs dados cadastrais acima correspondem ao endereco "
+            "e aos contatos reais do estabelecimento? "
+            "Nenhum campo existente sera sobrescrito.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        try:
+            proposta = propor_complemento_0005_pva(
+                ref, cadastro, conferencia_documental_confirmada=True,
+            )
+            self.cadastro_por_periodo[chave] = proposta
+            self.gerar_previa()
+            self.status_var.set(
+                "Registro 0005 documentado: gere TXT de teste e valide no PVA."
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror(
+                "Importacao 0005 bloqueada", str(exc), parent=self,
             )
 
     def importar_cadastro_e116_pva_lote(self) -> None:
