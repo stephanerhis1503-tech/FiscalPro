@@ -37,6 +37,7 @@ class ReferenciaPVA:
     e116: list[dict[str, str]] = field(default_factory=list)
     cadastro_0000: dict[str, str] = field(default_factory=dict)
     cadastro_0100: dict[str, str] = field(default_factory=dict)
+    cadastro_0005: dict[str, str] = field(default_factory=dict)
     chaves_c100: list[str] = field(default_factory=list)
     chaves_d100: list[str] = field(default_factory=list)
     ufs: dict[str, dict[str, object]] = field(default_factory=dict)
@@ -131,7 +132,16 @@ def ler_referencia_pva(
                 resultado.alertas.append("Registro 1010 duplicado no TXT PVA")
             else:
                 indicadores_1010 = tuple(campos[1:])
-        if codigo == "0100":
+        if codigo == "0005":
+            from src.sped.gerador_xml_txt_rascunho import _0005
+            if resultado.cadastro_0005:
+                resultado.alertas.append("Mais de um registro 0005: conferir cadastro")
+            else:
+                resultado.cadastro_0005 = {
+                    nome: _campo(campos, pos, "0005")
+                    for pos, nome in enumerate(_0005, start=1)
+                }
+        elif codigo == "0100":
             from src.sped.gerador_xml_cadastro import CAMPOS_REGISTRO_0100
             if resultado.cadastro_0100:
                 resultado.alertas.append("Mais de um registro 0100: conferir contabilista")
