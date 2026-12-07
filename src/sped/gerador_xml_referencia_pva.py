@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 
 from src.sped.gerador_xml_e300_e310_e316 import CAMPOS_E310, CAMPOS_E316
+from src.sped.gerador_xml_e111_e116 import CAMPOS_E116
 
 
 ZERO = Decimal("0.00")
@@ -27,6 +28,8 @@ class ReferenciaPVA:
     contagem: dict[str, int]
     e110: dict[str, Decimal] | None = None
     e116: list[dict[str, str]] = field(default_factory=list)
+    chaves_c100: list[str] = field(default_factory=list)
+    chaves_d100: list[str] = field(default_factory=list)
     ufs: dict[str, dict[str, object]] = field(default_factory=dict)
     alertas: list[str] = field(default_factory=list)
 
@@ -98,7 +101,17 @@ def ler_referencia_pva(
         campos = linha.split("|")[1:-1]
         codigo = campos[0]
         registros[codigo] += 1
-        if codigo == "E110":
+        if codigo == "C100":
+            # Campo 09 do registro (incluindo REG): chave NF-e do C100.
+            chave = _campo(campos, 8, "C100")
+            if re.fullmatch(r"\d{44}", chave):
+                resultado.chaves_c100.append(chave)
+        elif codigo == "D100":
+            # Campo 10 do registro (incluindo REG): chave CT-e do D100.
+            chave = _campo(campos, 9, "D100")
+            if re.fullmatch(r"\d{44}", chave):
+                resultado.chaves_d100.append(chave)
+        elif codigo == "E110":
             if resultado.e110 is not None:
                 resultado.alertas.append("Mais de um E110: conferir periodos separadamente")
             resultado.e110 = {
@@ -113,6 +126,10 @@ def ler_referencia_pva(
                 "vencimento": _campo(campos, 3, "E116"),
                 "cod_rec": _campo(campos, 4, "E116"),
                 "mes_ref": _campo(campos, 9, "E116"),
+                "campos": {
+                    nome: _campo(campos, indice, "E116")
+                    for indice, nome in enumerate(CAMPOS_E116, start=1)
+                },
             })
         elif codigo == "E300":
             uf_atual = _campo(campos, 1, "E300")
@@ -150,6 +167,9 @@ def ler_referencia_pva(
                     for posicao, nome in enumerate(CAMPOS_E316, start=1)
                 },
             })
+    for tipo, chaves in (("C100", resultado.chaves_c100), ("D100", resultado.chaves_d100)):
+        if len(set(chaves)) != len(chaves):
+            resultado.alertas.append(f"{tipo}: chave de documento duplicada no TXT PVA")
     resultado.contagem = dict(registros)
     if _campo(linhas[-1].split("|")[1:-1], 0, "final") != "9999":
         resultado.alertas.append("Registro 9999 nao encontrado no fim do arquivo")
@@ -274,6 +294,49 @@ def formatar_conferencia_previa_x_pva(referencia: ReferenciaPVA, previa: object)
                 "E110 do TXT nao foi restaurado na sessao; "
                 "nao apropriar o credito do CT-e automaticamente."
             )
+    # A coincidencia de quantidade nao comprova coincidencia de chaves.
+    def _chaves_xml(registros: object, nome_reg: str, campo_chave: str) -> set[str]:
+        chaves: set[str] = set()
+        for item in registros or []:
+            if isinstance(item, dict):
+                chave = item.get("chave") or (item.get(nome_reg) or {}).get(campo_chave)
+            else:
+                chave = getattr(item, "chave", None)
+                if not chave:
+                    principal = getattr(item, nome_reg, {}) or {}
+                    chave = principal.get(campo_chave) if isinstance(principal, dict) else ""
+            if isinstance(chave, str) and re.fullmatch(r"\d{44}", chave):
+                chaves.add(chave)
+        return chaves
+
+    for tipo, campo_reg, campo_chave, referencia_chaves, regs in (
+        ("C100", "c100", "CHV_NFE", referencia.chaves_c100,
+         getattr(previa, "documentos", [])),
+        ("D100", "d100", "CHV_CTE", referencia.chaves_d100,
+         getattr(previa, "transportes_d100", [])),
+    ):
+        origem = _chaves_xml(regs, campo_reg, campo_chave)
+        destino = set(referencia_chaves)
+        if origem and destino:
+            so_pva = sorted(destino - origem)
+            so_xml = sorted(origem - destino)
+            texto.append(
+                f"CHAVES {tipo}: {len(origem & destino)} coincidentes; "
+                f"{len(so_pva)} so no PVA; {len(so_xml)} so nos XMLs."
+            )
+            if so_pva:
+                texto.append(
+                    "  Apenas PVA: " + ", ".join(so_pva[:5])
+                    + (" ..." if len(so_pva) > 5 else "")
+                )
+            if so_xml:
+                texto.append(
+                    "  Apenas XML: " + ", ".join(so_xml[:5])
+                    + (" ..." if len(so_xml) > 5 else "")
+                )
+        else:
+            texto.append(f"CHAVES {tipo}: faltam chaves para cruzamento completo.")
+
     texto.extend([
         f"E116: {len(referencia.e116)} obrigacao(oes) no PVA; "
         f"{e116_sessao} na sessao do Gerador.",
