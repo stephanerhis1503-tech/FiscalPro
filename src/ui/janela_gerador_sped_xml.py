@@ -2610,6 +2610,32 @@ class JanelaGeradorSPEDXML(Toplevel):
                 parent=self,
             )
             return
+        # O PVA rejeita 0000.COD_FIN vazio antes da validacao.
+        # Confirmar a finalidade apenas quando o usuario conhece a situacao
+        # do mesmo CNPJ e periodo; NUNCA presumir retificacao ou original.
+        try:
+            from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
+            finalidade = obter_cod_fin_efd_confirmado(
+                self.previa.confirmacoes_apuracao,
+                cnpj=self.previa.cnpj,
+                competencia=self.previa.competencia,
+            )
+        except ValueError as exc:
+            messagebox.showerror("COD_FIN invalido", str(exc), parent=self)
+            return
+        if not finalidade:
+            messagebox.showwarning(
+                "Falta finalidade da EFD (COD_FIN)",
+                "O PVA rejeitou o registro 0000 porque COD_FIN estava vazio.\n\n"
+                "Em Ferramentas e correcoes, use "
+                "'Confirmar finalidade 0000 (original)' somente se nao houve "
+                "EFD recepcionada para este mesmo CNPJ e competencia.\n\n"
+                "Se ja houve EFD recepcionada neste periodo, o arquivo sera "
+                "substituto (COD_FIN=1) e requer conferencia especifica.\n"
+                "Nenhum valor foi assumido automaticamente.",
+                parent=self,
+            )
+            return
         if not messagebox.askyesno(
             "TXT de TESTE para PVA - NAO TRANSMITIR",
             "Este TXT contem os blocos e totalizadores 0 a 9, mas AINDA "
