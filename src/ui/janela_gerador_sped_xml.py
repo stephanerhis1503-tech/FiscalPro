@@ -407,6 +407,7 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         aba_montagem = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_montagem, text="Montagem integrada")
+        self.aba_montagem_integrada = aba_montagem
         self.txt_montagem_integrada = Text(aba_montagem, wrap="word", font=("Consolas", 10))
         barra_montagem = ttk.Scrollbar(aba_montagem, command=self.txt_montagem_integrada.yview)
         self.txt_montagem_integrada.configure(yscrollcommand=barra_montagem.set)
@@ -581,6 +582,8 @@ class JanelaGeradorSPEDXML(Toplevel):
 
     def conferir_montagem_integrada(self) -> None:
         """Executa diagnostico integrado, sem criar arquivo de transmissao."""
+        # Exibe sempre o resultado do botao na aba correta, sem exigir busca manual.
+        self.abas_resultados.select(self.aba_montagem_integrada)
         if self.previa is None:
             messagebox.showwarning("Sem previa", "Gere a previa antes da montagem integrada.", parent=self)
             return
@@ -592,7 +595,15 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         fechamento = preparar_exportacao_integral(self.previa)
         texto_fechamento = formatar_pre_validacao_integral(fechamento)
-        if self.referencia_pva is not None:
+        if self.referencia_pva is None:
+            texto_fechamento = (
+                "TXT CORRIGIDO DO PVA AINDA NAO IMPORTADO NESTA SESSAO.\n"
+                "Clique em '2. Conferir TXT corrigido no PVA', selecione o "
+                "TXT validado e depois clique novamente em 'Conferir fechamento'.\n"
+                "As pendencias abaixo sao da previa XML, nao sao erros do PVA.\n\n"
+                + texto_fechamento
+            )
+        else:
             try:
                 texto_fechamento = (
                     formatar_conferencia_previa_x_pva(
