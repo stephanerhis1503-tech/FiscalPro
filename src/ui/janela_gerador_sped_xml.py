@@ -1125,11 +1125,12 @@ class JanelaGeradorSPEDXML(Toplevel):
             },
         }
         self._set_texto_difal(
+            formatar_painel_e300(resultado) + "\n\n" +
             formatar_painel_difal_nfe(
                 self.previa.triagem_difal_nfe, self.previa.resumo_difal_nfe,
                 cnpj=self.previa.cnpj, competencia=self.previa.competencia,
-                uf_origem=self.previa.uf,
-            ) + "\n\n" + formatar_painel_e300(resultado)
+                uf_origem=self.previa.uf, situacao_e300=resultado,
+            )
         )
 
     def _selecionar_uf_difal(self) -> tuple[dict[str, object], str]:
