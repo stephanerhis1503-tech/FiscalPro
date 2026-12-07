@@ -13,6 +13,8 @@ import re
 
 from src.sped.gerador_xml_e300_e310_e316 import CAMPOS_E310, CAMPOS_E316
 from src.sped.gerador_xml_e111_e116 import CAMPOS_E116
+from src.sped.gerador_xml_bloco_e import CAMPOS_E110_SAIDA
+from src.sped.gerador_xml_txt_rascunho import _D190, _D100
 
 
 ZERO = Decimal("0.00")
@@ -27,6 +29,9 @@ class ReferenciaPVA:
     total_linhas: int
     contagem: dict[str, int]
     e110: dict[str, Decimal] | None = None
+    e110_campos: dict[str, str] = field(default_factory=dict)
+    d190_por_chave: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    d100_por_chave: dict[str, dict[str, str]] = field(default_factory=dict)
     e116: list[dict[str, str]] = field(default_factory=list)
     cadastro_0000: dict[str, str] = field(default_factory=dict)
     cadastro_0100: dict[str, str] = field(default_factory=dict)
@@ -104,6 +109,7 @@ def ler_referencia_pva(
         "IND_ATIV": _campo(cabecalho, 14, "0000"),
     }
     uf_atual = ""
+    cte_atual = ""
     for numero, linha in enumerate(linhas, 1):
         if not linha.startswith("|") or not linha.endswith("|"):
             raise ValueError(f"Linha {numero}: delimitadores EFD invalidos")
@@ -129,11 +135,30 @@ def ler_referencia_pva(
         elif codigo == "D100":
             # Campo 10 do registro (incluindo REG): chave CT-e do D100.
             chave = _campo(campos, 9, "D100")
-            if re.fullmatch(r"\d{44}", chave):
-                resultado.chaves_d100.append(chave)
+            cte_atual = chave if re.fullmatch(r"\d{44}", chave) else ""
+            if cte_atual:
+                resultado.chaves_d100.append(cte_atual)
+                resultado.d100_por_chave[cte_atual] = {
+                    nome: _campo(campos, pos, "D100")
+                    for pos, nome in enumerate(_D100, start=1)
+                }
+        elif codigo == "D190":
+            if not cte_atual:
+                resultado.alertas.append(
+                    f"Linha {numero}: D190 sem chave D100 anterior"
+                )
+            else:
+                resultado.d190_por_chave.setdefault(cte_atual, []).append({
+                    nome: _campo(campos, pos, "D190")
+                    for pos, nome in enumerate(_D190, start=1)
+                })
         elif codigo == "E110":
             if resultado.e110 is not None:
                 resultado.alertas.append("Mais de um E110: conferir periodos separadamente")
+            resultado.e110_campos = {
+                nome: _campo(campos, pos, "E110")
+                for pos, nome in enumerate(CAMPOS_E110_SAIDA, start=1)
+            }
             resultado.e110 = {
                 "debitos": _valor(campos, 1, "E110"),
                 "creditos": _valor(campos, 5, "E110"),
