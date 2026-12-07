@@ -90,6 +90,12 @@ def test_exportacao_pva_teste_possui_apenas_registros_e_bloco9(tmp_path: Path):
         "origem_cod_fin_efd": "DECLARADO_PELO_USUARIO",
         "efd_anterior_recepcionada": False,
     }
+    p["cadastro_preliminar"]["dados_complementares"] = {
+        "nome_fantasia": "EMPRESA TESTE",
+        "cep": "01001000", "logradouro": "RUA TESTE",
+        "numero": "12", "bairro": "CENTRO",
+        "fone": "", "fax": "", "email": "",
+    }
     arquivo = tmp_path / "TESTE_PVA_NAO_TRANSMITIR_68119724000273_11-2026.txt"
     salvo, apontamentos = salvar_txt_teste_pva(p, arquivo)
     assert salvo == arquivo
@@ -100,6 +106,7 @@ def test_exportacao_pva_teste_possui_apenas_registros_e_bloco9(tmp_path: Path):
     linhas = conteudo.decode("iso-8859-1").splitlines()
     assert linhas[0].startswith("|0000|")
     assert linhas[0].split("|")[3] == "0"
+    assert sum(linha.startswith("|0005|") for linha in linhas) == 1
     assert linhas[-1].startswith("|9999|")
     assert all(x.startswith("|") and x.endswith("|") for x in linhas)
     assert diagnosticar_estrutura_efd(linhas)["total_achados"] == 0
@@ -149,5 +156,22 @@ def test_txt_pva_rejeita_cod_fin_divergente_ou_fora_periodo(tmp_path: Path):
     }
     caminho = tmp_path / "TESTE_PVA_NAO_TRANSMITIR_COD_FIN_INVALIDO.txt"
     with pytest.raises(ValueError, match="outro CNPJ ou competencia"):
+        salvar_txt_teste_pva(p, caminho)
+    assert not caminho.exists()
+
+
+def test_txt_teste_sem_0005_nao_grava_arquivo(tmp_path: Path):
+    from src.sped.gerador_xml_exportacao_integral import salvar_txt_teste_pva
+    p = declaracoes(previa())
+    p["confirmacoes_apuracao"] = {
+        "cnpj_empresa": p["cnpj"],
+        "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO",
+        "cod_fin_efd": "0",
+        "origem_cod_fin_efd": "DECLARADO_PELO_USUARIO",
+        "efd_anterior_recepcionada": False,
+    }
+    caminho = tmp_path / "TESTE_PVA_NAO_TRANSMITIR_SEM_0005.txt"
+    with pytest.raises(ValueError, match="Registro 0005 obrigatorio"):
         salvar_txt_teste_pva(p, caminho)
     assert not caminho.exists()
