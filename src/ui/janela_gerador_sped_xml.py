@@ -13,6 +13,7 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
+from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
 )
@@ -278,6 +279,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
         ttk.Button(acoes_cde, text="CST 000 nos CT-e (confirmar lote)", command=self.confirmar_cst_d190_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_cde, text="Calcular BC/ICMS D190 (lote)", command=self.calcular_d190_lote).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_cde, text="Importar D190 do PVA (lote)",
+                   command=self.importar_d190_pva_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_cde, text="Retirar ultima correcao C/D", command=self.retirar_correcao_cde).pack(side=LEFT, padx=(7, 0))
 
         ttk.Button(
@@ -1007,6 +1010,68 @@ class JanelaGeradorSPEDXML(Toplevel):
             )
         except ValueError as exc:
             messagebox.showerror("Calculo D190 nao aplicado", str(exc), parent=self)
+
+    def importar_d190_pva_lote(self) -> None:
+        """Registra correcoes documentais por chave; nao reconhece credito."""
+        if self.previa is None or self.referencia_pva is None:
+            messagebox.showwarning(
+                "Faltam fontes", "Gere a previa XML e carregue o TXT corrigido do PVA.",
+                parent=self,
+            )
+            return
+        ref = self.referencia_pva
+        resumo = [
+            f"CNPJ {ref.cnpj} | {ref.competencia} | {ref.uf}",
+            f"CT-e D100: {len(ref.chaves_d100)}",
+            f"Grupos D190: {sum(len(g) for g in ref.d190_por_chave.values())}",
+            "Nenhum credito sera apropriado no E110.",
+            "Dados ja preenchidos nao serao substituidos.",
+            "Confirme somente se o enquadramento fiscal do tomador, o CST,",
+            "a base integral, a aliquota e o ICMS de TODOS os CT-e foram",
+            "conferidos com os respectivos XMLs e documentos fiscais.",
+        ]
+        if not messagebox.askyesno(
+            "D190 em lote - revisao fiscal",
+            "\n".join(resumo) + "\n\nConfirma a revisao documental?",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        referencia = simpledialog.askstring(
+            "Suporte documental D190",
+            "Informe a referencia fiscal dos XMLs/CT-e e do TXT PVA conferidos:",
+            parent=self,
+        )
+        if referencia is None:
+            return
+        try:
+            declaracoes = self._declaracoes_cde()
+            proposta, resultado = preparar_correcoes_d190_pva(
+                ref, _dados(self.previa),
+                declaracoes_atuais=declaracoes,
+                referencia_documental=referencia,
+                conferencia_fiscal_confirmada=True,
+            )
+            if not resultado["campos_novos"]:
+                messagebox.showinfo(
+                    "D190 ja conferido",
+                    "Nenhum novo campo necessario; as correcoes ja estao na sessao.",
+                    parent=self,
+                )
+                return
+            # Persistir lote completo somente apos validar todas as chaves.
+            declaracoes.update(proposta)
+            self._atualizar_auditoria_cde()
+            self.status_var.set(
+                f"D190: {resultado['ctes_conferidos']} CT-e conferidos; "
+                f"{resultado['campos_novos']} campos documentados. "
+                "E110 e credito continuam pendentes."
+            )
+            self.abas_resultados.select(self.aba_montagem_integrada)
+            self.conferir_montagem_integrada()
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror(
+                "Lote D190 nao aplicado", str(exc), parent=self,
+            )
 
     def retirar_correcao_cde(self) -> None:
         try:
