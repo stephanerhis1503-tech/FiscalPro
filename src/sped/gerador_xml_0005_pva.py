@@ -25,13 +25,27 @@ def validar_0005_complementar(dados: object) -> list[str]:
     if not isinstance(dados, dict):
         return ["dados complementares nao informados"]
     faltantes: list[str] = []
-    for campo in ("nome_fantasia", "cep", "logradouro", "numero", "bairro"):
+    for campo in ("nome_fantasia", "cep", "logradouro", "bairro"):
         if not str(dados.get(campo) or "").strip():
             faltantes.append(campo)
     cep = str(dados.get("cep") or "").strip()
     if cep and not re.fullmatch(r"\d{8}", cep):
         faltantes.append("cep: informar 8 digitos")
-    if any("|" in str(v) or "\r" in str(v) or "\n" in str(v)
+    limites = {
+        "nome_fantasia": 60, "logradouro": 60, "numero": 10,
+        "complemento": 60, "bairro": 60, "fone": 11, "fax": 11,
+    }
+    for campo, limite in limites.items():
+        if len(str(dados.get(campo) or "")) > limite:
+            faltantes.append(f"{campo}: excede {limite} caracteres")
+    for campo in ("fone", "fax"):
+        valor = str(dados.get(campo) or "")
+        if valor and not re.fullmatch(r"\\d{10,11}", valor):
+            faltantes.append(f"{campo}: informar DDD e telefone numericos")
+    email = str(dados.get("email") or "").strip()
+    if email and not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+        faltantes.append("email invalido")
+    if any("|" in str(v) or "\\r" in str(v) or "\\n" in str(v)
            for v in dados.values()):
         faltantes.append("campos com delimitadores invalidos")
     return faltantes
