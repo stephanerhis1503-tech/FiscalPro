@@ -77,7 +77,7 @@ def test_importa_difal_conferido_uma_vez_sem_alterar_origem():
     assert mg["e310"]["IND_MOV_FCP_DIFAL"] == "1"
     assert len(mg["e316"]) == 2
     assert [x["DT_VCTO"] for x in mg["e316"]] == ["02122026", "07122026"]
-    assert sum(Decimal(x["VL_OR"].replace(",", ".")) for x in mg["e316"]) == 15.60
+    assert sum(Decimal(x["VL_OR"].replace(",", ".")) for x in mg["e316"]) == Decimal("15.60")
     assert atual == antes
     assert pva == pva_antes
 
