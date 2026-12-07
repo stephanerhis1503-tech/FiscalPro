@@ -526,6 +526,13 @@ class JanelaGeradorSPEDXML(Toplevel):
                 parent=self,
             )
             return
+        if ref.e110 is None:
+            messagebox.showerror(
+                "E110 ausente",
+                "TXT do PVA sem apuracao E110: nao e possivel conciliar o E116.",
+                parent=self,
+            )
+            return
         if not messagebox.askyesno(
             "Cadastro e E116 - conferencia documental",
             f"CNPJ {ref.cnpj} | {ref.competencia} | {ref.uf}\n\n"
