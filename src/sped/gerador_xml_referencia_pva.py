@@ -11,6 +11,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
 
+from src.sped.gerador_xml_e300_e310_e316 import CAMPOS_E310, CAMPOS_E316
+
 
 ZERO = Decimal("0.00")
 MAX_BYTES = 25 * 1024 * 1024
@@ -125,6 +127,14 @@ def ler_referencia_pva(
                 "indicador": indicador,
                 "debitos": _valor(campos, 3, "E310"),
                 "a_recolher": sum((_valor(campos, i, "E310") for i in (9, 11, 19, 21)), ZERO),
+                # Campos integrais do TXT; NENHUM valor e inferido do XML.
+                "campos": {
+                    "IND_MOV_FCP_DIFAL": indicador,
+                    **{
+                        nome: _campo(campos, posicao, "E310")
+                        for posicao, nome in enumerate(CAMPOS_E310, start=2)
+                    },
+                },
             })
         elif codigo == "E316":
             if not uf_atual:
@@ -135,6 +145,10 @@ def ler_referencia_pva(
                 "vencimento": _campo(campos, 3, "E316"),
                 "cod_rec": _campo(campos, 4, "E316"),
                 "mes_ref": _campo(campos, 9, "E316"),
+                "campos": {
+                    nome: _campo(campos, posicao, "E316")
+                    for posicao, nome in enumerate(CAMPOS_E316, start=1)
+                },
             })
     resultado.contagem = dict(registros)
     if _campo(linhas[-1].split("|")[1:-1], 0, "final") != "9999":
