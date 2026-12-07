@@ -40,12 +40,12 @@ def validar_0005_complementar(dados: object) -> list[str]:
             faltantes.append(f"{campo}: excede {limite} caracteres")
     for campo in ("fone", "fax"):
         valor = str(dados.get(campo) or "")
-        if valor and not re.fullmatch(r"\\d{10,11}", valor):
+        if valor and not re.fullmatch(r"\d{10,11}", valor):
             faltantes.append(f"{campo}: informar DDD e telefone numericos")
     email = str(dados.get("email") or "").strip()
-    if email and not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         faltantes.append("email invalido")
-    if any("|" in str(v) or "\\r" in str(v) or "\\n" in str(v)
+    if any("|" in str(v) or "\r" in str(v) or "\n" in str(v)
            for v in dados.values()):
         faltantes.append("campos com delimitadores invalidos")
     return faltantes
