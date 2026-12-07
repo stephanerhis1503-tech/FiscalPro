@@ -17,7 +17,7 @@ def _dados():
     pais = {}
     chaves = []
     for indice, aliquota in enumerate(("12.00", "7.00")):
-        chave = "3526110300733100740557001" + str(indice).zfill(18)
+        chave = "3526110300733100740557001" + str(indice).zfill(19)
         valor = Decimal("26.05")
         imposto = (valor * Decimal(aliquota) / 100).quantize(Decimal("0.01"))
         docs.append({
