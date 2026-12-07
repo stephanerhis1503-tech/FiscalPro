@@ -1,5 +1,6 @@
 """Regressoes do leitor documental PVA: dados totalmente sinteticos."""
 from pathlib import Path
+from decimal import Decimal
 
 import pytest
 
@@ -35,6 +36,7 @@ def _modelo(tmp_path: Path) -> Path:
     }, 10)
     e300 = _linha("E300", {1: "MG", 2: "01112026", 3: "30112026"}, 4)
     e310 = _linha("E310", {
+        **{i: "0" for i in range(2, 22)},
         1: "0", 3: "15,60", 7: "15,60", 9: "15,60"
     }, 22)
     e316a = _linha("E316", {
@@ -58,9 +60,9 @@ def test_referencia_pva_conciliacao_e_aviso_sem_mutacao(tmp_path):
         arquivo, cnpj_esperado="00000000000000",
         competencia_esperada="11/2026", uf_esperada="SP",
     )
-    assert referencia.e110["creditos"] == 26.86
+    assert referencia.e110["creditos"] == Decimal("26.86")
     assert len(referencia.ufs["MG"]["e316"]) == 2
-    assert referencia.ufs["MG"]["e310"][0]["a_recolher"] == 15.60
+    assert referencia.ufs["MG"]["e310"][0]["a_recolher"] == Decimal("15.60")
     assert any("IND_MOV=0" in alerta for alerta in referencia.alertas)
     texto = formatar_referencia_pva(referencia)
     assert "Diferenca R$ 0,00" in texto
