@@ -33,6 +33,7 @@ class ReferenciaPVA:
     e110_campos: dict[str, str] = field(default_factory=dict)
     d190_por_chave: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     d100_por_chave: dict[str, dict[str, str]] = field(default_factory=dict)
+    blocos_auxiliares: dict[str, dict[str, object]] = field(default_factory=dict)
     e116: list[dict[str, str]] = field(default_factory=list)
     cadastro_0000: dict[str, str] = field(default_factory=dict)
     cadastro_0100: dict[str, str] = field(default_factory=dict)
@@ -111,12 +112,25 @@ def ler_referencia_pva(
     }
     uf_atual = ""
     cte_atual = ""
+    aberturas_auxiliares: dict[str, str] = {}
+    indicadores_1010: tuple[str, ...] | None = None
     for numero, linha in enumerate(linhas, 1):
         if not linha.startswith("|") or not linha.endswith("|"):
             raise ValueError(f"Linha {numero}: delimitadores EFD invalidos")
         campos = linha.split("|")[1:-1]
         codigo = campos[0]
         registros[codigo] += 1
+        if codigo in {"G001", "H001", "K001", "1001"}:
+            bloco_aux = "1" if codigo == "1001" else codigo[0]
+            if bloco_aux in aberturas_auxiliares:
+                resultado.alertas.append(f"Bloco {bloco_aux}: abertura duplicada")
+            else:
+                aberturas_auxiliares[bloco_aux] = _campo(campos, 1, codigo)
+        if codigo == "1010":
+            if indicadores_1010 is not None:
+                resultado.alertas.append("Registro 1010 duplicado no TXT PVA")
+            else:
+                indicadores_1010 = tuple(campos[1:])
         if codigo == "0100":
             from src.sped.gerador_xml_cadastro import CAMPOS_REGISTRO_0100
             if resultado.cadastro_0100:
@@ -216,6 +230,26 @@ def ler_referencia_pva(
     for tipo, chaves in (("C100", resultado.chaves_c100), ("D100", resultado.chaves_d100)):
         if len(set(chaves)) != len(chaves):
             resultado.alertas.append(f"{tipo}: chave de documento duplicada no TXT PVA")
+    # Resumo dos blocos G/H/K/1: somente evidencia de estrutura no TXT.
+    # A ausencia de registro NO PVA nao prova ausencia de obrigacao fiscal.
+    for bloco_aux, abertura, fechamento, permitidos in (
+        ("G", "G001", "G990", {"G001", "G990"}),
+        ("H", "H001", "H990", {"H001", "H990"}),
+        ("K", "K001", "K990", {"K001", "K990"}),
+        ("1", "1001", "1990", {"1001", "1010", "1990"}),
+    ):
+        extras = sorted(
+            codigo for codigo in registros
+            if codigo.startswith(bloco_aux) and codigo not in permitidos
+        )
+        resultado.blocos_auxiliares[bloco_aux] = {
+            "indicador": aberturas_auxiliares.get(bloco_aux, ""),
+            "aberturas": registros[abertura],
+            "encerramentos": registros[fechamento],
+            "registros_adicionais": extras,
+            "indicadores_1010": list(indicadores_1010 or [])
+            if bloco_aux == "1" else [],
+        }
     resultado.contagem = dict(registros)
     if _campo(linhas[-1].split("|")[1:-1], 0, "final") != "9999":
         resultado.alertas.append("Registro 9999 nao encontrado no fim do arquivo")
