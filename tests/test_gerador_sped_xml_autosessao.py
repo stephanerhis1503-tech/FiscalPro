@@ -49,6 +49,7 @@ def _dados():
                 "valor_corrigido": "000",
                 "referencia": "CT-e e TXT PVA revisados",
                 "justificativa": "CST de origem conferido",
+                "documentacao_validada": True,
             }],
         },
     }
