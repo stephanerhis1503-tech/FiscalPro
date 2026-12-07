@@ -398,3 +398,99 @@ def formatar_conferencia_previa_x_pva(referencia: ReferenciaPVA, previa: object)
         "Nao usar o TXT de referencia como atalho para validar credito ou transmitir.",
     ])
     return "\n".join(texto)
+
+
+def formatar_conferencia_e110_d190_pva(
+    referencia: ReferenciaPVA, previa: object,
+) -> str:
+    """Confronta campos escritos no PVA com os candidatos, sem mudar memoria."""
+    identidade = (
+        getattr(previa, "cnpj", None), getattr(previa, "competencia", None),
+        getattr(previa, "uf", None),
+    )
+    if identidade != (referencia.cnpj, referencia.competencia, referencia.uf):
+        raise ValueError("PVA e previa XML sao de empresas ou periodos distintos")
+    linhas = [
+        "DETALHE E110 E D190 - PVA x XML (LEITURA; NAO TRANSMITIR)",
+        f"CNPJ {referencia.cnpj} | {referencia.competencia} | {referencia.uf}",
+    ]
+    if referencia.e110_campos:
+        campos = referencia.e110_campos
+        linhas.append(
+            f"E110: {len(campos)} campos lidos do PVA; "
+            "NENHUM credito importado automaticamente"
+        )
+        for nome in CAMPOS_E110_SAIDA:
+            linhas.append(f"  {nome}: {campos.get(nome) or 'AUSENTE'}")
+    else:
+        linhas.append("E110: registro integral nao encontrado no TXT PVA")
+    transportes = getattr(previa, "transportes_d100", []) or []
+    de_xml: dict[str, object] = {}
+    for item in transportes:
+        chave = getattr(item, "chave", "") or (getattr(item, "d100", {}) or {}).get("CHV_CTE", "")
+        if chave:
+            de_xml[str(chave)] = item
+    nao_encontrados = sorted(set(referencia.d190_por_chave) - set(de_xml))
+    linhas += [
+        "",
+        f"D190: {sum(len(g) for g in referencia.d190_por_chave.values())} "
+        "grupos no PVA, vinculados por CHV_CTE",
+    ]
+    if nao_encontrados:
+        linhas.append(f"CHAVES D190 sem CT-e XML: {len(nao_encontrados)}")
+    conferidos = 0
+    revisar = 0
+    for chave, grupos in sorted(referencia.d190_por_chave.items()):
+        doc = de_xml.get(chave)
+        if doc is None:
+            continue
+        cands = getattr(doc, "d190", []) or []
+        if len(grupos) != len(cands):
+            linhas.append(
+                f"CT-e {chave}: PVA com {len(grupos)} D190, "
+                f"XML com {len(cands)} grupo(s) candidato(s)"
+            )
+            revisar += 1
+            continue
+        for pos, (pva, xml) in enumerate(zip(grupos, cands), start=1):
+            alterados: list[str] = []
+            campos = (
+                "CST_ICMS", "CFOP", "ALIQ_ICMS", "VL_OPR",
+                "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC",
+            )
+            for campo in campos:
+                valor_xml = str(xml.get(campo, "") or "").strip()
+                valor_pva = str(pva.get(campo, "") or "").strip()
+                if valor_xml.startswith(("REVISAR", "PENDENTE", "NAO_CLASSIFICADO")):
+                    valor_xml = ""
+                try:
+                    if campo in ("ALIQ_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC"):
+                        igual = (
+                            bool(valor_xml) and bool(valor_pva)
+                            and Decimal(valor_xml.replace(",", ".")) ==
+                            Decimal(valor_pva.replace(",", "."))
+                        )
+                    else:
+                        igual = valor_xml == valor_pva and bool(valor_pva)
+                except InvalidOperation:
+                    igual = False
+                if not igual:
+                    alterados.append(
+                        f"{campo}: XML={valor_xml or 'AUSENTE'} / "
+                        f"PVA={valor_pva or 'AUSENTE'}"
+                    )
+            if alterados:
+                revisar += 1
+                linhas.append(f"CT-e {chave} | D190 {pos}: {len(alterados)} campo(s) distintos")
+                linhas.extend("  " + campo for campo in alterados)
+            else:
+                conferidos += 1
+    linhas += [
+        f"D190 sem diferencas nos campos comparados: {conferidos}",
+        f"D190/grupos com diferencas a revisar: {revisar}",
+        "Diferença de campo nao demonstra direito a credito; "
+        "conferir CT-e, tomador, CFOP, tributacao e comprovantes.",
+        "E110 de referencia nao preenche memoria, saldos anteriores ou "
+        "credito condicionado. TXT de teste permanece bloqueado.",
+    ]
+    return "\n".join(linhas)
