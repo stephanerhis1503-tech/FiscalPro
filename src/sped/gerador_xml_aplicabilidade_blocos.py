@@ -232,6 +232,55 @@ def preparar_revisao_blocos_lote(
     return candidato
 
 
+
+def preparar_indicadores_1010(
+    declaracoes: Mapping[str, object],
+    indicadores: Mapping[str, str],
+    *,
+    referencia: str,
+    conferencia_confirmada: bool = False,
+) -> dict[str, object]:
+    """Registra as 13 respostas documentadas sem alterar a situacao do bloco 1.
+
+    Nao inventa registros adicionais nem substitui a conferencia da UF.
+    """
+    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+
+    if conferencia_confirmada is not True:
+        raise ValueError("Confirme a revisao documental dos 13 indicadores.")
+    if not isinstance(indicadores, Mapping) or set(indicadores) != set(CAMPOS_1010):
+        raise ValueError("O registro 1010 exige os 13 indicadores, sem omissoes.")
+    if any(indicadores[campo] not in ("S", "N") for campo in CAMPOS_1010):
+        raise ValueError("Cada indicador 1010 deve ser S ou N.")
+    if not isinstance(referencia, str) or not 8 <= len(referencia.strip()) <= 200:
+        raise ValueError("Informe referencia documental de 8 a 200 caracteres.")
+    if any(ord(c) < 32 or c in "|<>" for c in referencia):
+        raise ValueError("Referencia documental invalida.")
+    cnpj = str(declaracoes.get("cnpj_empresa") or "")
+    competencia = str(declaracoes.get("competencia") or "")
+    uf = str(declaracoes.get("uf") or "")
+    analisar_aplicabilidade_blocos(
+        cnpj=cnpj, competencia=competencia, uf=uf, declaracoes=declaracoes,
+    )
+    atuais = declaracoes.get("blocos") or {}
+    anterior = atuais.get("1")
+    if not isinstance(anterior, Mapping) or anterior.get("revisado") is not True:
+        raise ValueError("Revise primeiro a aplicabilidade do Bloco 1.")
+    novo_bloco = {
+        **anterior,
+        "referencia": referencia.strip(),
+        "indicadores_1010": {campo: indicadores[campo] for campo in CAMPOS_1010},
+    }
+    candidato = {
+        **declaracoes,
+        "blocos": {**atuais, "1": novo_bloco},
+    }
+    analisar_aplicabilidade_blocos(
+        cnpj=cnpj, competencia=competencia, uf=uf, declaracoes=candidato,
+    )
+    return candidato
+
+
 def formatar_painel_aplicabilidade(resultado: Mapping[str, object]) -> str:
     linhas = [
         "APLICABILIDADE B/G/H/K/1 - REVISAO ASSISTIDA / NAO TRANSMITIR",
