@@ -33,7 +33,6 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
         for doc in (dados.get("documentos") or [])
         if str((doc.get("c100") or {}).get("COD_MOD") or "") == "55"
         and str((doc.get("c100") or {}).get("IND_EMIT") or "") == "0"
-        and str((doc.get("c100") or {}).get("IND_OPER") or "") == "1"
     )
     bloqueios: list[dict[str, str]] = []
     vistos: set[tuple[str, str]] = set()
