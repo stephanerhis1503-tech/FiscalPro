@@ -55,3 +55,39 @@ def test_triagem_sem_resumo_cte_nao_mostra_zero():
     triagem = triagem_prioritaria_efd(p, painel)
     assert triagem["ctes_no_lote"] == 1
     assert triagem["operacoes_lote"]["nfe_saida_sem_cte"] == 2
+
+
+def test_triagem_sem_resumo_nao_esconde_referencias_ou_falta_de_vinculo():
+    p = _preview()
+    painel = {"cnpj": CNPJ, "competencia": "12/2026", "uf": "SP",
+              "pendencias_fiscais": [], "pendencias_estruturais": [],
+              "pendencias_campos": {}, "bloqueios_fiscais": 0,
+              "bloqueios_estruturais": 0, "campos_pendentes": 0,
+              "auditoria_cde": {"bloqueios_remanescentes": 0,
+                                "correcoes_aplicadas_memoria": 0,
+                                "detalhes_correcoes_bloqueadas": []}}
+    p.pop("resumo")
+    triagem = triagem_prioritaria_efd(p, painel)
+    assert triagem["referencias_nfe_fora_lote"] == 1
+    assert triagem["nfe_sem_cte_no_lote"] == 2
+    assert triagem["ctes_no_lote"] == 1
+
+
+def test_triagem_diferenca_entre_resumo_e_chaves_sinalizada():
+    p = _preview()
+    p["resumo"] = {
+        "nfe_referenciadas_fora_lote": [],
+        "transportes_cte": {"qtd_ctes": 1,
+            "nfes_sem_cte_correspondente_no_lote": []},
+    }
+    painel = {"cnpj": CNPJ, "competencia": "12/2026", "uf": "SP",
+              "pendencias_fiscais": [], "pendencias_estruturais": [],
+              "pendencias_campos": {}, "bloqueios_fiscais": 0,
+              "bloqueios_estruturais": 0, "campos_pendentes": 0,
+              "auditoria_cde": {"bloqueios_remanescentes": 0,
+                                "correcoes_aplicadas_memoria": 0,
+                                "detalhes_correcoes_bloqueadas": []}}
+    triagem = triagem_prioritaria_efd(p, painel)
+    assert triagem["referencias_nfe_fora_lote"] == 0
+    assert triagem["nfe_sem_cte_no_lote"] == 0
+    assert len(triagem["divergencias_resumo_conciliacao"]) == 2
