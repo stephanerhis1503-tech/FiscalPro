@@ -142,9 +142,35 @@ def triagem_prioritaria_efd(
     if not isinstance(campos_pendentes, Mapping):
         raise ValueError("Campos a conferir invalidos")
     operacoes = resumir_operacoes_lote(p)
+    # Em JSON antigos ou em exportacoes parciais, 'resumo' pode nao
+    # existir. Nao exibir zero se as chaves presentes na previa mostram
+    # referencias fora do lote ou saidas sem documento de transporte.
+    refs_resumo = resumo.get("nfe_referenciadas_fora_lote")
+    refs_operacoes = operacoes["referencias_fora_lote"]
+    if isinstance(refs_resumo, (list, tuple, set)):
+        refs_contagem = len(refs_resumo)
+    else:
+        refs_contagem = refs_operacoes
+    sem_cte_resumo = transportes.get("nfes_sem_cte_correspondente_no_lote")
+    if isinstance(sem_cte_resumo, (list, tuple, set)):
+        sem_cte_contagem = len(sem_cte_resumo)
+    else:
+        sem_cte_contagem = operacoes["nfe_saida_sem_cte"]
+    divergencias_resumo = []
+    if refs_contagem != refs_operacoes:
+        divergencias_resumo.append(
+            f"Referencias fora do lote: resumo {refs_contagem}; "
+            f"cruzamento por chave {refs_operacoes}."
+        )
+    if sem_cte_contagem != operacoes["nfe_saida_sem_cte"]:
+        divergencias_resumo.append(
+            f"NF-e de saida sem CT-e: resumo {sem_cte_contagem}; "
+            f"cruzamento por chave {operacoes['nfe_saida_sem_cte']}."
+        )
     return {
         "tipo": "TRIAGEM_PENDENCIAS_EFD_NAO_TRANSMITIR",
         "operacoes_lote": operacoes,
+        "divergencias_resumo_conciliacao": divergencias_resumo,
         "cnpj": p["cnpj"], "competencia": p["competencia"], "uf": p["uf"],
         "grupos": por_grupo,
         "qtd_bloqueios_fiscais": _numero(painel.get("bloqueios_fiscais")),
@@ -163,10 +189,8 @@ def triagem_prioritaria_efd(
         "campos_por_registro": dict(sorted(
             (str(k), _numero(v)) for k, v in campos_pendentes.items()
         )),
-        "referencias_nfe_fora_lote": len(resumo.get("nfe_referenciadas_fora_lote") or []),
-        "nfe_sem_cte_no_lote": len(
-            transportes.get("nfes_sem_cte_correspondente_no_lote") or []
-        ),
+        "referencias_nfe_fora_lote": refs_contagem,
+        "nfe_sem_cte_no_lote": sem_cte_contagem,
         "ctes_no_lote": _numero(transportes.get("qtd_ctes")) or operacoes["ctes_identificados"],
         "alerta": (
             "Documentos referenciados fora do lote e NF-e sem CT-e vinculado "
@@ -218,6 +242,9 @@ def formatar_triagem_prioritaria_efd(diagnostico: Mapping[str, object]) -> str:
         f"- {diagnostico['referencias_nfe_fora_lote']} NF-e referenciadas fora do lote.",
         f"- {diagnostico['nfe_sem_cte_no_lote']} NF-e sem CT-e relacionado no lote.",
         "- " + str(diagnostico["alerta"]),
+        *(["- ATENCAO: divergencia entre resumo e cruzamento por chave:"] +
+          ["  " + item for item in diagnostico.get("divergencias_resumo_conciliacao", [])]
+          if diagnostico.get("divergencias_resumo_conciliacao") else []),
         "",
         "CORRECOES QUE PERDERAM A REFERENCIA:",
     ))
