@@ -11,7 +11,7 @@ import hashlib
 from pathlib import Path
 from tkinter import (
     BOTH, END, LEFT, RIGHT, X, Y, Canvas, Frame, Label, Listbox, Scrollbar,
-    StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk,
+    BooleanVar, StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk,
 )
 
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
@@ -44,7 +44,7 @@ from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
 from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bloco_e, formatar_conciliacao_bloco_e
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
-from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO)
+from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO, preparar_revisao_blocos_lote)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
 from src.sped.gerador_xml_exportacao_integral import preparar_exportacao_integral, formatar_pre_validacao_integral, salvar_txt_teste_pva
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
@@ -346,7 +346,8 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         acoes_aplicabilidade = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(acoes_aplicabilidade, text="Revisar blocos B/G/H/K/1", command=self.revisar_aplicabilidade).pack(side=LEFT)
+        ttk.Button(acoes_aplicabilidade, text="Revisar G/H/K/1 em conjunto", command=self.revisar_aplicabilidade_lote).pack(side=LEFT)
+        ttk.Button(acoes_aplicabilidade, text="Revisar blocos individualmente", command=self.revisar_aplicabilidade).pack(side=LEFT, padx=(7, 0))
 
 
         ttk.Label(
@@ -1340,6 +1341,164 @@ class JanelaGeradorSPEDXML(Toplevel):
             **dados, "blocos": {k: dict(v) for k, v in dados["blocos"].items()}
         }
         self._set_texto_aplicabilidade(formatar_painel_aplicabilidade(memoria))
+
+    def revisar_aplicabilidade_lote(self) -> None:
+        """Revisa blocos na mesma janela, sem presumir ausencia de movimento."""
+        try:
+            dados = self._declaracoes_aplicabilidade()
+        except ValueError as exc:
+            messagebox.showerror("Aplicabilidade invalida", str(exc), parent=self)
+            return
+
+        blocos = ("B", "G", "H", "K", "1") if dados["uf"] == "DF" else ("G", "H", "K", "1")
+        atual = dados["blocos"]
+        anteriores = [
+            str(item.get("referencia") or "").strip()
+            for item in atual.values()
+            if isinstance(item, dict) and item.get("revisado") is True
+        ]
+        referencia_anterior = next((x for x in reversed(anteriores) if x), "")
+
+        janela = Toplevel(self)
+        janela.title("FiscalPro - Revisao de aplicabilidade em conjunto")
+        janela.geometry("1050x570")
+        janela.minsize(820, 480)
+        janela.transient(self)
+        janela.grab_set()
+        corpo = ttk.Frame(janela, padding=14)
+        corpo.pack(fill=BOTH, expand=True)
+        ttk.Label(
+            corpo,
+            text=f"Blocos de {dados['competencia']} / {dados['uf']} - revise apenas o que foi comprovado",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 5))
+        ttk.Label(
+            corpo,
+            text="Manter nao altera o bloco. Sem registros so pode ser confirmado com evidencia. "
+                 "Se houver registros exigidos, escolha 'A escriturar'.",
+            wraplength=950,
+        ).pack(anchor="w", pady=(0, 12))
+        lista = ttk.Frame(corpo)
+        lista.pack(fill=BOTH, expand=True)
+        for coluna, titulo in enumerate(("Bloco", "Situacao", "Referencia documental (8 a 200 caracteres)")):
+            ttk.Label(lista, text=titulo, font=("Segoe UI", 10, "bold")).grid(
+                row=0, column=coluna, sticky="w", padx=(3, 8), pady=(0, 7),
+            )
+
+        escolhas: dict[str, StringVar] = {}
+        referencias: dict[str, StringVar] = {}
+        for indice, bloco in enumerate(blocos, 1):
+            existente = atual.get(bloco) or {}
+            escolha = StringVar(master=janela, value="MANTER")
+            referencia = StringVar(
+                master=janela,
+                value=str(existente.get("referencia") or "").strip() or referencia_anterior,
+            )
+            escolhas[bloco], referencias[bloco] = escolha, referencia
+            ttk.Label(lista, text=bloco, width=6).grid(
+                row=indice, column=0, sticky="w", padx=(3, 8), pady=5,
+            )
+            a, b = SITUACOES_POR_BLOCO[bloco]
+            opcoes = (
+                ("Manter (sem alteracao)", "MANTER"),
+                (a.replace("_", " ").capitalize(), "1"),
+                (b.replace("_", " ").capitalize(), "2"),
+                ("Remover revisao", "REMOVER"),
+            )
+            # Exibir nomes explicativos sem perder o identificador da opcao.
+            nomes = [t for t, _ in opcoes]
+            indice_opcao = StringVar(master=janela, value=nomes[0])
+            def sincronizar(_valor=None, *, var=indice_opcao, alvo=escolha, op=opcoes):
+                alvo.set(next(codigo for titulo, codigo in op if titulo == var.get()))
+            combo = ttk.Combobox(
+                lista, textvariable=indice_opcao, values=nomes,
+                state="readonly", width=35,
+            )
+            combo.grid(row=indice, column=1, sticky="ew", padx=(0, 8), pady=5)
+            combo.bind("<<ComboboxSelected>>", sincronizar)
+            ttk.Entry(lista, textvariable=referencia).grid(
+                row=indice, column=2, sticky="ew", pady=5,
+            )
+        lista.columnconfigure(2, weight=1)
+        ttk.Label(
+            corpo, text="Referencia comum (opcional; preenche apenas campos vazios):",
+        ).pack(anchor="w", pady=(8, 2))
+        referencial_comum = StringVar(master=janela, value=referencia_anterior)
+        ttk.Entry(corpo, textvariable=referencial_comum).pack(fill=X)
+
+        def preencher_vazios() -> None:
+            valor = referencial_comum.get().strip()
+            if not valor:
+                return
+            for var in referencias.values():
+                if not var.get().strip():
+                    var.set(valor)
+
+        ttk.Button(
+            corpo, text="Copiar referencia para campos vazios", command=preencher_vazios,
+        ).pack(anchor="w", pady=(5, 9))
+        confirmar_1010 = BooleanVar(master=janela, value=False)
+        ttk.Checkbutton(
+            corpo,
+            text="Bloco 1 sem adicionais: conferi individualmente os 13 indicadores "
+                 "1010 e todos sao N (nao presumir).",
+            variable=confirmar_1010,
+        ).pack(anchor="w", pady=(4, 9))
+        botoes = ttk.Frame(corpo)
+        botoes.pack(fill=X, side="bottom", pady=(6, 0))
+
+        def salvar() -> None:
+            alteracoes = {
+                bloco: {
+                    "opcao": escolhas[bloco].get(),
+                    "referencia": referencias[bloco].get().strip(),
+                    "confirmacao_1010": confirmar_1010.get() if bloco == "1" else False,
+                }
+                for bloco in blocos if escolhas[bloco].get() != "MANTER"
+            }
+            if not alteracoes:
+                messagebox.showinfo(
+                    "Nada alterado", "Selecione ao menos um bloco para revisar.",
+                    parent=janela,
+                )
+                return
+            try:
+                candidato = preparar_revisao_blocos_lote(
+                    dados, alteracoes, conferencia_confirmada=True,
+                )
+            except ValueError as exc:
+                messagebox.showerror("Revisao nao salva", str(exc), parent=janela)
+                return
+            detalhes = "\n".join(
+                f"{bloco}: "
+                + ("REMOVER REVISAO" if item["opcao"] == "REMOVER"
+                   else SITUACOES_POR_BLOCO[bloco][int(item["opcao"]) - 1])
+                for bloco, item in alteracoes.items()
+            )
+            if not messagebox.askyesno(
+                "Confirmacao documental por bloco",
+                f"CNPJ {dados['cnpj_empresa']} / {dados['competencia']}\n\n"
+                + detalhes
+                + "\n\nConfirma que cada decisao foi conferida com os documentos "
+                  "aplicaveis a este bloco? Nao presume ausencia de movimento "
+                  "e nao libera transmissao.",
+                default="no", icon="warning", parent=janela,
+            ):
+                return
+            dados.update(candidato)
+            if self.previa is not None:
+                self._atualizar_aplicabilidade()
+            janela.destroy()
+            self.status_var.set(
+                f"Aplicabilidade: {len(alteracoes)} bloco(s) revisado(s). "
+                "Gere a previa e confira o fechamento."
+            )
+
+        ttk.Button(botoes, text="Cancelar", command=janela.destroy).pack(side=RIGHT)
+        ttk.Button(
+            botoes, text="Conferir e salvar revisoes", command=salvar,
+        ).pack(side=RIGHT, padx=(0, 10))
+        janela.bind("<Escape>", lambda _event: janela.destroy())
 
     def revisar_aplicabilidade(self) -> None:
         try:
