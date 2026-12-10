@@ -1,5 +1,6 @@
 """Testes da nova Conciliação Contábil do SPED Inteligente (somente leitura)."""
 from pathlib import Path
+from decimal import Decimal
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -76,7 +77,7 @@ def test_divergencia_na_contabilidade_e_arquivo_preservado(tmp_path):
     antes = [p.read_bytes() for p in arquivos]
     resultado = conciliar_arquivos(*arquivos)
     assert resultado.divergencias == 1
-    assert resultado.linhas[0].diferenca("fiscal", "contabilidade") == -12.30
+    assert resultado.linhas[0].diferenca("fiscal", "contabilidade") == Decimal("-12.30")
     assert "Fiscal × Contabilidade" in resultado.linhas[0].detalhes
     assert antes == [p.read_bytes() for p in arquivos]
 
