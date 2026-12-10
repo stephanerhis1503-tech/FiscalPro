@@ -11,7 +11,7 @@ from pathlib import Path
 
 from src.sped.gerador_xml_montagem_integrada import diagnosticar_montagem_integrada
 from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
-from src.sped.gerador_xml_txt_rascunho import _dados
+from src.sped.gerador_xml_txt_rascunho import _dados, diagnosticar_campos_txt_rascunho
 from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 
 
@@ -20,6 +20,21 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
     dados = _dados(previa)
     montagem = diagnosticar_montagem_integrada(previa)
     linhas = list(montagem.get("_registros_candidatos_internos") or ())
+    # Consolidar por campo os mesmos apontamentos que, em 11/2026, eram
+    # resolvidos em lote (nao solicitar 1 print por ocorrencia).
+    diagnostico_campos = diagnosticar_campos_txt_rascunho(dados)
+    pendentes_por_campo = {
+        str(campo): int(qtd)
+        for campo, qtd in (diagnostico_campos.get("campos_a_conferir") or {}).items()
+        if int(qtd) > 0
+    }
+    registros_c170_proprios = sum(
+        len(doc.get("c170") or [])
+        for doc in (dados.get("documentos") or [])
+        if str((doc.get("c100") or {}).get("COD_MOD") or "") == "55"
+        and str((doc.get("c100") or {}).get("IND_EMIT") or "") == "0"
+        and str((doc.get("c100") or {}).get("IND_OPER") or "") == "1"
+    )
     bloqueios: list[dict[str, str]] = []
     vistos: set[tuple[str, str]] = set()
 
@@ -139,6 +154,8 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
         "linhas_estruturais_candidatas": len(linhas),
         "linhas_fiscais_parciais": total_fiscais,
         "linhas_fiscais_por_bloco": dict(linhas_fiscais),
+        "campos_pva_em_lote": dict(sorted(pendentes_por_campo.items())),
+        "c170_emissao_propria_suprimidos_txt": registros_c170_proprios,
         "motivos_estrutura": motivos_estrutura,
         "resumo_frentes": resumo_pendencias,
         "tipos_registros": dict(sorted(Counter(
@@ -172,7 +189,30 @@ def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
             *(f"- {motivo}" for motivo in relatorio["motivos_estrutura"]),
             "",
         ))
+    por_campo = relatorio.get("campos_pva_em_lote") or {}
+    linhas.append("CONTROLE PVA EM LOTE - CORRECOES REAPROVEITAVEIS DE 11/2026:")
+    linhas.append(
+        "- NF-e saida propria: " + str(
+            relatorio.get("c170_emissao_propria_suprimidos_txt", 0)
+        ) + " C170 de emissao propria omitidos do TXT (itens preservados no JSON)."
+    )
+    if por_campo:
+        linhas.append("- Campos por registro (na previa, sem duplicar erros do PVA):")
+        for campo, qtd in sorted(
+            por_campo.items(), key=lambda item: (-int(item[1]), item[0])
+        )[:18]:
+            linhas.append(f"  {campo}: {qtd} pendente(s)")
+        if len(por_campo) > 18:
+            linhas.append(f"  E outros {len(por_campo)-18} campo(s): consultar abas detalhadas.")
+    else:
+        linhas.append("- Nenhum campo vazio detectado pela pre-checagem local.")
     linhas.extend((
+        "- D100/D190: conferir CST, base, ICMS, reducao e campos de transporte em lote, "
+        "sem presumir credito.",
+        "- E110/E116: conciliar obrigacao e apuracao do periodo em conjunto.",
+        "- E310/E316: conciliar obrigacoes DIFAL/FCP POR UF e guias do periodo.",
+        "- A validacao de novembro serve como REGRA, nunca como fonte dos valores de dezembro.",
+        "",
         "FRENTES PRIORITARIAS:",
         f"- Conciliacao completa de NF-e, CT-e e eventos: {frentes.get('DOCUMENTOS', 0)}",
         f"- CT-e / D190: {frentes.get('CTE_TRIBUTACAO', 0)} ocorrencia(s), revisar tratamento fiscal",
