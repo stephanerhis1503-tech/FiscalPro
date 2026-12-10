@@ -407,8 +407,24 @@ def montar_rascunho_txt(preview) -> str:
             # Este TXT contem avisos # e nao pode ser importado no PVA.
             bloco_c.append(_linha("C101", candidato, _C101, alertas))
             qtd_c101 += 1
-        for item in doc.get("c170") or []:
-            bloco_c.append(_linha("C170", item, _C170, alertas))
+        c100 = doc["c100"]
+        # NF-e modelo 55 de emissao propria em saida: o PVA permite
+        # C100/C190 e registros especificos, mas rejeita o C170.
+        # Preservar os itens na previa JSON, suprimir apenas na EFD.
+        # Nao aplicar esta regra a NF-e de terceiros/escrituracao de entrada.
+        emissao_propria_saida = (
+            str(c100.get("COD_MOD") or "").strip() == "55"
+            and str(c100.get("IND_EMIT") or "").strip() == "0"
+            and str(c100.get("IND_OPER") or "").strip() == "1"
+        )
+        if emissao_propria_saida and doc.get("c170"):
+            alertas.add(
+                "C170 de NF-e modelo 55 de saida/emissao propria omitido do "
+                "TXT conforme validacao do PVA; itens mantidos na previa JSON"
+            )
+        if not emissao_propria_saida:
+            for item in doc.get("c170") or []:
+                bloco_c.append(_linha("C170", item, _C170, alertas))
         for grupo in doc.get("c190") or []:
             bloco_c.append(_linha("C190", grupo, _C190, alertas))
     if qtd_c101:
