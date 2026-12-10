@@ -37,6 +37,7 @@ from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
 from src.sped.gerador_xml_e300_e310_e316 import (modelo_conferencia_difal, preparar_e300_e310_e316, formatar_painel_e300, CAMPOS_E310, CODIGOS_E316)
 from src.sped.gerador_xml_frete_ml import conciliar_fretes_ml, formatar_painel_fretes_ml
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
+from src.sped.gerador_xml_datas_nfe_lote import agrupar_datas_nfe_entrada_emissao
 from src.sped.gerador_xml_datas_cte_pva import preparar_datas_cte_pva
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
@@ -279,6 +280,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.confirmar_datas_cte_lote, state="disabled",
         )
         self.btn_datas_cte_lote.pack(side=LEFT)
+        self.btn_datas_nfe_lote = ttk.Button(
+            acoes_lote, text="Revisar datas NF-e por CFOP/dia (lote)",
+            command=self.confirmar_datas_nfe_lote, state="disabled",
+        )
+        self.btn_datas_nfe_lote.pack(side=LEFT, padx=(7, 0))
         ttk.Button(
             acoes_lote, text="Conciliar datas CT-e com PVA (lote)",
             command=self.conciliar_datas_cte_pva_lote,
@@ -889,6 +895,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.btn_credito_cte.configure(state="disabled")
         self.btn_custeio_cte.configure(state="disabled")
         self.btn_datas_cte_lote.configure(state="disabled")
+        self.btn_datas_nfe_lote.configure(state="disabled")
         self.btn_revenda_transferencia.configure(state="disabled")
         self.btn_descricao_unid.configure(state="disabled")
         self.btn_cte_credito_lote.configure(state="disabled")
@@ -1826,6 +1833,12 @@ class JanelaGeradorSPEDXML(Toplevel):
                 resultado.inventario.documentos, resultado.competencia, self.datas_entrada,
             ) else "disabled"
         )
+        self.btn_datas_nfe_lote.configure(
+            state="normal" if agrupar_datas_nfe_entrada_emissao(
+                resultado.inventario.documentos, resultado.competencia,
+                self.datas_entrada,
+            ) else "disabled"
+        )
         self.btn_cte_credito_lote.configure(
             state="normal" if sugerir_ctes_credito_a_conferir(
                 resultado.inventario.documentos, self.classificacoes_credito_cte,
@@ -2156,6 +2169,113 @@ class JanelaGeradorSPEDXML(Toplevel):
             "XMLs e creditos preservados."
         )
         self.conferir_montagem_integrada()
+
+    def confirmar_datas_nfe_lote(self) -> None:
+        """Revisao por CFOP e dia, sem assumir recebimento com base na emissao."""
+        if self.previa is None:
+            return
+        grupos = agrupar_datas_nfe_entrada_emissao(
+            self.previa.inventario.documentos, self.previa.competencia,
+            self.datas_entrada,
+        )
+        if not grupos:
+            messagebox.showinfo(
+                "Sem NF-e a revisar",
+                "Nao ha NF-e autorizada com um unico CFOP e sem data confirmada.",
+                parent=self,
+            )
+            return
+        opcoes = list(grupos)
+        texto = "\n".join(
+            f"{i+1:2d}. CFOP {cfop} / emissao {dia}: {len(grupos[(cfop, dia)])} NF-e"
+            for i, (cfop, dia) in enumerate(opcoes)
+        )
+        resposta = simpledialog.askstring(
+            "Selecionar grupo NF-e (sem alterar datas)",
+            "Grupos sugeridos por CFOP e dia da EMISSAO do XML:\n\n"
+            + texto
+            + "\n\nDigite o numero de UM grupo para revisar. "
+            "Cancelar nao altera nada.",
+            parent=self,
+        )
+        if resposta is None:
+            return
+        try:
+            numero = int(resposta.strip())
+            if not (1 <= numero <= len(opcoes)):
+                raise ValueError("Selecao fora da lista")
+        except ValueError:
+            messagebox.showwarning(
+                "Grupo invalido", "Informe um numero valido da lista.",
+                parent=self,
+            )
+            return
+        cfop, dia_emissao = opcoes[numero - 1]
+        candidatas = grupos[(cfop, dia_emissao)]
+        amostra = []
+        for doc in self.previa.inventario.documentos:
+            if doc.chave in candidatas and len(amostra) < 8:
+                amostra.append(f"NF-e {doc.numero} / chave final {doc.chave[-8:]}")
+        digitada = simpledialog.askstring(
+            "Data efetiva documentada para o grupo",
+            f"CFOP {cfop} | {len(candidatas)} NF-e emitidas em "
+            f"{dia_emissao}\n\n"
+            + "\n".join(amostra)
+            + ("\n..." if len(candidatas) > len(amostra) else "")
+            + "\n\nATENCAO: a emissao NAO comprova a entrada efetiva. "
+            "Consulte os documentos da operacao, os registros do operador "
+            "logistico e a data aplicavel a cada NF-e. "
+            "Confirme somente se TODAS tiveram a MESMA data efetiva.\n\n"
+            "Informe a data DOCUMENTADA do grupo no formato DD/MM/AAAA. "
+            "Cancelar nao altera nada.",
+            initialvalue=dia_emissao, parent=self,
+        )
+        if digitada is None:
+            return
+        try:
+            data = datetime.strptime(digitada.strip(), "%d/%m/%Y").date()
+            if data.strftime("%m/%Y") != self.previa.competencia:
+                raise ValueError("A data deve pertencer a competencia da previa")
+            documentos = {
+                doc.chave: doc for doc in self.previa.inventario.documentos
+            }
+            for chave in candidatas:
+                emissao = datetime.fromisoformat(documentos[chave].emissao[:10]).date()
+                if data < emissao:
+                    raise ValueError(
+                        "Data anterior a emissao para uma NF-e do grupo"
+                    )
+        except (ValueError, KeyError) as exc:
+            messagebox.showerror(
+                "Data invalida", str(exc), parent=self,
+            )
+            return
+        if not messagebox.askyesno(
+            "Confirmacao documental do grupo",
+            f"CFOP {cfop} / emissao {dia_emissao}\n"
+            f"{len(candidatas)} NF-e receberao DT_E_S "
+            f"{data:%d/%m/%Y}.\n\n"
+            "Confirma que TODOS os documentos do grupo foram conferidos "
+            "e possuem essa MESMA data efetiva de entrada? "
+            "Se algum divergir, clique Nao e registre-o separadamente.",
+            icon="warning", default="no", parent=self,
+        ):
+            return
+        anterior = dict(self.datas_entrada)
+        self.datas_entrada.update({
+            chave: data.strftime("%d/%m/%Y") for chave in candidatas
+        })
+        self.gerar_previa()
+        if self.previa is None:
+            self.datas_entrada = anterior
+            return
+        messagebox.showinfo(
+            "Datas registradas para conferencia",
+            f"{len(candidatas)} NF-e registradas apos sua confirmacao "
+            "documental. Nenhum credito ou imposto foi alterado. "
+            "O TXT definitivo permanece bloqueado.",
+            parent=self,
+        )
 
     def confirmar_datas_cte_lote(self) -> None:
         """Sugere emissao como data de aquisicao em lote, so com consentimento."""
