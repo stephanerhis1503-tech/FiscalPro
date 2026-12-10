@@ -44,7 +44,7 @@ from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
 from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bloco_e, formatar_conciliacao_bloco_e
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
-from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO, preparar_revisao_blocos_lote)
+from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO, preparar_revisao_blocos_lote, preparar_indicadores_1010)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
 from src.sped.gerador_xml_exportacao_integral import preparar_exportacao_integral, formatar_pre_validacao_integral, salvar_txt_teste_pva
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
@@ -348,6 +348,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_aplicabilidade, text="Revisar G/H/K/1 em conjunto", command=self.revisar_aplicabilidade_lote).pack(side=LEFT)
         ttk.Button(acoes_aplicabilidade, text="Revisar blocos individualmente", command=self.revisar_aplicabilidade).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(acoes_aplicabilidade, text="Conferir indicadores 1010", command=self.conferir_indicadores_1010).pack(side=LEFT, padx=(7, 0))
 
 
         ttk.Label(
@@ -1341,6 +1342,105 @@ class JanelaGeradorSPEDXML(Toplevel):
             **dados, "blocos": {k: dict(v) for k, v in dados["blocos"].items()}
         }
         self._set_texto_aplicabilidade(formatar_painel_aplicabilidade(memoria))
+
+    def conferir_indicadores_1010(self) -> None:
+        """Conferencia separada do registro 1010, sem mudar a situacao do Bloco 1."""
+        try:
+            dados = self._declaracoes_aplicabilidade()
+            bloco = (dados.get("blocos") or {}).get("1") or {}
+            if bloco.get("revisado") is not True:
+                raise ValueError("Revise primeiro a aplicabilidade do Bloco 1.")
+        except ValueError as exc:
+            messagebox.showerror("Bloco 1 pendente", str(exc), parent=self)
+            return
+        from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+
+        janela = Toplevel(self)
+        janela.title("FiscalPro - Conferencia do registro 1010")
+        janela.geometry("900x710")
+        janela.minsize(750, 600)
+        janela.transient(self)
+        janela.grab_set()
+
+        base = ttk.Frame(janela, padding=12)
+        base.pack(fill=BOTH, expand=True)
+        ttk.Label(
+            base, text=f"Registro 1010 | {dados['competencia']} / {dados['uf']}",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 6))
+        ttk.Label(
+            base,
+            text="Revise cada indicador S/N conforme as operacoes da filial. "
+                 "A tela nao preenche automaticamente os campos sem evidencia.",
+            wraplength=820,
+        ).pack(anchor="w", pady=(0, 6))
+        if dados["uf"] == "SP" and int(dados["competencia"][-4:]) >= 2023:
+            ttk.Label(
+                base,
+                text="SP: o registro 1601 e dispensado desde 01/2023 "
+                     "(Portaria CAT 147/2009, Anexo I, item 17; Portaria SRE 44/2023). "
+                     "Por isso IND_CART deve ser N. Confira os outros 12 indicadores.",
+                wraplength=820,
+            ).pack(anchor="w", pady=(0, 6))
+
+        area = ttk.Frame(base)
+        area.pack(fill=BOTH, expand=True)
+        indicadores = bloco.get("indicadores_1010") or {}
+        respostas: dict[str, StringVar] = {}
+        opcoes = ("PENDENTE", "N", "S")
+        for pos, campo in enumerate(CAMPOS_1010):
+            linha = ttk.Frame(area)
+            linha.pack(fill=X, pady=2)
+            ttk.Label(linha, text=f"{pos + 1:02d}. {campo}", width=30).pack(side=LEFT)
+            valor = StringVar(master=janela, value=indicadores.get(campo, "PENDENTE"))
+            respostas[campo] = valor
+            combo = ttk.Combobox(
+                linha, values=opcoes, textvariable=valor, width=12, state="readonly",
+            )
+            combo.pack(side=LEFT, padx=6)
+            if campo == "IND_CART" and dados["uf"] == "SP" and int(dados["competencia"][-4:]) >= 2023:
+                ttk.Label(linha, text="SP: indicar N por dispensa do 1601").pack(side=LEFT)
+        ttk.Label(base, text="Referencia documental do Bloco 1:").pack(anchor="w", pady=(8, 3))
+        referencia = StringVar(master=janela, value=str(bloco.get("referencia") or "").strip())
+        ttk.Entry(base, textvariable=referencia).pack(fill=X)
+
+        rodape = ttk.Frame(base)
+        rodape.pack(fill=X, pady=(14, 0))
+        def salvar() -> None:
+            valores = {campo: campo_var.get() for campo, campo_var in respostas.items()}
+            if "PENDENTE" in valores.values():
+                messagebox.showwarning(
+                    "1010 incompleto", "Confira S ou N para todos os 13 indicadores.",
+                    parent=janela,
+                )
+                return
+            try:
+                novo = preparar_indicadores_1010(
+                    dados, valores, referencia=referencia.get(),
+                    conferencia_confirmada=True,
+                )
+            except ValueError as exc:
+                messagebox.showerror("1010 nao registrado", str(exc), parent=janela)
+                return
+            if not messagebox.askyesno(
+                "Confirmacao documental 1010",
+                "Confirma que TODOS os 13 indicadores foram conferidos "
+                "com a documentacao? A escolha S exige tratar os registros "
+                "correspondentes e nao libera automaticamente o TXT.",
+                default="no", parent=janela,
+            ):
+                return
+            dados.update(novo)
+            if self.previa is not None:
+                self._atualizar_aplicabilidade()
+            self.status_var.set(
+                "1010 revisado. Verifique os registros adicionais e gere a previa."
+            )
+            janela.destroy()
+
+        ttk.Button(rodape, text="Cancelar", command=janela.destroy).pack(side=RIGHT)
+        ttk.Button(rodape, text="Conferir e salvar 1010", command=salvar).pack(side=RIGHT, padx=(0, 8))
+        janela.bind("<Escape>", lambda _event: janela.destroy())
 
     def revisar_aplicabilidade_lote(self) -> None:
         """Revisa blocos na mesma janela, sem presumir ausencia de movimento."""
