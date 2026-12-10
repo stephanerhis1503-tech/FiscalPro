@@ -316,7 +316,7 @@ def _abrir_raicms_pdf(caminho: Path):
     apuracao: dict[str, Decimal] = {}
     for pagina in paginas[1:]:
         for linha in pagina.splitlines():
-            match = re.search(r"^\s*(001|005|009|011|013|014)\s+-\s+.+?("+MOEDA_RE+r")\s*$", linha)
+            match = re.search(r"^\s*[A-Z]?\s*(001|005|009|011|013|014)\s+-\s+.+?("+MOEDA_RE+r")\s*$", linha)
             if match:
                 apuracao[match.group(1)] = _dinheiro(match.group(2), campo=match.group(1))
     if "001" not in apuracao or "005" not in apuracao or "013" not in apuracao:
