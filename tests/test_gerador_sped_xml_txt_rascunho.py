@@ -248,3 +248,25 @@ def test_pva_campos_obrigatorios_documentados_por_grupo_sem_zeros():
     assert campos["C100.IND_PGTO"] == 1
     assert campos["C100.IND_FRT"] == 1
     assert "D100.IND_FRT" not in campos
+
+
+def test_pva_nao_exporta_c170_da_nfe_saida_emissao_propria():
+    p = previa()
+    p["documentos"][1]["c170"] = [{
+        "NUM_ITEM": "1", "COD_ITEM": "CAP-001", "QTD": "1",
+        "UNID": "UNID", "VL_ITEM": "129.99", "CFOP": "6106",
+    }]
+    texto = montar_rascunho_txt(p)
+    assert texto.count("|C100|") == 2
+    assert texto.count("|C190|") == 2
+    assert texto.count("|C170|") == 1  # So o C170 de entrada permanece.
+    assert p["documentos"][1]["c170"][0]["COD_ITEM"] == "CAP-001"
+
+
+def test_pva_mantem_c170_de_entrada_com_nf_emitida_pelo_proprio():
+    p = previa()
+    p["documentos"][0]["c100"]["IND_EMIT"] = "0"
+    texto = montar_rascunho_txt(p)
+    # A supressao nao pode atingir qualquer NF-e de emissao propria:
+    # precisa tambem ser operacao de saida.
+    assert texto.count("|C170|") == 1
