@@ -1317,6 +1317,11 @@ class JanelaSPEDInteligente(Toplevel):
             command=self._abrir_conciliacao_ampliada, state="disabled",
         )
         self.btn_ampliar_conciliacao.pack(side=LEFT, padx=(0, 7))
+        self.btn_documentos_conciliacao = ttk.Button(
+            botoes, text="Notas a conferir",
+            command=self._abrir_documentos_raicms, state="disabled",
+        )
+        self.btn_documentos_conciliacao.pack(side=LEFT, padx=(0, 7))
         self.btn_trocar_arquivos_conciliacao = ttk.Button(
             botoes, text="Ocultar arquivos", command=self._alternar_arquivos_conciliacao,
         )
@@ -1362,6 +1367,63 @@ class JanelaSPEDInteligente(Toplevel):
         scroll_x.grid(row=1, column=0, sticky="ew")
         painel.grid_columnconfigure(0, weight=1)
         painel.grid_rowconfigure(0, weight=1)
+
+    def _abrir_documentos_raicms(self):
+        """Documentos do CFOP divergente; nenhuma correção é presumida."""
+        resultado = self.conciliacao_contabil
+        documentos = getattr(resultado, "documentos_conferir", []) if resultado else []
+        if not documentos:
+            messagebox.showinfo(
+                "Documentos a conferir",
+                "Nenhum documento relacionado a CFOP divergente.",
+                parent=self,
+            )
+            return
+        janela = Toplevel(self)
+        janela.title("FiscalPro - Notas relacionadas às diferenças")
+        dimensionar_janela(janela, 1400, 800, 1000, 560)
+        try:
+            janela.state("zoomed")
+        except Exception:
+            pass
+        Label(
+            janela, text="DOCUMENTOS A CONFERIR - não corrigir sem conferir o livro analítico",
+            font=("Segoe UI", 13, "bold"), bg=COR_CARD, fg=COR_TEXTO,
+            anchor="w",
+        ).pack(fill=X, padx=10, pady=(10, 8), ipady=8)
+        painel = ttk.Frame(janela)
+        painel.pack(fill=BOTH, expand=True, padx=10, pady=(0, 8))
+        colunas = ("prioridade", "tipo", "numero", "cfop", "emissao",
+                   "entrada", "valor", "chave", "motivo")
+        tabela = ttk.Treeview(
+            painel, columns=colunas, show="headings", style="Conciliacao.Treeview",
+        )
+        titulos = ("Prioridade", "Tipo", "Número", "CFOP", "Emissão", "Entrada",
+                   "Valor CFOP", "Chave", "Motivo / hipótese")
+        larguras = (110, 85, 110, 95, 125, 125, 130, 405, 525)
+        for chave, titulo, largura in zip(colunas, titulos, larguras):
+            tabela.heading(chave, text=titulo)
+            tabela.column(chave, width=largura, minwidth=85, anchor="w")
+        tabela.tag_configure("ALTA", background="#FFF0D9")
+        for doc in documentos:
+            valor = f"{doc['valor']:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+            tabela.insert("", END, values=(
+                doc["prioridade"], doc["tipo"], doc["numero"], doc["cfop"],
+                doc["emissao"], doc["entrada"], valor, doc["chave"], doc["motivo"],
+            ), tags=(doc["prioridade"],))
+        scroll_y = ttk.Scrollbar(painel, orient="vertical", command=tabela.yview)
+        scroll_x = ttk.Scrollbar(painel, orient="horizontal", command=tabela.xview)
+        tabela.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        tabela.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+        painel.grid_rowconfigure(0, weight=1)
+        painel.grid_columnconfigure(0, weight=1)
+        Label(
+            janela, text=("Prioridade alta: emissão fora do período, entrada no mês "
+                          "e valor idêntico à diferença do CFOP. Correção não confirmada."),
+            font=("Segoe UI", 10), bg=COR_FUNDO, fg=COR_TEXTO, anchor="w",
+        ).pack(fill=X, padx=10, pady=(0, 10))
 
     def _alternar_arquivos_conciliacao(self):
         """Devolve espaço vertical aos resultados sem impedir nova importação."""
@@ -1530,6 +1592,7 @@ class JanelaSPEDInteligente(Toplevel):
         self.btn_excel_conciliacao.configure(state="disabled")
         self.btn_pdf_conciliacao.configure(state="disabled")
         self.btn_ampliar_conciliacao.configure(state="disabled")
+        self.btn_documentos_conciliacao.configure(state="disabled")
         if (self.janela_conciliacao_ampliada is not None
                 and self.janela_conciliacao_ampliada.winfo_exists()):
             self.janela_conciliacao_ampliada.destroy()
@@ -1551,6 +1614,7 @@ class JanelaSPEDInteligente(Toplevel):
         self.btn_excel_conciliacao.configure(state="disabled")
         self.btn_pdf_conciliacao.configure(state="disabled")
         self.btn_ampliar_conciliacao.configure(state="disabled")
+        self.btn_documentos_conciliacao.configure(state="disabled")
         if (self.janela_conciliacao_ampliada is not None
                 and self.janela_conciliacao_ampliada.winfo_exists()):
             self.janela_conciliacao_ampliada.destroy()
@@ -1605,6 +1669,9 @@ class JanelaSPEDInteligente(Toplevel):
             self.btn_excel_conciliacao.configure(state="normal")
             self.btn_pdf_conciliacao.configure(state="normal")
             self.btn_ampliar_conciliacao.configure(state="normal")
+            self.btn_documentos_conciliacao.configure(
+                state="normal" if resultado.documentos_conferir else "disabled"
+            )
             self.lbl_status.configure(text="RAICMS comparado com C190/D190 e E110. Confira divergências.")
             self.abas.select(self.aba_conciliacao_contabil)
             if self.frame_arquivos_conciliacao.winfo_manager():
