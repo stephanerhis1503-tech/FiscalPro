@@ -61,6 +61,52 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
             exigir("ESTRUTURA_" + str(achado["codigo"]), str(achado["bloco"]),
                    str(achado["detalhe"]))
 
+    # O total de linhas estruturais pode zerar antes da conferencia
+    # tributaria dos registros individuais: explicar o motivo exato.
+    motivos_estrutura: list[str] = []
+    faltam_blocos = list(montagem.get("blocos_complementares_nao_montados") or ())
+    if faltam_blocos:
+        motivos_estrutura.append(
+            "Blocos auxiliares sem montagem: " + ", ".join(faltam_blocos) + "."
+        )
+        if "1" in faltam_blocos:
+            itens = (dados.get("confirmacoes_aplicabilidade") or {}).get("blocos") or {}
+            bloco1 = itens.get("1") or {}
+            situacao = bloco1.get("situacao")
+            indicadores = bloco1.get("indicadores_1010") or {}
+            if situacao == "REGISTROS_ADICIONAIS_A_ESCRITURAR":
+                motivos_estrutura.append(
+                    "Bloco 1: marcado A ESCRITURAR. A revisao do 1010 nao "
+                    "monta automaticamente os registros adicionais exigidos. "
+                    "Se a conferencia confirmar que nao ha outros registros, "
+                    "reclassifique expressamente para SEM REGISTROS ADICIONAIS."
+                )
+            elif situacao == "SEM_REGISTROS_ADICIONAIS":
+                motivos_estrutura.append(
+                    "Bloco 1: revisar estrutura/indicadores do 1010 "
+                    "e verificar outros achados estruturais."
+                )
+            else:
+                motivos_estrutura.append("Bloco 1: falta a revisao de aplicabilidade.")
+            if not indicadores:
+                motivos_estrutura.append(
+                    "Registro 1010: ainda nao ha 13 respostas S/N salvas no periodo."
+                )
+    if not linhas:
+        for achado in (
+            montagem.get("pendencias") or ()
+        ):
+            if str(achado.get("codigo", "")).startswith("ESTRUTURA_"):
+                motivos_estrutura.append(
+                    "Estrutura: " + str(achado.get("detalhe") or "inconsistencia")
+                )
+                if len(motivos_estrutura) >= 6:
+                    break
+        if not motivos_estrutura:
+            motivos_estrutura.append(
+                "A memoria integral ainda nao passou pela validacao estrutural."
+            )
+
     # A montagem nao verifica todos os campos/ordem de cada tipo pelo PVA.
     # Sao necessarias verificacoes oficiais antes de permitir exportacao
     # como EFD completa, inclusive regras estaduais e eventos.
@@ -93,6 +139,7 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
         "linhas_estruturais_candidatas": len(linhas),
         "linhas_fiscais_parciais": total_fiscais,
         "linhas_fiscais_por_bloco": dict(linhas_fiscais),
+        "motivos_estrutura": motivos_estrutura,
         "resumo_frentes": resumo_pendencias,
         "tipos_registros": dict(sorted(Counter(
             linha.split("|")[1] for linha in linhas
@@ -118,6 +165,14 @@ def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
         f"Ocorrencias tecnicas totais (inclui apontamentos repetidos): {relatorio['total_pendencias']}",
         "Somente conferencia; ainda NAO e TXT valido para PVA.",
         "",
+    ]
+    if relatorio.get("motivos_estrutura"):
+        linhas.extend((
+            "POR QUE A ESTRUTURA NAO FOI MONTADA:",
+            *(f"- {motivo}" for motivo in relatorio["motivos_estrutura"]),
+            "",
+        ))
+    linhas.extend((
         "FRENTES PRIORITARIAS:",
         f"- Conciliacao completa de NF-e, CT-e e eventos: {frentes.get('DOCUMENTOS', 0)}",
         f"- CT-e / D190: {frentes.get('CTE_TRIBUTACAO', 0)} ocorrencia(s), revisar tratamento fiscal",
@@ -131,7 +186,7 @@ def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
         "Aplicabilidade, E110, DIFAL e CT-e / Credito.",
         "Nao presumir credito, ausencia de movimento ou saldo zero.",
         "Nao importar este rascunho no PVA ou transmitir.",
-    ]
+    ))
     return "\n".join(linhas)
 
 
