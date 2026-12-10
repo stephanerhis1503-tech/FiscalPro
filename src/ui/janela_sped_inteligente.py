@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from pathlib import Path
-from tkinter import BOTH, END, LEFT, RIGHT, X, Y, Frame, Label, StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk
+from tkinter import BOTH, END, LEFT, RIGHT, X, Y, BooleanVar, Frame, Label, StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk
 
 from src.sped import MotorSPED
 from src.sped.conciliacao_contabil import conciliar_arquivos, ErroConciliacao
@@ -52,6 +52,7 @@ class JanelaSPEDInteligente(Toplevel):
         self.auditoria_difal = None
         self.conciliacao_contabil = None
         self.modo_raicms = False
+        self.janela_conciliacao_ampliada = None
         self.arquivos_conciliacao = {"FISCAL": "", "CONTRIBUICOES": "", "CONTABILIDADE": ""}
         self.codigo_estorno_var = StringVar(master=self, value="MG50000100 — TTS / Regime Especial")
 
@@ -1276,6 +1277,7 @@ class JanelaSPEDInteligente(Toplevel):
         descricao.pack(fill=X, padx=9, pady=(10, 5))
         vincular_wraplength(descricao, margem=40, minimo=420)
         fontes = ttk.LabelFrame(self.aba_conciliacao_contabil, text="Arquivos de origem")
+        self.frame_arquivos_conciliacao = fontes
         fontes.pack(fill=X, padx=9, pady=(0, 6))
         opcoes = (
             ("FISCAL", "SPED Fiscal (.txt)"),
@@ -1294,6 +1296,7 @@ class JanelaSPEDInteligente(Toplevel):
         fontes.grid_columnconfigure(1, weight=1)
 
         botoes = ttk.Frame(self.aba_conciliacao_contabil)
+        self.barra_acoes_conciliacao = botoes
         botoes.pack(fill=X, padx=9, pady=(0, 7))
         ttk.Button(
             botoes, text="Comparar escriturações",
@@ -1308,19 +1311,32 @@ class JanelaSPEDInteligente(Toplevel):
             botoes, text="Relatório PDF",
             command=self._salvar_conciliacao_pdf, state="disabled",
         )
-        self.btn_pdf_conciliacao.pack(side=LEFT)
+        self.btn_pdf_conciliacao.pack(side=LEFT, padx=(0, 7))
+        self.btn_ampliar_conciliacao = ttk.Button(
+            botoes, text="⛶ Ampliar conferência",
+            command=self._abrir_conciliacao_ampliada, state="disabled",
+        )
+        self.btn_ampliar_conciliacao.pack(side=LEFT, padx=(0, 7))
+        self.btn_trocar_arquivos_conciliacao = ttk.Button(
+            botoes, text="Ocultar arquivos", command=self._alternar_arquivos_conciliacao,
+        )
+        self.btn_trocar_arquivos_conciliacao.pack(side=LEFT)
         self.lbl_resumo_conciliacao = Label(
             self.aba_conciliacao_contabil,
-            text="Selecione os três arquivos para iniciar a comparação.",
-            bg=COR_CARD, fg=COR_TEXTO, anchor="w", justify="left", font=FONTE_NORMAL,
+            text="Selecione SPED Fiscal + RAICMS PDF (ou os três arquivos para conciliação por nota).",
+            bg=COR_CARD, fg=COR_TEXTO, anchor="w", justify="left", font=("Segoe UI", 11, "bold"),
         )
-        self.lbl_resumo_conciliacao.pack(fill=X, padx=9, pady=(0, 5))
+        self.lbl_resumo_conciliacao.pack(fill=X, padx=9, pady=(0, 5), ipady=7)
+        estilo = ttk.Style(self)
+        estilo.configure("Conciliacao.Treeview", font=("Segoe UI", 11), rowheight=32)
+        estilo.configure("Conciliacao.Treeview.Heading", font=("Segoe UI", 11, "bold"),
+                         padding=(8, 7))
         painel = ttk.Frame(self.aba_conciliacao_contabil)
         painel.pack(fill=BOTH, expand=True, padx=9, pady=(0, 8))
         colunas = ("status", "numero", "modelo", "operacao", "fiscal", "contrib",
                    "contab", "diferenca", "motivo")
         self.tabela_conciliacao_contabil = ttk.Treeview(
-            painel, columns=colunas, show="headings", height=15
+            painel, columns=colunas, show="headings", height=15, style="Conciliacao.Treeview"
         )
         titulos = ("Situação", "Documento", "Modelo", "Operação", "Fiscal R$",
                    "Contrib. R$", "Contábil R$", "Dif. Fiscal/Contábil", "Motivo")
@@ -1335,11 +1351,167 @@ class JanelaSPEDInteligente(Toplevel):
         self.tabela_conciliacao_contabil.configure(
             yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set,
         )
+        self.tabela_conciliacao_contabil.tag_configure("DIVERGÊNCIA", background="#FDE9E7")
+        self.tabela_conciliacao_contabil.tag_configure("REVISAR", background="#FFF1D7")
+        self.tabela_conciliacao_contabil.tag_configure("CONCILIADO", background="#EDF6F0")
+        self.tabela_conciliacao_contabil.bind(
+            "<Double-1>", lambda _evento: self._abrir_conciliacao_ampliada()
+        )
         self.tabela_conciliacao_contabil.grid(row=0, column=0, sticky="nsew")
         scroll_y.grid(row=0, column=1, sticky="ns")
         scroll_x.grid(row=1, column=0, sticky="ew")
         painel.grid_columnconfigure(0, weight=1)
         painel.grid_rowconfigure(0, weight=1)
+
+    def _alternar_arquivos_conciliacao(self):
+        """Devolve espaço vertical aos resultados sem impedir nova importação."""
+        if self.frame_arquivos_conciliacao.winfo_manager():
+            self.frame_arquivos_conciliacao.pack_forget()
+            self.btn_trocar_arquivos_conciliacao.configure(text="Trocar arquivos")
+        else:
+            self.frame_arquivos_conciliacao.pack(
+                before=self.barra_acoes_conciliacao,
+                fill=X, padx=9, pady=(0, 6),
+            )
+            self.btn_trocar_arquivos_conciliacao.configure(text="Ocultar arquivos")
+
+    def _exibir_conciliacao_em_janela_se_pequena(self):
+        """Se a janela principal comprimiu a tabela, abrir visão legível automaticamente."""
+        if (self.conciliacao_contabil is not None
+                and self.tabela_conciliacao_contabil.winfo_height() < 260):
+            self._abrir_conciliacao_ampliada()
+
+    def _abrir_conciliacao_ampliada(self):
+        """Exibe linhas em janela independente com fonte maior e filtro de pendências."""
+        if self.conciliacao_contabil is None:
+            messagebox.showinfo(
+                "Conciliação Contábil",
+                "Execute a comparação para visualizar os resultados ampliados.",
+                parent=self,
+            )
+            return
+        janela_atual = self.janela_conciliacao_ampliada
+        if janela_atual is not None and janela_atual.winfo_exists():
+            janela_atual.lift()
+            janela_atual.focus_force()
+            return
+        janela = Toplevel(self)
+        self.janela_conciliacao_ampliada = janela
+        janela.title("FiscalPro - Conferência contábil ampliada")
+        dimensionar_janela(janela, 1480, 860, 1020, 620)
+        try:
+            janela.state("zoomed")
+        except Exception:
+            pass
+        janela.configure(bg=COR_FUNDO)
+        titulo = Label(
+            janela, text="CONCILIAÇÃO CONTÁBIL - RESULTADO DETALHADO",
+            font=("Segoe UI", 16, "bold"), bg=COR_PRIMARIA,
+            fg="white", anchor="w",
+        )
+        titulo.pack(fill=X, padx=10, pady=(10, 5), ipady=9, ipadx=12)
+        Label(
+            janela, text=self.lbl_resumo_conciliacao.cget("text"),
+            font=("Segoe UI", 12, "bold"), bg=COR_CARD,
+            fg=COR_TEXTO, anchor="w", justify="left",
+        ).pack(fill=X, padx=10, pady=(0, 9), ipady=9, ipadx=9)
+
+        controles = ttk.Frame(janela)
+        controles.pack(fill=X, padx=10, pady=(0, 6))
+        tem_pendencias = any(
+            self.tabela_conciliacao_contabil.item(iid, "values")[0] != "CONCILIADO"
+            for iid in self.tabela_conciliacao_contabil.get_children()
+        )
+        apenas_pendencias = BooleanVar(master=janela, value=tem_pendencias)
+        ttk.Label(
+            controles, text="Duplo clique na linha para ler o motivo completo.",
+            font=("Segoe UI", 10),
+        ).pack(side=LEFT, padx=(0, 18))
+
+        conteudo = ttk.Frame(janela)
+        conteudo.pack(fill=BOTH, expand=True, padx=10, pady=(0, 10))
+        colunas = self.tabela_conciliacao_contabil["columns"]
+        tabela = ttk.Treeview(
+            conteudo, columns=colunas, show="headings",
+            displaycolumns=self.tabela_conciliacao_contabil["displaycolumns"],
+            style="Conciliacao.Treeview", height=22,
+        )
+        larguras = {
+            "status": 125, "numero": 160, "modelo": 96, "operacao": 175,
+            "fiscal": 150, "contrib": 150, "contab": 150,
+            "diferenca": 150, "motivo": 600,
+        }
+        for coluna in colunas:
+            texto = self.tabela_conciliacao_contabil.heading(coluna, "text")
+            tabela.heading(coluna, text=texto)
+            tabela.column(coluna, width=larguras[coluna], minwidth=85,
+                          stretch=(coluna == "motivo"), anchor="w")
+        for status, cor in (
+            ("DIVERGÊNCIA", "#FDE9E7"),
+            ("REVISAR", "#FFF1D7"),
+            ("CONCILIADO", "#EDF6F0"),
+        ):
+            tabela.tag_configure(status, background=cor)
+
+        def atualizar_linhas():
+            for iid in tabela.get_children():
+                tabela.delete(iid)
+            for iid in self.tabela_conciliacao_contabil.get_children():
+                valores = self.tabela_conciliacao_contabil.item(iid, "values")
+                if apenas_pendencias.get() and valores[0] == "CONCILIADO":
+                    continue
+                tabela.insert("", END, values=valores, tags=(valores[0],))
+
+        def abrir_motivo(_evento=None):
+            selecao = tabela.selection()
+            if not selecao:
+                return
+            valores = tabela.item(selecao[0], "values")
+            if not valores:
+                return
+            detalhe = Toplevel(janela)
+            detalhe.title("FiscalPro - Detalhe da conferência")
+            dimensionar_janela(detalhe, 920, 450, 640, 320)
+            Label(
+                detalhe, text=f"{valores[0]} - {valores[1]}",
+                font=("Segoe UI", 13, "bold"), bg=COR_PRIMARIA, fg="white",
+                anchor="w",
+            ).pack(fill=X, padx=8, pady=(8, 4), ipady=7)
+            texto = Text(
+                detalhe, wrap="word", font=("Segoe UI", 12),
+                padx=15, pady=12,
+            )
+            texto.pack(fill=BOTH, expand=True, padx=8, pady=(0, 8))
+            texto.insert("1.0", "\n".join((
+                f"Situação: {valores[0]}",
+                f"Referência: {valores[1]}",
+                f"Grupo: {valores[2]}",
+                f"Campo: {valores[3]}",
+                f"SPED Fiscal: {valores[4]}",
+                f"Contabilidade: {valores[6]}",
+                f"Diferença: {valores[7]}",
+                "",
+                f"Motivo / observação: {valores[8]}",
+            )))
+            texto.configure(state="disabled")
+        tabela.bind("<Double-1>", abrir_motivo)
+        ttk.Checkbutton(
+            controles, text="Mostrar somente divergências e revisões",
+            variable=apenas_pendencias, command=atualizar_linhas,
+        ).pack(side=LEFT)
+        ttk.Button(
+            controles, text="Fechar", command=janela.destroy,
+        ).pack(side=RIGHT)
+
+        rolagem_y = ttk.Scrollbar(conteudo, orient="vertical", command=tabela.yview)
+        rolagem_x = ttk.Scrollbar(conteudo, orient="horizontal", command=tabela.xview)
+        tabela.configure(yscrollcommand=rolagem_y.set, xscrollcommand=rolagem_x.set)
+        tabela.grid(row=0, column=0, sticky="nsew")
+        rolagem_y.grid(row=0, column=1, sticky="ns")
+        rolagem_x.grid(row=1, column=0, sticky="ew")
+        conteudo.grid_rowconfigure(0, weight=1)
+        conteudo.grid_columnconfigure(0, weight=1)
+        atualizar_linhas()
 
     def _selecionar_arquivo_conciliacao(self, fonte):
         tipos = (
@@ -1357,6 +1529,11 @@ class JanelaSPEDInteligente(Toplevel):
         self.conciliacao_contabil = None
         self.btn_excel_conciliacao.configure(state="disabled")
         self.btn_pdf_conciliacao.configure(state="disabled")
+        self.btn_ampliar_conciliacao.configure(state="disabled")
+        if (self.janela_conciliacao_ampliada is not None
+                and self.janela_conciliacao_ampliada.winfo_exists()):
+            self.janela_conciliacao_ampliada.destroy()
+        self.janela_conciliacao_ampliada = None
         self.lbl_resumo_conciliacao.config(text="Arquivo alterado: execute uma nova comparação.")
 
     def _executar_conciliacao_contabil(self):
@@ -1373,6 +1550,11 @@ class JanelaSPEDInteligente(Toplevel):
         self.conciliacao_contabil = None
         self.btn_excel_conciliacao.configure(state="disabled")
         self.btn_pdf_conciliacao.configure(state="disabled")
+        self.btn_ampliar_conciliacao.configure(state="disabled")
+        if (self.janela_conciliacao_ampliada is not None
+                and self.janela_conciliacao_ampliada.winfo_exists()):
+            self.janela_conciliacao_ampliada.destroy()
+        self.janela_conciliacao_ampliada = None
         try:
             resultado = (
                 conciliar_raicms(fontes["FISCAL"], fontes["CONTABILIDADE"])
@@ -1392,15 +1574,29 @@ class JanelaSPEDInteligente(Toplevel):
             return "" if valor is None else f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
         if pdf_raicms:
+            # O RAICMS não possui EFD-Contribuições: ocultar coluna não usada e
+            # colocar os valores do SPED Fiscal na coluna correta.
+            tabela.configure(displaycolumns=(
+                "status", "numero", "modelo", "operacao",
+                "fiscal", "contab", "diferenca", "motivo",
+            ))
+            for coluna, titulo in {
+                "numero": "CFOP / Apuração",
+                "modelo": "Grupo",
+                "operacao": "Campo",
+                "fiscal": "SPED Fiscal (R$)",
+                "contab": "RAICMS (R$)",
+                "diferenca": "Diferença (R$)",
+                "motivo": "Observação",
+            }.items():
+                tabela.heading(coluna, text=titulo)
             for linha in resultado.linhas:
                 tabela.insert("", END, values=(
                     linha.situacao, linha.referencia, linha.grupo,
-                    linha.campo, "",
-                    f"{linha.sped:,.2f}" if linha.sped is not None else "",
-                    f"{linha.contabilidade:,.2f}" if linha.contabilidade is not None else "",
-                    f"{linha.diferenca:,.2f}" if linha.diferenca is not None else "",
+                    linha.campo, moeda(linha.sped), "",
+                    moeda(linha.contabilidade), moeda(linha.diferenca),
                     linha.detalhes,
-                ))
+                ), tags=(linha.situacao,))
             self.lbl_resumo_conciliacao.configure(
                 text=(f"RAICMS × EFD Fiscal | CNPJ {resultado.cnpj} | {resultado.competencia} | "
                       f"{resultado.conciliados} conferências OK | {resultado.divergencias} diferenças | "
@@ -1408,10 +1604,22 @@ class JanelaSPEDInteligente(Toplevel):
             )
             self.btn_excel_conciliacao.configure(state="normal")
             self.btn_pdf_conciliacao.configure(state="normal")
+            self.btn_ampliar_conciliacao.configure(state="normal")
             self.lbl_status.configure(text="RAICMS comparado com C190/D190 e E110. Confira divergências.")
             self.abas.select(self.aba_conciliacao_contabil)
+            if self.frame_arquivos_conciliacao.winfo_manager():
+                self._alternar_arquivos_conciliacao()
+            self.after_idle(self._exibir_conciliacao_em_janela_se_pequena)
             return
 
+        tabela.configure(displaycolumns=tabela["columns"])
+        for coluna, titulo in {
+            "numero": "Documento", "modelo": "Modelo",
+            "operacao": "Operação", "fiscal": "Fiscal R$",
+            "contab": "Contábil R$", "diferenca": "Dif. Fiscal/Contábil",
+            "motivo": "Motivo",
+        }.items():
+            tabela.heading(coluna, text=titulo)
         for linha in resultado.linhas:
             f, c, b = linha.fiscal, linha.contribuicoes, linha.contabilidade
             tabela.insert("", END, values=(
@@ -1422,7 +1630,7 @@ class JanelaSPEDInteligente(Toplevel):
                 moeda(b.valor if b else None),
                 moeda(linha.diferenca("fiscal", "contabilidade")),
                 linha.detalhes,
-            ))
+            ), tags=(linha.situacao,))
         self.lbl_resumo_conciliacao.configure(
             text=(f"CNPJ {resultado.cnpj} | {resultado.competencia} | "
                   f"{resultado.conciliados} conciliados | {resultado.divergencias} divergências | "
@@ -1431,8 +1639,12 @@ class JanelaSPEDInteligente(Toplevel):
         )
         self.btn_excel_conciliacao.configure(state="normal")
         self.btn_pdf_conciliacao.configure(state="normal")
+        self.btn_ampliar_conciliacao.configure(state="normal")
         self.lbl_status.configure(text="Conciliação documental concluída; arquivos de origem preservados.")
         self.abas.select(self.aba_conciliacao_contabil)
+        if self.frame_arquivos_conciliacao.winfo_manager():
+            self._alternar_arquivos_conciliacao()
+        self.after_idle(self._exibir_conciliacao_em_janela_se_pequena)
 
     def _salvar_conciliacao_excel(self):
         if self.conciliacao_contabil is None:
