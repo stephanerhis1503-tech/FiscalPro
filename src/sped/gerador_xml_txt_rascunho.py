@@ -96,6 +96,11 @@ def _dados(preview) -> Mapping[str, object]:
         "produtos_0200": preview.produtos_0200,
         "documentos": [asdict(x) for x in preview.documentos],
         "transportes_d100": [asdict(x) for x in preview.transportes_d100],
+        # O resumo e a conciliacao C/D tambem alimentam a triagem. Nao
+        # descartar estes campos ao converter uma PreviaSpedXML em dicionario:
+        # isso fazia o relatorio mostrar 0 NF-e/CT-e pendentes indevidamente.
+        "resumo": preview.resumo,
+        "conciliacao_cte": preview.conciliacao_cte,
         "cadastro_preliminar": preview.cadastro_preliminar,
         "diagnostico_fechamento": preview.diagnostico_fechamento,
         "confirmacoes_apuracao": preview.confirmacoes_apuracao,
