@@ -1400,6 +1400,14 @@ class JanelaGeradorSPEDXML(Toplevel):
             combo.pack(side=LEFT, padx=6)
             if campo == "IND_CART" and dados["uf"] == "SP" and int(dados["competencia"][-4:]) >= 2023:
                 ttk.Label(linha, text="SP: indicar N por dispensa do 1601").pack(side=LEFT)
+        confirmar_sem_adicionais = BooleanVar(master=janela, value=False)
+        ttk.Checkbutton(
+            base,
+            text="Confirmo, apos revisar os 13 indicadores e as demais obrigacoes "
+                 "do Bloco 1, que nao existem registros adicionais exigiveis "
+                 "nesta competencia. Concluir Bloco 1 como SEM REGISTROS ADICIONAIS.",
+            variable=confirmar_sem_adicionais,
+        ).pack(anchor="w", pady=(8, 4))
         ttk.Label(base, text="Referencia documental do Bloco 1:").pack(anchor="w", pady=(8, 3))
         referencia = StringVar(master=janela, value=str(bloco.get("referencia") or "").strip())
         ttk.Entry(base, textvariable=referencia).pack(fill=X)
@@ -1418,6 +1426,7 @@ class JanelaGeradorSPEDXML(Toplevel):
                 novo = preparar_indicadores_1010(
                     dados, valores, referencia=referencia.get(),
                     conferencia_confirmada=True,
+                    sem_registros_adicionais_confirmado=confirmar_sem_adicionais.get(),
                 )
             except ValueError as exc:
                 messagebox.showerror("1010 nao registrado", str(exc), parent=janela)
@@ -1426,7 +1435,9 @@ class JanelaGeradorSPEDXML(Toplevel):
                 "Confirmacao documental 1010",
                 "Confirma que TODOS os 13 indicadores foram conferidos "
                 "com a documentacao? A escolha S exige tratar os registros "
-                "correspondentes e nao libera automaticamente o TXT.",
+                "correspondentes. A opcao SEM REGISTROS ADICIONAIS somente "
+                "e valida se todos os indicadores forem N e nao houver "
+                "outro registro exigivel. Nao libera transmissao.",
                 default="no", parent=janela,
             ):
                 return
@@ -1434,7 +1445,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             if self.previa is not None:
                 self._atualizar_aplicabilidade()
             self.status_var.set(
-                "1010 revisado. Verifique os registros adicionais e gere a previa."
+                "Bloco 1 concluido; gere a previa e confira o fechamento."
+                if confirmar_sem_adicionais.get()
+                else "1010 revisado. Bloco 1 ainda A ESCRITURAR; "
+                     "verifique os registros adicionais."
             )
             janela.destroy()
 
