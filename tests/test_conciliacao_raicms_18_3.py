@@ -113,3 +113,25 @@ def test_nao_soma_cfop_duplicado_no_relatorio(tmp_path):
     sped = _sped(tmp_path / "efd.txt")
     pdf = _livro(tmp_path / "raicms.pdf")
     assert conciliar_raicms(sped, pdf).conciliados > 0
+
+
+def test_interface_raicms_mostra_colunas_corretas_e_ampliacao():
+    """Protege a apresentação que ficou ilegível na tela compacta."""
+    fonte = Path("src/ui/janela_sped_inteligente.py").read_text(encoding="utf-8")
+    assert 'text="⛶ Ampliar conferência"' in fonte
+    assert 'def _abrir_conciliacao_ampliada(self):' in fonte
+    assert 'def _exibir_conciliacao_em_janela_se_pequena(self):' in fonte
+    assert 'rowheight=32' in fonte
+    assert '"fiscal", "contab", "diferenca", "motivo"' in fonte
+    assert 'moeda(linha.sped), ""' in fonte
+    assert 'moeda(linha.contabilidade), moeda(linha.diferenca)' in fonte
+    assert '"SPED Fiscal (R$)"' in fonte
+    assert '"RAICMS (R$)"' in fonte
+    assert 'variable=apenas_pendencias' in fonte
+    assert 'self._alternar_arquivos_conciliacao()' in fonte
+
+
+def test_interface_continua_aceitando_comparacao_documental_3_fontes():
+    fonte = Path("src/ui/janela_sped_inteligente.py").read_text(encoding="utf-8")
+    assert 'tabela.configure(displaycolumns=tabela["columns"])' in fonte
+    assert 'conciliar_arquivos(fontes["FISCAL"], fontes["CONTRIBUICOES"], fontes["CONTABILIDADE"])' in fonte
