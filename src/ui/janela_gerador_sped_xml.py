@@ -1370,13 +1370,32 @@ class JanelaGeradorSPEDXML(Toplevel):
             if escolha.strip() == "3":
                 candidato["blocos"].pop(bloco, None)
             else:
+                # Reutilizar somente evidencias ja informadas neste CNPJ e
+                # competencia. A sugestao e editavel e nunca confirma
+                # automaticamente a ausencia de movimento de outro bloco.
+                atual = dados["blocos"].get(bloco) or {}
+                referencia_atual = str(atual.get("referencia") or "").strip()
+                anteriores = [
+                    str(item.get("referencia") or "").strip()
+                    for nome, item in reversed(list(dados["blocos"].items()))
+                    if nome != bloco and isinstance(item, dict)
+                    and item.get("revisado") is True
+                ]
+                sugestao = referencia_atual or next(
+                    (valor for valor in anteriores if valor), ""
+                )
                 referencia = simpledialog.askstring(
                     f"Fundamento bloco {bloco}",
-                    "Referencia documental ou fundamento da revisao (8 a 200 caracteres):",
+                    "Referencia documental ou fundamento da revisao (8 a 200 caracteres):\n"
+                    "Quando disponivel, a ultima referencia desta competencia "
+                    "aparece preenchida. Mantenha-a SOMENTE se a mesma evidencia "
+                    "tambem fundamentar este bloco.",
+                    initialvalue=sugestao,
                     parent=self,
                 )
                 if referencia is None:
                     return
+                referencia = referencia.strip()
                 if not messagebox.askyesno(
                     "Confirmar revisao do bloco",
                     f"CNPJ {dados['cnpj_empresa']} / {dados['competencia']} / {uf}\n"
