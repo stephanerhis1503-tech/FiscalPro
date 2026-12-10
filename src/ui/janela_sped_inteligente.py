@@ -7,6 +7,7 @@ from tkinter import BOTH, END, LEFT, RIGHT, X, Y, Frame, Label, StringVar, Text,
 
 from src.sped import MotorSPED
 from src.sped.conciliacao_contabil import conciliar_arquivos, ErroConciliacao
+from src.sped.conciliacao_raicms import conciliar_raicms, ErroRAICMS
 from src.services.cte_sped_sem_credito_service import process as processar_cte_sem_credito
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL, FONTE_TITULO
 from .layout_responsivo import dimensionar_janela, vincular_wraplength
@@ -50,6 +51,7 @@ class JanelaSPEDInteligente(Toplevel):
         self.analise_exclusao_icms_creditos = None
         self.auditoria_difal = None
         self.conciliacao_contabil = None
+        self.modo_raicms = False
         self.arquivos_conciliacao = {"FISCAL": "", "CONTRIBUICOES": "", "CONTABILIDADE": ""}
         self.codigo_estorno_var = StringVar(master=self, value="MG50000100 — TTS / Regime Especial")
 
@@ -1266,8 +1268,9 @@ class JanelaSPEDInteligente(Toplevel):
         """Conferência separada dos arquivos carregados para outras operações."""
         descricao = Label(
             self.aba_conciliacao_contabil,
-            text=("Compare documentos do SPED Fiscal, da EFD-Contribuições e da escrituração "
-                  "recebida da contabilidade. Somente leitura: nenhum TXT será alterado."),
+            text=("Importe EFD Fiscal e RAICMS em PDF (comparação CFOP/E110) OU "
+                  "EFD Fiscal, EFD-Contribuições e relatório contábil por documento. "
+                  "Somente leitura: nenhum TXT será alterado."),
             bg=COR_FUNDO, fg=COR_TEXTO, font=FONTE_NORMAL, justify="left", anchor="w",
         )
         descricao.pack(fill=X, padx=9, pady=(10, 5))
@@ -1277,7 +1280,7 @@ class JanelaSPEDInteligente(Toplevel):
         opcoes = (
             ("FISCAL", "SPED Fiscal (.txt)"),
             ("CONTRIBUICOES", "EFD-Contribuições (.txt)"),
-            ("CONTABILIDADE", "Relatório da contabilidade (.xlsx / .csv / .txt)"),
+            ("CONTABILIDADE", "Relatório contábil (.pdf RAICMS / .xlsx / .csv / .txt)"),
         )
         self.rotulos_arquivos_conciliacao = {}
         for i, (chave, titulo) in enumerate(opcoes):
@@ -1342,7 +1345,7 @@ class JanelaSPEDInteligente(Toplevel):
         tipos = (
             [("Arquivo SPED", "*.txt"), ("Todos os arquivos", "*.*")]
             if fonte != "CONTABILIDADE"
-            else [("Relatório tabular", "*.xlsx *.xlsm *.csv *.txt"), ("Todos os arquivos", "*.*")]
+            else [("Relatório da contabilidade", "*.pdf *.xlsx *.xlsm *.csv *.txt"), ("Todos os arquivos", "*.*")]
         )
         caminho = filedialog.askopenfilename(
             title="Selecione " + fonte, filetypes=tipos, parent=self,
@@ -1358,28 +1361,56 @@ class JanelaSPEDInteligente(Toplevel):
 
     def _executar_conciliacao_contabil(self):
         fontes = self.arquivos_conciliacao
-        if any(not fontes[fonte] for fonte in ("FISCAL", "CONTRIBUICOES", "CONTABILIDADE")):
+        pdf_raicms = fontes["CONTABILIDADE"].lower().endswith(".pdf")
+        obrigatorias = ("FISCAL", "CONTABILIDADE") if pdf_raicms else ("FISCAL", "CONTRIBUICOES", "CONTABILIDADE")
+        if any(not fontes[fonte] for fonte in obrigatorias):
             messagebox.showwarning(
-                "Conciliação Contábil", "Selecione os três arquivos antes de comparar.", parent=self,
+                "Conciliação Contábil",
+                "Selecione SPED Fiscal e RAICMS PDF." if pdf_raicms else "Selecione os três arquivos para comparar por documento.",
+                parent=self,
             )
             return
         self.conciliacao_contabil = None
         self.btn_excel_conciliacao.configure(state="disabled")
         self.btn_pdf_conciliacao.configure(state="disabled")
         try:
-            resultado = conciliar_arquivos(
-                fontes["FISCAL"], fontes["CONTRIBUICOES"], fontes["CONTABILIDADE"]
+            resultado = (
+                conciliar_raicms(fontes["FISCAL"], fontes["CONTABILIDADE"])
+                if pdf_raicms else
+                conciliar_arquivos(fontes["FISCAL"], fontes["CONTRIBUICOES"], fontes["CONTABILIDADE"])
             )
-        except (OSError, ValueError, ErroConciliacao) as erro:
+        except (OSError, ValueError, ErroConciliacao, ErroRAICMS) as erro:
             messagebox.showerror("Erro na conciliação", str(erro), parent=self)
             return
         self.conciliacao_contabil = resultado
+        self.modo_raicms = pdf_raicms
         tabela = self.tabela_conciliacao_contabil
         for item in tabela.get_children():
             tabela.delete(item)
 
         def moeda(valor):
             return "" if valor is None else f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+        if pdf_raicms:
+            for linha in resultado.linhas:
+                tabela.insert("", END, values=(
+                    linha.situacao, linha.referencia, linha.grupo,
+                    linha.campo, "",
+                    f"{linha.sped:,.2f}" if linha.sped is not None else "",
+                    f"{linha.contabilidade:,.2f}" if linha.contabilidade is not None else "",
+                    f"{linha.diferenca:,.2f}" if linha.diferenca is not None else "",
+                    linha.detalhes,
+                ))
+            self.lbl_resumo_conciliacao.configure(
+                text=(f"RAICMS × EFD Fiscal | CNPJ {resultado.cnpj} | {resultado.competencia} | "
+                      f"{resultado.conciliados} conferências OK | {resultado.divergencias} diferenças | "
+                      f"{resultado.revisar} revisar. Somente leitura.")
+            )
+            self.btn_excel_conciliacao.configure(state="normal")
+            self.btn_pdf_conciliacao.configure(state="normal")
+            self.lbl_status.configure(text="RAICMS comparado com C190/D190 e E110. Confira divergências.")
+            self.abas.select(self.aba_conciliacao_contabil)
+            return
 
         for linha in resultado.linhas:
             f, c, b = linha.fiscal, linha.contribuicoes, linha.contabilidade
