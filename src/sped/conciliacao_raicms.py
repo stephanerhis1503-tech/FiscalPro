@@ -21,10 +21,10 @@ CAMPOS = ("Valor contábil", "Base ICMS", "ICMS")
 MAPA_APURACAO = {
     "001": ("Débitos por saídas", 2),
     "005": ("Créditos por entradas", 6),
-    "009": ("Saldo credor anterior", 10),
-    "011": ("Saldo devedor apurado", 11),
-    "013": ("ICMS a recolher", 13),
-    "014": ("Saldo credor a transportar", 14),
+    "009": ("Saldo credor anterior", 9),
+    "011": ("Saldo devedor apurado", 10),
+    "013": ("ICMS a recolher", 12),
+    "014": ("Saldo credor a transportar", 13),
 }
 
 
