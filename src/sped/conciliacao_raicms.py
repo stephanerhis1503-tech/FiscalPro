@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -90,6 +90,7 @@ class ResultadoRAICMS:
     arquivo_fiscal: str
     arquivo_pdf: str
     detalhes_cte: list[dict]
+    documentos_conferir: list[dict] = field(default_factory=list)
 
     @property
     def conciliados(self) -> int:
@@ -122,6 +123,8 @@ class ResultadoRAICMS:
         resumo.append(["Conciliados", self.conciliados])
         resumo.append(["Divergências", self.divergencias])
         resumo.append(["Revisar", self.revisar])
+        resumo.append(["Documentos relacionados aos CFOPs divergentes", len(self.documentos_conferir)])
+        resumo.append(["Prioridade alta", sum(d["prioridade"] == "ALTA" for d in self.documentos_conferir)])
         resumo.append([])
         resumo.append(["Observações e limitações"])
         for aviso in self.avisos:
@@ -157,6 +160,31 @@ class ResultadoRAICMS:
                     celula.fill = PatternFill("solid", fgColor=cor)
                 for j in (3, 4, 5):
                     linha[j].number_format = '#,##0.00;[Red](#,##0.00);"-"'
+        # A planilha da contabilidade está agregada por CFOP. A seleção documental
+        # relaciona candidatos, mas não confirma uma nota a corrigir.
+        aba_documentos = livro.create_sheet("Documentos a conferir", 1)
+        aba_documentos.append([
+            "Prioridade", "Documento", "Número", "Série", "Chave", "CFOP",
+            "Emissão", "Entrada / prestação", "Valor CFOP (R$)",
+            "Diferença no CFOP (R$)", "Linha SPED", "Motivo / hipótese",
+            "Ação sugerida", "Correção confirmada?",
+        ])
+        for doc in self.documentos_conferir:
+            aba_documentos.append([
+                doc["prioridade"], doc["tipo"], doc["numero"], doc["serie"],
+                doc["chave"], doc["cfop"], doc["emissao"], doc["entrada"],
+                float(doc["valor"]), float(doc["diferenca_cfop"]), doc["linha"],
+                doc["motivo"], doc["acao"], "NÃO - requer livro analítico",
+            ])
+        aba_documentos.freeze_panes = "G2"
+        aba_documentos.auto_filter.ref = f"A1:N{aba_documentos.max_row}"
+        for linha in aba_documentos.iter_rows(min_row=2):
+            cor = "FFF0D9" if linha[0].value == "ALTA" else "EEF3F8"
+            for celula in linha:
+                celula.fill = PatternFill("solid", fgColor=cor)
+            for indice in (8, 9):
+                linha[indice].number_format = '#,##0.00;[Red](#,##0.00);"-"'
+
         aba_cte = livro.create_sheet("CT-e para conferir")
         aba_cte.append(["CT-e", "Emissão", "Data entrada/prestação", "CFOP", "Valor (R$)",
                         "Linha D100", "Observação"])
@@ -181,6 +209,11 @@ class ResultadoRAICMS:
             if aba.title == "Resumo":
                 aba.column_dimensions["A"].width = 82
                 aba.column_dimensions["B"].width = 45
+            elif aba.title == "Documentos a conferir":
+                for i, largura in enumerate(
+                    (15, 13, 15, 11, 49, 12, 18, 23, 23, 25, 16, 85, 80, 28), 1
+                ):
+                    aba.column_dimensions[get_column_letter(i)].width = largura
             elif aba.title == "CT-e para conferir":
                 for i, width in enumerate((14, 17, 23, 11, 17, 13, 82), 1):
                     aba.column_dimensions[get_column_letter(i)].width = width
@@ -247,6 +280,40 @@ class ResultadoRAICMS:
         ]))
         elementos.append(tabela)
         elementos.append(Spacer(1, 10))
+        if self.documentos_conferir:
+            elementos.append(Paragraph(
+                "DOCUMENTOS LIGADOS AOS CFOPS DIVERGENTES - CONFERIR, NÃO CORRIGIR AUTOMATICAMENTE",
+                estilos["Heading4"],
+            ))
+            elementos.append(Paragraph(
+                "O RAICMS é consolidado por CFOP. As notas abaixo são candidatas para análise "
+                "e não representam erros documentais confirmados.", estilos["Normal"],
+            ))
+            elementos.append(Spacer(1, 7))
+            linhas_documentos = [["Prior.", "Tipo", "Número", "CFOP", "Emissão", "Entrada",
+                                 "Valor CFOP", "Motivo"]]
+            for doc in self.documentos_conferir[:30]:
+                linhas_documentos.append([
+                    doc["prioridade"], doc["tipo"], doc["numero"], doc["cfop"],
+                    doc["emissao"], doc["entrada"], _moeda(doc["valor"]),
+                    Paragraph(escape(doc["motivo"]), estilos["BodyText"]),
+                ])
+            tabela_documentos = Table(
+                linhas_documentos, colWidths=[48, 48, 75, 52, 75, 75, 95, 302],
+                repeatRows=1, hAlign="LEFT",
+            )
+            tabela_documentos.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#174A73")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+                 [colors.white, colors.HexColor("#F5F7FA")]),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            elementos.extend([Spacer(1, 8), tabela_documentos, Spacer(1, 12)])
         elementos.append(Paragraph("OBSERVAÇÕES IMPORTANTES", estilos["Heading4"]))
         for aviso in self.avisos[:14]:
             elementos.append(Paragraph("• " + escape(aviso), estilos["Normal"]))
@@ -330,6 +397,7 @@ def _ler_fiscal(caminho: Path):
     e110 = None
     totais_cfop = defaultdict(lambda: [Decimal("0.00"), Decimal("0.00"), Decimal("0.00")])
     detalhes_cte = []
+    documentos_cfop = []
     bloco = ""
     valido = False
     referencia = None
@@ -345,6 +413,9 @@ def _ler_fiscal(caminho: Path):
             valido = campos[6] not in {"02", "03", "04", "05"}
             referencia = {
                 "numero": campos[8] if reg == "C100" else campos[9],
+                "serie": campos[7] if reg == "C100" else campos[8],
+                "chave": campos[9] if reg == "C100" else campos[10],
+                "tipo": "NF-e" if reg == "C100" else "CT-e",
                 "emissao": campos[10] if reg == "C100" else campos[11],
                 "entrada": campos[11] if reg == "C100" else campos[12],
                 "linha": linha_num,
@@ -360,6 +431,11 @@ def _ler_fiscal(caminho: Path):
         valores = [_fiscal_moeda(campos[i]) for i in (5, 6, 7)]
         for i, valor in enumerate(valores):
             totais_cfop[cfop][i] += valor
+        if referencia is not None:
+            documentos_cfop.append({
+                **referencia, "cfop": cfop, "valor": valores[0],
+                "analitico": reg, "linha_analitico": linha_num,
+            })
         if reg == "D190" and referencia is not None:
             detalhes_cte.append({
                 "numero": referencia["numero"],
@@ -379,13 +455,13 @@ def _ler_fiscal(caminho: Path):
     fim = _validar_data(identificacao[5])
     if inicio > fim:
         raise ErroRAICMS("Período inválido no SPED.")
-    return re.sub(r"\D", "", identificacao[7]), inicio, fim, totais_cfop, e110, detalhes_cte
+    return re.sub(r"\D", "", identificacao[7]), inicio, fim, totais_cfop, e110, detalhes_cte, documentos_cfop
 
 
 def conciliar_raicms(arquivo_sped: str | Path, arquivo_pdf: str | Path) -> ResultadoRAICMS:
     """Compara EFD Fiscal (C190/D190 e E110) com RAICMS-P9 em PDF textual."""
     arquivo_sped, arquivo_pdf = Path(arquivo_sped), Path(arquivo_pdf)
-    cnpj_sped, ini_sped, fim_sped, cfop_sped, e110, ctes = _ler_fiscal(arquivo_sped)
+    cnpj_sped, ini_sped, fim_sped, cfop_sped, e110, ctes, docs_fiscais = _ler_fiscal(arquivo_sped)
     cnpj_livro, ini_livro, fim_livro, cfop_livro, totais_livro, apuracao = _abrir_raicms_pdf(arquivo_pdf)
     if cnpj_sped != cnpj_livro:
         raise ErroRAICMS(
@@ -462,9 +538,63 @@ def conciliar_raicms(arquivo_sped: str | Path, arquivo_pdf: str | Path) -> Resul
                     f"valor R$ {_moeda(cte['valor'])}. Conferir com a contabilidade."
                 )
 
+    # Relacionamento documental por CFOP: não inventar omissões por nota, já
+    # que o livro RAICMS fornecido só mostra somatórios por operação.
+    documentos_conferir = []
+    for doc in docs_fiscais:
+        dif = diferencas_valores.get(doc["cfop"])
+        if dif is None or abs(dif) < CENTAVO:
+            continue
+        data_emissao = _validar_data(doc["emissao"]) if doc["emissao"] else None
+        data_entrada = _validar_data(doc["entrada"]) if doc["entrada"] else None
+        fora_emissao = bool(data_emissao and not (ini_sped <= data_emissao <= fim_sped))
+        entrada_no_periodo = bool(data_entrada and ini_sped <= data_entrada <= fim_sped)
+        valor_igual_diferenca = doc["valor"] == abs(dif)
+        prioridade_alta = fora_emissao and entrada_no_periodo and valor_igual_diferenca
+        if prioridade_alta:
+            motivo = (
+                "Emissão fora da competência e entrada dentro do mês; "
+                "valor igual à diferença do CFOP. Hipótese de critério de data."
+            )
+            acao = (
+                "Conferir CT-e/NF-e e lançamento no livro analítico da contabilidade; "
+                "verificar competência antes de qualquer ajuste."
+            )
+        elif fora_emissao and entrada_no_periodo:
+            motivo = (
+                "Emissão fora da competência, entrada dentro do mês; "
+                "comparar o critério de período da contabilidade."
+            )
+            acao = "Solicitar relatório analítico da contabilidade por documento para confrontar."
+        else:
+            motivo = (
+                "Documento integra o CFOP divergente, mas o RAICMS não identifica "
+                "qual(is) documento(s) gerou(aram) a diferença."
+            )
+            acao = "Cruzar a chave com a escrituração analítica antes de corrigir."
+        documentos_conferir.append({
+            "prioridade": "ALTA" if prioridade_alta else "CONFERIR",
+            "tipo": doc["tipo"], "numero": doc["numero"],
+            "serie": doc["serie"], "chave": doc["chave"],
+            "cfop": doc["cfop"][0] + "." + doc["cfop"][1:],
+            "emissao": data_emissao.strftime("%d/%m/%Y") if data_emissao else "",
+            "entrada": data_entrada.strftime("%d/%m/%Y") if data_entrada else "",
+            "valor": doc["valor"], "diferenca_cfop": dif,
+            "linha": doc["linha"], "motivo": motivo, "acao": acao,
+        })
+    documentos_conferir.sort(
+        key=lambda d: (d["prioridade"] != "ALTA", d["cfop"], d["numero"], d["chave"])
+    )
+    if documentos_conferir:
+        avisos.append(
+            f"{len(documentos_conferir)} documento(s) relacionado(s) a CFOPs com diferença; "
+            f"{sum(d['prioridade'] == 'ALTA' for d in documentos_conferir)} com prioridade alta. "
+            "Sem livro analítico contábil, nenhuma nota é classificada como erro confirmado."
+        )
+
     ordem = {"DIVERGÊNCIA": 0, "REVISAR": 1, "CONCILIADO": 2}
     linhas.sort(key=lambda item: (ordem[item.situacao], item.grupo, item.referencia, item.campo))
     return ResultadoRAICMS(
         cnpj_sped, ini_sped.strftime("%m/%Y"), linhas, avisos,
-        str(arquivo_sped), str(arquivo_pdf), detalhes_cte,
+        str(arquivo_sped), str(arquivo_pdf), detalhes_cte, documentos_conferir,
     )
