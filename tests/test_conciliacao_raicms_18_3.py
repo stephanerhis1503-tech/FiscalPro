@@ -135,3 +135,32 @@ def test_interface_continua_aceitando_comparacao_documental_3_fontes():
     fonte = Path("src/ui/janela_sped_inteligente.py").read_text(encoding="utf-8")
     assert 'tabela.configure(displaycolumns=tabela["columns"])' in fonte
     assert 'conciliar_arquivos(fontes["FISCAL"], fontes["CONTRIBUICOES"], fontes["CONTABILIDADE"])' in fonte
+
+
+def test_arquivo_indica_documentos_candidatos_sem_confirmar_erro(tmp_path):
+    sped = _sped(tmp_path / "efd.txt", d190="18200,00")
+    pdf = _livro(tmp_path / "raicms.pdf", entrada="18200,00")
+    resultado = conciliar_raicms(sped, pdf)
+    candidatos = resultado.documentos_conferir
+    assert len(candidatos) == 2
+    prioritarios = [d for d in candidatos if d["prioridade"] == "ALTA"]
+    assert len(prioritarios) == 1
+    assert prioritarios[0]["numero"] == "002031"
+    assert prioritarios[0]["chave"].startswith("312610")
+    assert prioritarios[0]["diferenca_cfop"] == Decimal("1400.00")
+    assert "Hipótese" in prioritarios[0]["motivo"]
+    arquivo = resultado.salvar_excel(tmp_path / "documentos.xlsx")
+    from openpyxl import load_workbook
+    workbook = load_workbook(arquivo, read_only=True, data_only=True)
+    planilha = workbook["Documentos a conferir"]
+    assert planilha["A2"].value == "ALTA"
+    assert planilha["C2"].value == "002031"
+    assert planilha["N2"].value == "NÃO - requer livro analítico"
+    workbook.close()
+
+
+def test_ui_oferece_botao_documentos_e_fica_desabilitado_sem_raicms():
+    fonte = Path("src/ui/janela_sped_inteligente.py").read_text(encoding="utf-8")
+    assert 'text="Notas a conferir"' in fonte
+    assert "def _abrir_documentos_raicms(self):" in fonte
+    assert '"normal" if resultado.documentos_conferir else "disabled"' in fonte
