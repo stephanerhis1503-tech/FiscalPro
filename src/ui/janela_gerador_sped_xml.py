@@ -30,6 +30,7 @@ from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
 from src.sped.gerador_xml_autosessao import (salvar_progresso, recuperar_progresso, ultimo_progresso)
+from src.sped.gerador_xml_competencia_mensal import preparar_cadastro_mes_seguinte
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
 from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
@@ -68,7 +69,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
     )
 
-    def __init__(self, master=None):
+    def __init__(self, master=None, *, restaurar_automaticamente=True):
         super().__init__(master)
         self.title("FiscalPro - Gerador de SPED por XML (pre-escrituracao)")
         dimensionar_janela(self, 1300, 850, 980, 620)
@@ -99,7 +100,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         self._restaurando_progresso = False
         self._falha_progresso_avisada = False
         self.protocol("WM_DELETE_WINDOW", self._fechar_com_progresso)
-        self.after_idle(self._oferecer_retomada_auto)
+        if restaurar_automaticamente:
+            self.after_idle(self._oferecer_retomada_auto)
         self.after(15000, self._salvamento_periodico)
 
     def _criar_interface(self) -> None:
@@ -168,6 +170,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         comandos_sec.pack(fill=X, padx=12, pady=(1, 3))
         ttk.Button(comandos_sec, text="Retomar sessao JSON",
                    command=self.retomar_teste_json).pack(side=LEFT)
+        ttk.Button(comandos_sec, text="Iniciar proximo mes",
+                   command=self.iniciar_proximo_mes).pack(side=LEFT, padx=(6, 0))
         self.btn_exportar = ttk.Button(
             comandos_sec, text="Exportar previa JSON", command=self.exportar_json,
             state="disabled",
@@ -2618,6 +2622,68 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.gerar_previa()
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
+
+    def iniciar_proximo_mes(self) -> None:
+        """Abre outra janela vazia, com somente o cadastro do mes anterior."""
+        import re
+        cnpj = re.sub(r"\D", "", self.cnpj_var.get())
+        competencia = self.competencia_var.get().strip()
+        uf = self.uf_var.get().strip().upper()
+        cadastro = self.cadastro_por_periodo.get((cnpj, competencia))
+        if cadastro is None:
+            messagebox.showwarning(
+                "Falta cadastro do periodo anterior",
+                "Recupere a sessao JSON de novembro e confirme o cadastro "
+                "antes de iniciar uma nova competencia.",
+                parent=self,
+            )
+            return
+        try:
+            novo_cadastro = preparar_cadastro_mes_seguinte(
+                cadastro, competencia_origem=competencia, cnpj=cnpj, uf=uf,
+            )
+        except ValueError as exc:
+            messagebox.showerror("Nao foi possivel iniciar o mes", str(exc), parent=self)
+            return
+        nova_competencia = novo_cadastro.competencia
+        if not messagebox.askyesno(
+            "Iniciar competencia " + nova_competencia,
+            f"Empresa {cnpj} | UF {uf}\n"
+            f"Origem: {competencia} → Novo periodo: {nova_competencia}\n\n"
+            "Reaproveitar SOMENTE dados do estabelecimento e contabilista?\n\n"
+            "Nao serao transportados XMLs, datas, correcoes D190/C190, "
+            "apuracao E110, creditos, saldo anterior, DIFAL, E116, "
+            "revisoes G/H/K/1 ou finalidade da EFD. "
+            "Tudo isso exigira nova apuracao documental.\n\n"
+            "A janela do periodo anterior sera mantida.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        try:
+            # Nunca abrir um novo periodo quando houver mudancas do anterior
+            # ainda nao guardadas, para nao perder trabalho ja documentado.
+            self._salvar_progresso_atual()
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror(
+                "Salve o periodo anterior primeiro",
+                f"O backup de {competencia} falhou: {exc}\n"
+                "Exporte a previa JSON e tente novamente.",
+                parent=self,
+            )
+            return
+        janela = JanelaGeradorSPEDXML(
+            self.master, restaurar_automaticamente=False,
+        )
+        janela.cnpj_var.set(cnpj)
+        janela.competencia_var.set(nova_competencia)
+        janela.uf_var.set(uf)
+        janela.cadastro_por_periodo[(cnpj, nova_competencia)] = novo_cadastro
+        janela.status_var.set(
+            f"Nova competencia {nova_competencia}: cadastro reaproveitado. "
+            "Selecione os XMLs do periodo e gere a previa para conferir."
+        )
+        janela.lift()
+        janela.focus_set()
 
     def _dados_progresso(self) -> dict[str, object]:
         if self.previa is None:
