@@ -36,6 +36,7 @@ from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
 from src.sped.gerador_xml_e300_e310_e316 import (modelo_conferencia_difal, preparar_e300_e310_e316, formatar_painel_e300, CAMPOS_E310, CODIGOS_E316)
 from src.sped.gerador_xml_frete_ml import conciliar_fretes_ml, formatar_painel_fretes_ml
 from src.sped.gerador_xml_datas_cte import sugerir_datas_cte_emissao
+from src.sped.gerador_xml_datas_cte_pva import preparar_datas_cte_pva
 from src.sped.gerador_xml_pre_apuracao_e110 import montar_pre_apuracao_e110
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho, formatar_checklist_e110_para_tela
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116, formatar_painel_e111_e116
@@ -274,6 +275,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.confirmar_datas_cte_lote, state="disabled",
         )
         self.btn_datas_cte_lote.pack(side=LEFT)
+        ttk.Button(
+            acoes_lote, text="Conciliar datas CT-e com PVA (lote)",
+            command=self.conciliar_datas_cte_pva_lote,
+        ).pack(side=LEFT, padx=(7, 0))
         self.btn_revenda_transferencia = ttk.Button(
             acoes_lote, text="Confirmar revenda NF-e 329",
             command=self.confirmar_revenda_transferencia, state="disabled",
@@ -2088,6 +2093,65 @@ class JanelaGeradorSPEDXML(Toplevel):
             "e o TXT permanecem pendentes.",
             parent=self,
         )
+
+    def conciliar_datas_cte_pva_lote(self) -> None:
+        """Confere DT_A_P versus CT-e XML e PVA antes de registrar datas."""
+        if self.previa is None or self.referencia_pva is None:
+            messagebox.showwarning(
+                "Fontes ausentes",
+                "Gere a previa XML e importe o TXT do PVA pelo botao 2.",
+                parent=self,
+            )
+            return
+        try:
+            propostas, resumo = preparar_datas_cte_pva(
+                self.referencia_pva, self.previa.inventario.documentos,
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                uf=self.previa.uf, datas_confirmadas=self.datas_entrada,
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror(
+                "Conferencia DT_A_P bloqueada", str(exc), parent=self,
+            )
+            return
+        if not propostas:
+            messagebox.showinfo(
+                "Datas ja registradas",
+                f"Todos os {resumo['ctes_conciliados']} CT-e ja possuem "
+                "DT_A_P confirmada; nenhuma foi sobrescrita.",
+                parent=self,
+            )
+            return
+        detalhes = "\n".join(
+            f"CT-e {item['numero']} | XML {item['dt_doc_xml']} "
+            f"| PVA {item['dt_a_p_pva']}"
+            for item in resumo["detalhes"] if item["status"] == "PROPOSTA"
+        )
+        if not messagebox.askyesno(
+            "Confirmacao documental DT_A_P",
+            f"Empresa {self.previa.cnpj} | {self.previa.competencia}\n\n"
+            f"{len(propostas)} datas propostas, "
+            f"{resumo['datas_preservadas']} datas ja preservadas.\n\n"
+            + detalhes
+            + "\n\nDT_DOC, XML e PVA coincidem, mas a emissao nao prova "
+            "sozinha a data de prestacao/aquisicao. Confirma que "
+            "as datas efetivas destes CT-e foram conferidas com a "
+            "documentacao original?\n\n"
+            "Nenhuma data, credito E110 ou XML sera alterado sem o aceite.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        anteriores = dict(self.datas_entrada)
+        self.datas_entrada.update(propostas)
+        self.gerar_previa()
+        if self.previa is None:
+            self.datas_entrada = anteriores
+            return
+        self.status_var.set(
+            f"DT_A_P: {len(propostas)} datas confirmadas pela revisao; "
+            "XMLs e creditos preservados."
+        )
+        self.conferir_montagem_integrada()
 
     def confirmar_datas_cte_lote(self) -> None:
         """Sugere emissao como data de aquisicao em lote, so com consentimento."""
