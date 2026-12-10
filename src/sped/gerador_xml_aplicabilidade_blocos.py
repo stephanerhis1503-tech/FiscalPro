@@ -105,6 +105,10 @@ def analisar_aplicabilidade_blocos(
         ):
             raise ValueError(f"Bloco {bloco}: referencia documental invalida")
         if bloco == "1":
+            # SP: Portaria CAT 147/2009, art. 3 par. 2 e Anexo I item 17,
+            # incluido pela Portaria SRE 44/2023, dispensa 1601 desde 01/2023.
+            # Guia Pratico 3.2.2: indicador de registro dispensado pela UF = N.
+            # Isso NAO presume as outras 12 respostas do registro 1010.
             # Os indicadores S/N nao podem ser deduzidos da situacao geral.
             # 1010 e exigido mesmo sem demais registros do Bloco 1.
             CAMPOS_1010 = (
@@ -120,6 +124,12 @@ def analisar_aplicabilidade_blocos(
                 or any(indicadores[c] not in ("S", "N") for c in CAMPOS_1010)
             ):
                 raise ValueError("1010 exige 13 respostas S/N completas")
+            if uf == "SP" and int(competencia[-4:]) >= 2023 and indicadores.get("IND_CART") == "S":
+                raise ValueError(
+                    "SP: registro 1601 dispensado desde 01/2023; "
+                    "1010.IND_CART deve ser N (Portaria SRE 44/2023). "
+                    "Os outros indicadores exigem revisao."
+                )
             if situacao == "SEM_REGISTROS_ADICIONAIS" and any(
                 v == "S" for v in indicadores.values()
             ):
@@ -233,6 +243,14 @@ def formatar_painel_aplicabilidade(resultado: Mapping[str, object]) -> str:
         linhas.append(f"  {item['orientacao']}")
         if item.get("referencia"):
             linhas.append(f"  Referencia: {item['referencia']}")
+    if resultado["uf"] == "SP" and int(str(resultado["competencia"])[-4:]) >= 2023:
+        linhas.extend((
+            "",
+            "SP: registro 1601 DISPENSADO desde 01/2023 (Portaria CAT 147/2009,",
+            "Anexo I, item 17, incluido pela Portaria SRE 44/2023).",
+            "1010.IND_CART=N por dispensa; os outros 12 indicadores",
+            "precisam ser conferidos. Nao presumir ausencia de outros registros.",
+        ))
     linhas.extend((
         "",
         "Blocos sem revisao: " + (", ".join(resultado["blocos_pendentes"]) or "nenhum"),
