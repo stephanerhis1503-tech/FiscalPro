@@ -153,6 +153,75 @@ def analisar_aplicabilidade_blocos(
     }
 
 
+
+def preparar_revisao_blocos_lote(
+    declaracoes: Mapping[str, object],
+    alteracoes: Mapping[str, Mapping[str, object]],
+    *,
+    conferencia_confirmada: bool = False,
+) -> dict[str, object]:
+    """Prepara revisoes em conjunto sem alterar as declaracoes existentes.
+
+    Cada bloco requer escolha e referencia proprias. Uma referencia comum
+    pode ser reutilizada pela interface, mas nunca prova automaticamente
+    a inexistencia de obrigacoes. A confirmacao humana e obrigatoria.
+    """
+    if conferencia_confirmada is not True:
+        raise ValueError("Confirme a conferencia documental antes de salvar.")
+    if not isinstance(declaracoes, Mapping) or not isinstance(alteracoes, Mapping):
+        raise ValueError("Declaracoes e alteracoes devem ser objetos.")
+    cnpj = str(declaracoes.get("cnpj_empresa") or "")
+    competencia = str(declaracoes.get("competencia") or "")
+    uf = str(declaracoes.get("uf") or "")
+    analisar_aplicabilidade_blocos(
+        cnpj=cnpj, competencia=competencia, uf=uf, declaracoes=declaracoes,
+    )
+    disponiveis = set(BLOCOS) if uf == "DF" else {"G", "H", "K", "1"}
+    if not alteracoes:
+        raise ValueError("Selecione ao menos um bloco para revisar.")
+    if set(alteracoes) - disponiveis:
+        raise ValueError("Bloco nao disponivel para revisao nesta UF.")
+
+    atuais = declaracoes.get("blocos") or {}
+    blocos = {nome: dict(item) for nome, item in atuais.items()}
+    for bloco, alteracao in alteracoes.items():
+        if not isinstance(alteracao, Mapping):
+            raise ValueError(f"Bloco {bloco}: revisao invalida.")
+        escolha = str(alteracao.get("opcao") or "")
+        if escolha == "REMOVER":
+            blocos.pop(bloco, None)
+            continue
+        if escolha not in ("1", "2"):
+            raise ValueError(f"Bloco {bloco}: escolha 1, 2 ou REMOVER.")
+        referencia = str(alteracao.get("referencia") or "").strip()
+        if not (8 <= len(referencia) <= 200) or any(
+            ord(c) < 32 or c in "|<>" for c in referencia
+        ):
+            raise ValueError(
+                f"Bloco {bloco}: informe referencia documental valida (8 a 200 caracteres)."
+            )
+        registro: dict[str, object] = {
+            "situacao": SITUACOES_POR_BLOCO[bloco][int(escolha) - 1],
+            "revisado": True,
+            "referencia": referencia,
+        }
+        if bloco == "1" and escolha == "1":
+            if alteracao.get("confirmacao_1010") is not True:
+                raise ValueError(
+                    "Bloco 1: confirme expressamente os 13 indicadores N do 1010."
+                )
+            from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+            registro["indicadores_1010"] = {
+                campo: "N" for campo in CAMPOS_1010
+            }
+        blocos[bloco] = registro
+    candidato = {**declaracoes, "blocos": blocos}
+    analisar_aplicabilidade_blocos(
+        cnpj=cnpj, competencia=competencia, uf=uf, declaracoes=candidato,
+    )
+    return candidato
+
+
 def formatar_painel_aplicabilidade(resultado: Mapping[str, object]) -> str:
     linhas = [
         "APLICABILIDADE B/G/H/K/1 - REVISAO ASSISTIDA / NAO TRANSMITIR",
