@@ -201,3 +201,27 @@ def test_fechamento_explica_bloco_1_sem_indicadores_salvos():
     bloco1.pop("indicadores_1010", None)
     resultado = preparar_exportacao_integral(p)
     assert any("13 respostas S/N" in x for x in resultado["motivos_estrutura"])
+
+
+def test_fechamento_reutiliza_prechecagem_campos_em_lote():
+    p = previa()
+    relatorio = preparar_exportacao_integral(p)
+    campos = relatorio["campos_pva_em_lote"]
+    assert campos["C100.IND_PGTO"] >= 1
+    assert campos["C100.IND_FRT"] >= 1
+    assert campos["D190.CST_ICMS"] >= 1
+    painel = formatar_pre_validacao_integral(relatorio)
+    assert "CONTROLE PVA EM LOTE" in painel
+    assert "C100.IND_PGTO" in painel
+    assert "E310/E316:" in painel
+
+
+def test_fechamento_contabiliza_c170_suprimido_sem_apagar_json():
+    p = previa()
+    p["documentos"][1]["c170"] = [{
+        "NUM_ITEM": "1", "COD_ITEM": "CAP-001",
+        "QTD": "1", "UNID": "UNID", "VL_ITEM": "129.99",
+    }]
+    relatorio = preparar_exportacao_integral(p)
+    assert relatorio["c170_emissao_propria_suprimidos_txt"] == 1
+    assert p["documentos"][1]["c170"][0]["COD_ITEM"] == "CAP-001"
