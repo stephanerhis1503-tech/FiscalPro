@@ -408,22 +408,36 @@ def montar_rascunho_txt(preview) -> str:
             bloco_c.append(_linha("C101", candidato, _C101, alertas))
             qtd_c101 += 1
         c100 = doc["c100"]
-        # NF-e modelo 55 de emissao propria em saida: o PVA permite
-        # C100/C190 e registros especificos, mas rejeita o C170.
-        # Preservar os itens na previa JSON, suprimir apenas na EFD.
-        # Nao aplicar esta regra a NF-e de terceiros/escrituracao de entrada.
-        emissao_propria_saida = (
+        # PVA 12/2026: NF-e modelo 55 de emissao propria (IND_EMIT=0)
+        # nao recebe C170 por padrao, inclusive quando IND_OPER=0
+        # (entrada propria, p.ex. devolucao/retorno). O criterio correto
+        # e IND_EMIT, nao a direcao da operacao. Preservar os itens na
+        # memoria JSON e gerar C100/C190 e demais registros cabiveis.
+        # Excecao: C170 com filhos C176/C177/C180/C181 requer tratamento
+        # especifico; a exportacao atual nao implementa esses filhos e
+        # nao pode descartar informacao assim sem revisao.
+        emissao_propria = (
             str(c100.get("COD_MOD") or "").strip() == "55"
             and str(c100.get("IND_EMIT") or "").strip() == "0"
-            and str(c100.get("IND_OPER") or "").strip() == "1"
         )
-        if emissao_propria_saida and doc.get("c170"):
-            alertas.add(
-                "C170 de NF-e modelo 55 de saida/emissao propria omitido do "
-                "TXT conforme validacao do PVA; itens mantidos na previa JSON"
-            )
-        if not emissao_propria_saida:
-            for item in doc.get("c170") or []:
+        itens_c170 = doc.get("c170") or []
+        if emissao_propria:
+            if any(
+                any(item.get(filho) for filho in ("c176", "c177", "c180", "c181",
+                                                  "C176", "C177", "C180", "C181"))
+                for item in itens_c170
+            ):
+                raise ValueError(
+                    "C170 de emissao propria com filhos C176/C177/C180/C181: "
+                    "escrituracao especifica ainda nao suportada. Revisar."
+                )
+            if itens_c170:
+                alertas.add(
+                    "C170 de NF-e 55/emissao propria (entrada ou saida) "
+                    "omitido do TXT; itens preservados na previa JSON"
+                )
+        else:
+            for item in itens_c170:
                 bloco_c.append(_linha("C170", item, _C170, alertas))
         for grupo in doc.get("c190") or []:
             bloco_c.append(_linha("C190", grupo, _C190, alertas))
