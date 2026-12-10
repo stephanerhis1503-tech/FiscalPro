@@ -98,8 +98,23 @@ jobs:
           if ($setups.Count -ne 1) { throw "Esperado um unico setup, encontrado: $($setups.Count)" }
           $setup = $setups[0]
           $dir = Join-Path $env:RUNNER_TEMP "FiscalPro_PR30_Instalado"
-          & $setup.FullName /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="$dir"
-          if ($LASTEXITCODE -ne 0) { throw "Falha na instalacao silenciosa." }
+          $logPath = Join-Path $env:RUNNER_TEMP "FiscalPro_PR30_Setup.log"
+          Write-Host "TESTE SETUP: $($setup.FullName); destino=$dir"
+          $argsInstalar = @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
+            "/CURRENTUSER", "/DIR=$dir", "/LOG=$logPath"
+          )
+          $processoInstalador = Start-Process -FilePath $setup.FullName -ArgumentList $argsInstalar -Wait -PassThru
+          Write-Host "ExitCode setup: $($processoInstalador.ExitCode)"
+          if (Test-Path $logPath) {
+            Write-Host "LOG INNO SETUP (ultimas 130 linhas):"
+            Get-Content -Path $logPath -Tail 130
+          } else {
+            Write-Host "O Inno Setup nao criou arquivo de log."
+          }
+          if ($processoInstalador.ExitCode -ne 0) {
+            throw "Falha na instalacao silenciosa. ExitCode=$($processoInstalador.ExitCode)"
+          }
           $exe = Join-Path $dir "FiscalPro.exe"
           if (-not (Test-Path $exe)) { throw "FiscalPro.exe nao encontrado apos instalar." }
           $processo = Start-Process -FilePath $exe -PassThru
@@ -111,6 +126,17 @@ jobs:
           $uninstall = Join-Path $dir "unins000.exe"
           if (Test-Path $uninstall) {
             & $uninstall /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          }
+
+      - name: Diagnostico do instalador quando falha
+        if: failure()
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "FiscalPro_PR30_Instalado"
+          if (Test-Path $dir) {
+            Get-ChildItem -Path $dir -Force | Select-Object -First 30 Name,Length
+          } else {
+            Write-Host "Diretorio de instalacao nao criado."
           }
 
       - name: Identificar arquivo como PR30 SEM PR29
