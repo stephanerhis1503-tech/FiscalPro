@@ -131,3 +131,67 @@ def test_lote_preserva_nao_selecionados_e_permite_remocao():
     assert "G" not in novo["blocos"]
     assert novo["blocos"]["H"] == origem["blocos"]["H"]
     assert "G" in analisar(dados=novo)["blocos_pendentes"]
+
+
+def test_sp_1601_dispensado_impede_ind_cart_s():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_indicadores_1010
+    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+    base = {
+        "cnpj_empresa": CNPJ, "competencia": "12/2026", "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "blocos": {"1": {
+            "situacao": "REGISTROS_ADICIONAIS_A_ESCRITURAR",
+            "revisado": True, "referencia": "Conferencia documental do bloco 1",
+        }},
+    }
+    indicadores = {campo: "N" for campo in CAMPOS_1010}
+    indicadores["IND_CART"] = "S"
+    with pytest.raises(ValueError, match="1601 dispensado"):
+        preparar_indicadores_1010(
+            base, indicadores, referencia="Conferencia documental SP",
+            conferencia_confirmada=True,
+        )
+    assert "indicadores_1010" not in base["blocos"]["1"]
+
+
+def test_sp_1010_aceita_ind_cart_n_sem_encerrar_bloco_1():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_indicadores_1010
+    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+    base = {
+        "cnpj_empresa": CNPJ, "competencia": "12/2026", "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "blocos": {
+            "1": {"situacao": "REGISTROS_ADICIONAIS_A_ESCRITURAR",
+                  "revisado": True, "referencia": "Bloco 1 conferido em dezembro"},
+        },
+    }
+    indicadores = {campo: "N" for campo in CAMPOS_1010}
+    atualizado = preparar_indicadores_1010(
+        base, indicadores, referencia="Conferencia do 1010 com dados do periodo",
+        conferencia_confirmada=True,
+    )
+    assert atualizado["blocos"]["1"]["indicadores_1010"]["IND_CART"] == "N"
+    assert atualizado["blocos"]["1"]["situacao"] == "REGISTROS_ADICIONAIS_A_ESCRITURAR"
+    assert "indicadores_1010" not in base["blocos"]["1"]
+
+
+def test_1010_nao_aceita_pendencias_ou_aprovacao_implicitamente():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_indicadores_1010
+    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+    base = {
+        "cnpj_empresa": CNPJ, "competencia": "12/2026", "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "blocos": {
+            "1": {"situacao": "REGISTROS_ADICIONAIS_A_ESCRITURAR",
+                  "revisado": True, "referencia": "Bloco 1 conferido em dezembro"},
+        },
+    }
+    valores = {campo: "N" for campo in CAMPOS_1010}
+    with pytest.raises(ValueError, match="Confirme"):
+        preparar_indicadores_1010(base, valores, referencia="Conferencia do 1010")
+    valores.pop("IND_FORM")
+    with pytest.raises(ValueError, match="13 indicadores"):
+        preparar_indicadores_1010(
+            base, valores, referencia="Conferencia do 1010",
+            conferencia_confirmada=True,
+        )
