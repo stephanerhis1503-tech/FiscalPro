@@ -78,7 +78,7 @@ def test_nao_sobrescreve_data_confirmada_divergente():
 def test_chave_faltante_bloqueia_tudo():
     referencia, ctes = _fontes()
     referencia.chaves_d100.pop()
-    with pytest.raises(ValueError, match="Chaves dos CT-e XML diferentes"):
+    with pytest.raises(ValueError, match="D100 do PVA incompletos ou duplicados"):
         _propor(referencia, ctes)
 
 
