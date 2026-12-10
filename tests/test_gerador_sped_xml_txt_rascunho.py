@@ -263,10 +263,22 @@ def test_pva_nao_exporta_c170_da_nfe_saida_emissao_propria():
     assert p["documentos"][1]["c170"][0]["COD_ITEM"] == "CAP-001"
 
 
-def test_pva_mantem_c170_de_entrada_com_nf_emitida_pelo_proprio():
+def test_pva_suprime_c170_de_entrada_emitida_pelo_proprio():
     p = previa()
     p["documentos"][0]["c100"]["IND_EMIT"] = "0"
     texto = montar_rascunho_txt(p)
-    # A supressao nao pode atingir qualquer NF-e de emissao propria:
-    # precisa tambem ser operacao de saida.
-    assert texto.count("|C170|") == 1
+    # PVA 12/2026: emissao propria modelo 55 nao recebe C170
+    # sem filhos especiais, inclusive em devolucao/retorno de entrada.
+    assert texto.count("|C170|") == 0
+    assert p["documentos"][0]["c170"][0]["COD_ITEM"] == "CAP-001"
+
+
+def test_pva_suprime_c170_proprio_sem_alterar_entrada_terceiro():
+    p = previa()
+    p["documentos"][1]["c170"] = [{
+        "NUM_ITEM": "1", "COD_ITEM": "CAP-001", "QTD": "1",
+        "UNID": "UNID", "VL_ITEM": "129.99",
+    }]
+    assert montar_rascunho_txt(p).count("|C170|") == 1
+    p["documentos"][0]["c100"]["IND_EMIT"] = "0"
+    assert montar_rascunho_txt(p).count("|C170|") == 0
