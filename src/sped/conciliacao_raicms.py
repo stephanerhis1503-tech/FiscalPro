@@ -260,7 +260,7 @@ def _linha(grupo: str, referencia: str, campo: str,
     if sped is None or contabil is None:
         status = "REVISAR"
         detalhes = detalhes or "Campo sem correspondência; não presumir zero."
-    elif abs(sped - contabil) > CENTAVO:
+    elif abs(sped - contabil) >= CENTAVO:
         status = "DIVERGÊNCIA"
         detalhes = detalhes or "Diferença de valores; conferir critério do relatório e lançamentos."
     else:
@@ -441,7 +441,7 @@ def conciliar_raicms(arquivo_sped: str | Path, arquivo_pdf: str | Path) -> Resul
     diferencas_valores = {
         l.referencia.replace(".", ""): l.diferenca
         for l in linhas if l.grupo == "CFOP" and l.campo == "Valor contábil"
-        and l.diferenca is not None and l.diferenca > CENTAVO
+        and l.diferenca is not None and l.diferenca >= CENTAVO
     }
     detalhes_cte = []
     for cte in ctes:
