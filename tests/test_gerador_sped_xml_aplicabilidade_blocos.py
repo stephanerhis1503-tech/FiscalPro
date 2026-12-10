@@ -57,3 +57,77 @@ def test_fora_df_nao_permite_declarar_iss_b():
                         "origem":"DECLARADO_PELO_USUARIO",
                         "blocos":{"B":{"revisado":True,"situacao":"ISS_SEM_MOVIMENTO_REVISADO",
                                        "referencia":"Declaracao de ISS sem movimento"}}})
+
+
+def test_lote_revisa_blocos_sem_presumir_ausencias():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_revisao_blocos_lote
+    origem = {
+        "cnpj_empresa": CNPJ, "competencia": MES, "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO", "blocos": {},
+    }
+    revisado = preparar_revisao_blocos_lote(
+        origem,
+        {
+            "G": {"opcao": "1", "referencia": "CIAP conferido no balancete"},
+            "H": {"opcao": "2", "referencia": "Inventario apurado pela contabilidade"},
+            "K": {"opcao": "1", "referencia": "Enquadramento RCPE revisado"},
+            "1": {"opcao": "1", "referencia": "Informacoes adicionais verificadas",
+                  "confirmacao_1010": True},
+        },
+        conferencia_confirmada=True,
+    )
+    assert origem["blocos"] == {}
+    assert revisado["blocos"]["G"]["situacao"] == "SEM_CIAP_CONFIRMADO"
+    assert revisado["blocos"]["H"]["situacao"] == "INVENTARIO_A_ESCRITURAR"
+    assert len(revisado["blocos"]["1"]["indicadores_1010"]) == 13
+    assert set(revisado["blocos"]["1"]["indicadores_1010"].values()) == {"N"}
+    assert analisar(dados=revisado)["blocos_com_registros_a_escriturar"] == ["H"]
+
+
+def test_lote_1010_exige_confirmacao_e_nao_aplica_parcial():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_revisao_blocos_lote
+    origem = {
+        "cnpj_empresa": CNPJ, "competencia": MES, "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO", "blocos": {},
+    }
+    with pytest.raises(ValueError, match="13 indicadores"):
+        preparar_revisao_blocos_lote(
+            origem, {
+                "G": {"opcao": "1", "referencia": "CIAP conferido no balancete"},
+                "1": {"opcao": "1", "referencia": "Revisao do Bloco 1"},
+            }, conferencia_confirmada=True,
+        )
+    assert origem["blocos"] == {}
+
+
+def test_lote_nunca_salva_sem_aceite_documental():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_revisao_blocos_lote
+    origem = {
+        "cnpj_empresa": CNPJ, "competencia": MES, "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO", "blocos": {},
+    }
+    with pytest.raises(ValueError, match="Confirme"):
+        preparar_revisao_blocos_lote(
+            origem, {"G": {"opcao": "1", "referencia": "CIAP conferido"}},
+        )
+    assert origem["blocos"] == {}
+
+
+def test_lote_preserva_nao_selecionados_e_permite_remocao():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_revisao_blocos_lote
+    origem = {
+        "cnpj_empresa": CNPJ, "competencia": MES, "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "blocos": {
+            "G": {"situacao": "SEM_CIAP_CONFIRMADO", "revisado": True,
+                  "referencia": "Balancete de ativo imobilizado"},
+            "H": {"situacao": "SEM_INVENTARIO_EXIGIVEL", "revisado": True,
+                  "referencia": "Inventario revisado pela contabilidade"},
+        },
+    }
+    novo = preparar_revisao_blocos_lote(
+        origem, {"G": {"opcao": "REMOVER"}}, conferencia_confirmada=True,
+    )
+    assert "G" not in novo["blocos"]
+    assert novo["blocos"]["H"] == origem["blocos"]["H"]
+    assert "G" in analisar(dados=novo)["blocos_pendentes"]
