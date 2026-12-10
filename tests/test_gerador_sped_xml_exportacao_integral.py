@@ -175,3 +175,29 @@ def test_txt_teste_sem_0005_nao_grava_arquivo(tmp_path: Path):
     with pytest.raises(ValueError, match="Registro 0005 obrigatorio"):
         salvar_txt_teste_pva(p, caminho)
     assert not caminho.exists()
+
+
+def test_fechamento_explica_bloco_1_marcado_a_escriturar():
+    p = declaracoes(previa())
+    p["confirmacoes_aplicabilidade"]["blocos"]["1"]["situacao"] = (
+        "REGISTROS_ADICIONAIS_A_ESCRITURAR"
+    )
+    resultado = preparar_exportacao_integral(p)
+    assert resultado["linhas_estruturais_candidatas"] == 0
+    assert any(
+        "marcado A ESCRITURAR" in motivo
+        for motivo in resultado["motivos_estrutura"]
+    )
+    texto = formatar_pre_validacao_integral(resultado)
+    assert "POR QUE A ESTRUTURA NAO FOI MONTADA:" in texto
+    assert "A revisao do 1010 nao" in texto
+    assert resultado["linhas_fiscais_parciais"] > 0
+
+
+def test_fechamento_explica_bloco_1_sem_indicadores_salvos():
+    p = declaracoes(previa())
+    bloco1 = p["confirmacoes_aplicabilidade"]["blocos"]["1"]
+    bloco1["situacao"] = "REGISTROS_ADICIONAIS_A_ESCRITURAR"
+    bloco1.pop("indicadores_1010", None)
+    resultado = preparar_exportacao_integral(p)
+    assert any("13 respostas S/N" in x for x in resultado["motivos_estrutura"])
