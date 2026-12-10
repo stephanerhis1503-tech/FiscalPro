@@ -6,6 +6,7 @@ from pathlib import Path
 from tkinter import BOTH, END, LEFT, RIGHT, X, Y, Frame, Label, StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk
 
 from src.sped import MotorSPED
+from src.sped.conciliacao_contabil import conciliar_arquivos, ErroConciliacao
 from src.services.cte_sped_sem_credito_service import process as processar_cte_sem_credito
 from .estilos import COR_CARD, COR_FUNDO, COR_PRIMARIA, COR_TEXTO, FONTE_NORMAL, FONTE_TITULO
 from .layout_responsivo import dimensionar_janela, vincular_wraplength
@@ -48,6 +49,8 @@ class JanelaSPEDInteligente(Toplevel):
         self.analise_danfe_icms = None
         self.analise_exclusao_icms_creditos = None
         self.auditoria_difal = None
+        self.conciliacao_contabil = None
+        self.arquivos_conciliacao = {"FISCAL": "", "CONTRIBUICOES": "", "CONTABILIDADE": ""}
         self.codigo_estorno_var = StringVar(master=self, value="MG50000100 — TTS / Regime Especial")
 
         # O rodapé de status é criado antes dos demais componentes. Assim,
@@ -330,6 +333,7 @@ class JanelaSPEDInteligente(Toplevel):
         self.aba_assistida = Frame(self.abas, bg=COR_FUNDO)
         self.aba_excel = Frame(self.abas, bg=COR_FUNDO)
         self.aba_conferencia_excel = Frame(self.abas, bg=COR_FUNDO)
+        self.aba_conciliacao_contabil = Frame(self.abas, bg=COR_FUNDO)
         self.abas.add(self.aba_mapa, text="Mapa e diagnóstico")
         self.abas.add(self.aba_cte, text="Chaves CT-e / XML")
         self.abas.add(self.aba_correcoes, text="Correções inteligentes")
@@ -341,6 +345,7 @@ class JanelaSPEDInteligente(Toplevel):
         self.abas.add(self.aba_assistida, text="Correção assistida")
         self.abas.add(self.aba_excel, text="Excel → TXT")
         self.abas.add(self.aba_conferencia_excel, text="Conferência Excel")
+        self.abas.add(self.aba_conciliacao_contabil, text="Conciliação Contábil")
 
         self._criar_aba_mapa()
         self._criar_aba_cte()
@@ -353,6 +358,7 @@ class JanelaSPEDInteligente(Toplevel):
         self._criar_aba_assistida()
         self._criar_aba_excel()
         self._criar_aba_conferencia_excel()
+        self._criar_aba_conciliacao_contabil()
 
     def _criar_aba_mapa(self):
         corpo = Frame(self.aba_mapa, bg=COR_FUNDO)
@@ -1254,6 +1260,180 @@ class JanelaSPEDInteligente(Toplevel):
         rolagem_x.grid(row=1, column=0, sticky="ew", padx=(6, 0), pady=(0, 6))
         frame_tabela.grid_rowconfigure(0, weight=1)
         frame_tabela.grid_columnconfigure(0, weight=1)
+
+
+    def _criar_aba_conciliacao_contabil(self):
+        """Conferência separada dos arquivos carregados para outras operações."""
+        descricao = Label(
+            self.aba_conciliacao_contabil,
+            text=("Compare documentos do SPED Fiscal, da EFD-Contribuições e da escrituração "
+                  "recebida da contabilidade. Somente leitura: nenhum TXT será alterado."),
+            bg=COR_FUNDO, fg=COR_TEXTO, font=FONTE_NORMAL, justify="left", anchor="w",
+        )
+        descricao.pack(fill=X, padx=9, pady=(10, 5))
+        vincular_wraplength(descricao, margem=40, minimo=420)
+        fontes = ttk.LabelFrame(self.aba_conciliacao_contabil, text="Arquivos de origem")
+        fontes.pack(fill=X, padx=9, pady=(0, 6))
+        opcoes = (
+            ("FISCAL", "SPED Fiscal (.txt)"),
+            ("CONTRIBUICOES", "EFD-Contribuições (.txt)"),
+            ("CONTABILIDADE", "Relatório da contabilidade (.xlsx / .csv / .txt)"),
+        )
+        self.rotulos_arquivos_conciliacao = {}
+        for i, (chave, titulo) in enumerate(opcoes):
+            ttk.Button(
+                fontes, text="Selecionar " + titulo,
+                command=lambda valor=chave: self._selecionar_arquivo_conciliacao(valor),
+            ).grid(row=i, column=0, padx=8, pady=4, sticky="ew")
+            rotulo = ttk.Label(fontes, text="Nenhum arquivo selecionado")
+            rotulo.grid(row=i, column=1, sticky="ew", padx=8, pady=4)
+            self.rotulos_arquivos_conciliacao[chave] = rotulo
+        fontes.grid_columnconfigure(1, weight=1)
+
+        botoes = ttk.Frame(self.aba_conciliacao_contabil)
+        botoes.pack(fill=X, padx=9, pady=(0, 7))
+        ttk.Button(
+            botoes, text="Comparar escriturações",
+            command=self._executar_conciliacao_contabil,
+        ).pack(side=LEFT, padx=(0, 7))
+        self.btn_excel_conciliacao = ttk.Button(
+            botoes, text="Exportar Excel",
+            command=self._salvar_conciliacao_excel, state="disabled",
+        )
+        self.btn_excel_conciliacao.pack(side=LEFT, padx=(0, 7))
+        self.btn_pdf_conciliacao = ttk.Button(
+            botoes, text="Relatório PDF",
+            command=self._salvar_conciliacao_pdf, state="disabled",
+        )
+        self.btn_pdf_conciliacao.pack(side=LEFT)
+        self.lbl_resumo_conciliacao = Label(
+            self.aba_conciliacao_contabil,
+            text="Selecione os três arquivos para iniciar a comparação.",
+            bg=COR_CARD, fg=COR_TEXTO, anchor="w", justify="left", font=FONTE_NORMAL,
+        )
+        self.lbl_resumo_conciliacao.pack(fill=X, padx=9, pady=(0, 5))
+        painel = ttk.Frame(self.aba_conciliacao_contabil)
+        painel.pack(fill=BOTH, expand=True, padx=9, pady=(0, 8))
+        colunas = ("status", "numero", "modelo", "operacao", "fiscal", "contrib",
+                   "contab", "diferenca", "motivo")
+        self.tabela_conciliacao_contabil = ttk.Treeview(
+            painel, columns=colunas, show="headings", height=15
+        )
+        titulos = ("Situação", "Documento", "Modelo", "Operação", "Fiscal R$",
+                   "Contrib. R$", "Contábil R$", "Dif. Fiscal/Contábil", "Motivo")
+        larguras = (115, 115, 70, 85, 110, 110, 110, 150, 650)
+        for chave, titulo, largura in zip(colunas, titulos, larguras):
+            self.tabela_conciliacao_contabil.heading(chave, text=titulo)
+            self.tabela_conciliacao_contabil.column(chave, width=largura, anchor="w")
+        scroll_y = ttk.Scrollbar(painel, orient="vertical",
+                                  command=self.tabela_conciliacao_contabil.yview)
+        scroll_x = ttk.Scrollbar(painel, orient="horizontal",
+                                  command=self.tabela_conciliacao_contabil.xview)
+        self.tabela_conciliacao_contabil.configure(
+            yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set,
+        )
+        self.tabela_conciliacao_contabil.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+        painel.grid_columnconfigure(0, weight=1)
+        painel.grid_rowconfigure(0, weight=1)
+
+    def _selecionar_arquivo_conciliacao(self, fonte):
+        tipos = (
+            [("Arquivo SPED", "*.txt"), ("Todos os arquivos", "*.*")]
+            if fonte != "CONTABILIDADE"
+            else [("Relatório tabular", "*.xlsx *.xlsm *.csv *.txt"), ("Todos os arquivos", "*.*")]
+        )
+        caminho = filedialog.askopenfilename(
+            title="Selecione " + fonte, filetypes=tipos, parent=self,
+        )
+        if not caminho:
+            return
+        self.arquivos_conciliacao[fonte] = caminho
+        self.rotulos_arquivos_conciliacao[fonte].configure(text=Path(caminho).name)
+        self.conciliacao_contabil = None
+        self.btn_excel_conciliacao.configure(state="disabled")
+        self.btn_pdf_conciliacao.configure(state="disabled")
+        self.lbl_resumo_conciliacao.config(text="Arquivo alterado: execute uma nova comparação.")
+
+    def _executar_conciliacao_contabil(self):
+        fontes = self.arquivos_conciliacao
+        if any(not fontes[fonte] for fonte in ("FISCAL", "CONTRIBUICOES", "CONTABILIDADE")):
+            messagebox.showwarning(
+                "Conciliação Contábil", "Selecione os três arquivos antes de comparar.", parent=self,
+            )
+            return
+        self.conciliacao_contabil = None
+        self.btn_excel_conciliacao.configure(state="disabled")
+        self.btn_pdf_conciliacao.configure(state="disabled")
+        try:
+            resultado = conciliar_arquivos(
+                fontes["FISCAL"], fontes["CONTRIBUICOES"], fontes["CONTABILIDADE"]
+            )
+        except (OSError, ValueError, ErroConciliacao) as erro:
+            messagebox.showerror("Erro na conciliação", str(erro), parent=self)
+            return
+        self.conciliacao_contabil = resultado
+        tabela = self.tabela_conciliacao_contabil
+        for item in tabela.get_children():
+            tabela.delete(item)
+
+        def moeda(valor):
+            return "" if valor is None else f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+        for linha in resultado.linhas:
+            f, c, b = linha.fiscal, linha.contribuicoes, linha.contabilidade
+            tabela.insert("", END, values=(
+                linha.situacao, linha.numero, linha.documento.modelo,
+                {"0": "Entrada", "1": "Saída"}.get(linha.documento.operacao, ""),
+                moeda(f.valor if f else None),
+                moeda(c.valor if c else None),
+                moeda(b.valor if b else None),
+                moeda(linha.diferenca("fiscal", "contabilidade")),
+                linha.detalhes,
+            ))
+        self.lbl_resumo_conciliacao.configure(
+            text=(f"CNPJ {resultado.cnpj} | {resultado.competencia} | "
+                  f"{resultado.conciliados} conciliados | {resultado.divergencias} divergências | "
+                  f"{resultado.revisar} revisar | {len(resultado.linhas)} grupos. "
+                  "Diferenças documentais exigem conferência contábil e tributária.")
+        )
+        self.btn_excel_conciliacao.configure(state="normal")
+        self.btn_pdf_conciliacao.configure(state="normal")
+        self.lbl_status.configure(text="Conciliação documental concluída; arquivos de origem preservados.")
+        self.abas.select(self.aba_conciliacao_contabil)
+
+    def _salvar_conciliacao_excel(self):
+        if self.conciliacao_contabil is None:
+            return
+        arquivo = filedialog.asksaveasfilename(
+            title="Salvar conciliação em Excel", defaultextension=".xlsx",
+            initialfile="FiscalPro_Conciliacao_SPED_Contabilidade.xlsx",
+            filetypes=[("Excel", "*.xlsx")], parent=self,
+        )
+        if not arquivo:
+            return
+        try:
+            self.conciliacao_contabil.salvar_excel(arquivo)
+            messagebox.showinfo("Relatório salvo", f"Excel gerado:\n{arquivo}", parent=self)
+        except (OSError, ValueError) as erro:
+            messagebox.showerror("Erro ao gerar Excel", str(erro), parent=self)
+
+    def _salvar_conciliacao_pdf(self):
+        if self.conciliacao_contabil is None:
+            return
+        arquivo = filedialog.asksaveasfilename(
+            title="Salvar resumo PDF", defaultextension=".pdf",
+            initialfile="FiscalPro_Conciliacao_SPED_Contabilidade.pdf",
+            filetypes=[("PDF", "*.pdf")], parent=self,
+        )
+        if not arquivo:
+            return
+        try:
+            self.conciliacao_contabil.salvar_pdf(arquivo)
+            messagebox.showinfo("Relatório salvo", f"PDF gerado:\n{arquivo}", parent=self)
+        except (OSError, ValueError) as erro:
+            messagebox.showerror("Erro ao gerar PDF", str(erro), parent=self)
 
     def _campo_info(self, master, titulo, linha, coluna):
         frame = Frame(master, bg=COR_CARD)
