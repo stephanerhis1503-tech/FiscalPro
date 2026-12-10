@@ -1457,7 +1457,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             )
             messagebox.showinfo(
                 "Bloco 1 atualizado",
-                f"Situacao salva: {situacao_salva}\\n"
+                f"Situacao salva: {situacao_salva}\n"
                 + ("Fechamento recalculado sem reimportar XMLs."
                    if self.previa is not None
                    else "Gere a previa para atualizar o fechamento."),
