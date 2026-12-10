@@ -1400,13 +1400,12 @@ class JanelaGeradorSPEDXML(Toplevel):
             combo.pack(side=LEFT, padx=6)
             if campo == "IND_CART" and dados["uf"] == "SP" and int(dados["competencia"][-4:]) >= 2023:
                 ttk.Label(linha, text="SP: indicar N por dispensa do 1601").pack(side=LEFT)
-        confirmar_sem_adicionais = BooleanVar(master=janela, value=False)
-        ttk.Checkbutton(
+        ttk.Label(
             base,
-            text="Confirmo, apos revisar os 13 indicadores e as demais obrigacoes "
-                 "do Bloco 1, que nao existem registros adicionais exigiveis "
-                 "nesta competencia. Concluir Bloco 1 como SEM REGISTROS ADICIONAIS.",
-            variable=confirmar_sem_adicionais,
+            text="Para concluir o Bloco 1, use o botao especifico abaixo, "
+                 "SOMENTE se os 13 indicadores forem N e nao houver "
+                 "outros registros obrigatorios.",
+            wraplength=810,
         ).pack(anchor="w", pady=(8, 4))
         ttk.Label(base, text="Referencia documental do Bloco 1:").pack(anchor="w", pady=(8, 3))
         referencia = StringVar(master=janela, value=str(bloco.get("referencia") or "").strip())
@@ -1414,7 +1413,7 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         rodape = ttk.Frame(base)
         rodape.pack(fill=X, pady=(14, 0))
-        def salvar() -> None:
+        def salvar(*, concluir_bloco1: bool = False) -> None:
             valores = {campo: campo_var.get() for campo, campo_var in respostas.items()}
             if "PENDENTE" in valores.values():
                 messagebox.showwarning(
@@ -1426,34 +1425,54 @@ class JanelaGeradorSPEDXML(Toplevel):
                 novo = preparar_indicadores_1010(
                     dados, valores, referencia=referencia.get(),
                     conferencia_confirmada=True,
-                    sem_registros_adicionais_confirmado=confirmar_sem_adicionais.get(),
+                    sem_registros_adicionais_confirmado=concluir_bloco1,
                 )
             except ValueError as exc:
                 messagebox.showerror("1010 nao registrado", str(exc), parent=janela)
                 return
             if not messagebox.askyesno(
                 "Confirmacao documental 1010",
-                "Confirma que TODOS os 13 indicadores foram conferidos "
-                "com a documentacao? A escolha S exige tratar os registros "
-                "correspondentes. A opcao SEM REGISTROS ADICIONAIS somente "
-                "e valida se todos os indicadores forem N e nao houver "
-                "outro registro exigivel. Nao libera transmissao.",
+                ("Confirma a revisao documental dos 13 indicadores 1010 "
+                 "E a inexistencia de OUTROS registros obrigatorios no Bloco 1? "
+                 "A situacao sera alterada para SEM REGISTROS ADICIONAIS. "
+                 "Nao libera transmissao."
+                 if concluir_bloco1 else
+                 "Confirma a revisao documental dos 13 indicadores 1010? "
+                 "A situacao do Bloco 1 sera MANTIDA; caso esteja A ESCRITURAR, "
+                 "a estrutura integral continuara bloqueada."),
                 default="no", parent=janela,
             ):
                 return
             dados.update(novo)
             if self.previa is not None:
                 self._atualizar_aplicabilidade()
-            self.status_var.set(
-                "Bloco 1 concluido; gere a previa e confira o fechamento."
-                if confirmar_sem_adicionais.get()
-                else "1010 revisado. Bloco 1 ainda A ESCRITURAR; "
-                     "verifique os registros adicionais."
-            )
+            situacao_salva = novo["blocos"]["1"]["situacao"]
             janela.destroy()
+            if self.previa is not None:
+                # A previa ja recebe a revisao atualizada. Nao precisa
+                # regenerar ou reimportar os XMLs para ver o fechamento.
+                self.conferir_montagem_integrada()
+            self.status_var.set(
+                "Bloco 1: " + situacao_salva + ". Situacao salva na competencia."
+            )
+            messagebox.showinfo(
+                "Bloco 1 atualizado",
+                f"Situacao salva: {situacao_salva}\\n"
+                + ("Fechamento recalculado sem reimportar XMLs."
+                   if self.previa is not None
+                   else "Gere a previa para atualizar o fechamento."),
+                parent=self,
+            )
 
         ttk.Button(rodape, text="Cancelar", command=janela.destroy).pack(side=RIGHT)
-        ttk.Button(rodape, text="Conferir e salvar 1010", command=salvar).pack(side=RIGHT, padx=(0, 8))
+        ttk.Button(
+            rodape, text="Salvar e concluir Bloco 1 (13 N)",
+            command=lambda: salvar(concluir_bloco1=True),
+        ).pack(side=RIGHT, padx=(0, 8))
+        ttk.Button(
+            rodape, text="Salvar 1010 sem concluir",
+            command=lambda: salvar(concluir_bloco1=False),
+        ).pack(side=RIGHT, padx=(0, 8))
         janela.bind("<Escape>", lambda _event: janela.destroy())
 
     def revisar_aplicabilidade_lote(self) -> None:
