@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from collections import defaultdict
 
 from src.sped.gerador_xml_txt_rascunho import _dados
+from src.sped.gerador_xml_operacoes_lote import resumir_operacoes_lote, formatar_resumo_operacoes_lote
 
 _GRUPOS = (
     "ESTRUTURA_E_LAYOUT",
@@ -128,7 +129,7 @@ def triagem_prioritaria_efd(
     resumo = p.get("resumo") or {}
     if not isinstance(resumo, Mapping):
         resumo = {}
-    transportes = resumo.get("transportes_cte") or {}
+    transportes = resumo.get("transportes_cte") or p.get("conciliacao_cte") or {}
     if not isinstance(transportes, Mapping):
         transportes = {}
     cde = painel.get("auditoria_cde") or {}
@@ -140,8 +141,10 @@ def triagem_prioritaria_efd(
     campos_pendentes = painel.get("pendencias_campos") or {}
     if not isinstance(campos_pendentes, Mapping):
         raise ValueError("Campos a conferir invalidos")
+    operacoes = resumir_operacoes_lote(p)
     return {
         "tipo": "TRIAGEM_PENDENCIAS_EFD_NAO_TRANSMITIR",
+        "operacoes_lote": operacoes,
         "cnpj": p["cnpj"], "competencia": p["competencia"], "uf": p["uf"],
         "grupos": por_grupo,
         "qtd_bloqueios_fiscais": _numero(painel.get("bloqueios_fiscais")),
@@ -164,7 +167,7 @@ def triagem_prioritaria_efd(
         "nfe_sem_cte_no_lote": len(
             transportes.get("nfes_sem_cte_correspondente_no_lote") or []
         ),
-        "ctes_no_lote": _numero(transportes.get("qtd_ctes")),
+        "ctes_no_lote": _numero(transportes.get("qtd_ctes")) or operacoes["ctes_identificados"],
         "alerta": (
             "Documentos referenciados fora do lote e NF-e sem CT-e vinculado "
             "nao representam, isoladamente, irregularidade fiscal."
@@ -207,6 +210,8 @@ def formatar_triagem_prioritaria_efd(diagnostico: Mapping[str, object]) -> str:
             )
             linhas.append("  Acao: " + str(item["proxima_acao"]))
         linhas.append("")
+    linhas.append(formatar_resumo_operacoes_lote(diagnostico["operacoes_lote"]))
+    linhas.append("")
     linhas.extend((
         "CONCILIACAO DOCUMENTAL (NAO E ERRO CONFIRMADO):",
         f"- {diagnostico['ctes_no_lote']} CT-e no lote.",
