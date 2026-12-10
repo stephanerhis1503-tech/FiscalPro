@@ -239,8 +239,9 @@ def preparar_indicadores_1010(
     *,
     referencia: str,
     conferencia_confirmada: bool = False,
+    sem_registros_adicionais_confirmado: bool = False,
 ) -> dict[str, object]:
-    """Registra as 13 respostas documentadas sem alterar a situacao do bloco 1.
+    """Registra o 1010 e, se confirmado, conclui a ausencia de adicionais.
 
     Nao inventa registros adicionais nem substitui a conferencia da UF.
     """
@@ -252,6 +253,13 @@ def preparar_indicadores_1010(
         raise ValueError("O registro 1010 exige os 13 indicadores, sem omissoes.")
     if any(indicadores[campo] not in ("S", "N") for campo in CAMPOS_1010):
         raise ValueError("Cada indicador 1010 deve ser S ou N.")
+    if sem_registros_adicionais_confirmado and any(
+        indicadores[campo] != "N" for campo in CAMPOS_1010
+    ):
+        raise ValueError(
+            "Nao e possivel declarar SEM REGISTROS ADICIONAIS: "
+            "ha indicador S no 1010. Mantenha A ESCRITURAR e trate o registro."
+        )
     if not isinstance(referencia, str) or not 8 <= len(referencia.strip()) <= 200:
         raise ValueError("Informe referencia documental de 8 a 200 caracteres.")
     if any(ord(c) < 32 or c in "|<>" for c in referencia):
@@ -271,6 +279,10 @@ def preparar_indicadores_1010(
         "referencia": referencia.strip(),
         "indicadores_1010": {campo: indicadores[campo] for campo in CAMPOS_1010},
     }
+    if sem_registros_adicionais_confirmado:
+        # Requer ato explicito do usuario alem dos 13 indicadores N.
+        # A ausencia de obrigacoes nao pode ser deduzida de XMLs.
+        novo_bloco["situacao"] = "SEM_REGISTROS_ADICIONAIS"
     candidato = {
         **declaracoes,
         "blocos": {**atuais, "1": novo_bloco},
