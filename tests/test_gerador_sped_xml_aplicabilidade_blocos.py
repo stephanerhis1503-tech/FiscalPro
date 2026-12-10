@@ -195,3 +195,45 @@ def test_1010_nao_aceita_pendencias_ou_aprovacao_implicitamente():
             base, valores, referencia="Conferencia do 1010",
             conferencia_confirmada=True,
         )
+
+
+def test_1010_conclusao_assistida_sem_registros_na_mesma_etapa():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_indicadores_1010
+    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+    origem = {
+        "cnpj_empresa": CNPJ, "competencia": "12/2026", "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "blocos": {"1": {"situacao": "REGISTROS_ADICIONAIS_A_ESCRITURAR",
+                         "revisado": True, "referencia": "Conferencia bloco 1"}},
+    }
+    respostas = {campo: "N" for campo in CAMPOS_1010}
+    resultado = preparar_indicadores_1010(
+        origem, respostas, referencia="Conferencia documental 1010 dezembro",
+        conferencia_confirmada=True, sem_registros_adicionais_confirmado=True,
+    )
+    assert resultado["blocos"]["1"]["situacao"] == "SEM_REGISTROS_ADICIONAIS"
+    assert resultado["blocos"]["1"]["indicadores_1010"] == respostas
+    assert origem["blocos"]["1"]["situacao"] == "REGISTROS_ADICIONAIS_A_ESCRITURAR"
+
+
+def test_1010_nao_conclui_bloco_1_quando_existe_indicador_sim():
+    from src.sped.gerador_xml_aplicabilidade_blocos import preparar_indicadores_1010
+    from src.sped.gerador_xml_blocos_estrutura import CAMPOS_1010
+    origem = {
+        "cnpj_empresa": CNPJ, "competencia": "12/2026", "uf": "SP",
+        "origem": "DECLARADO_PELO_USUARIO",
+        "blocos": {"1": {"situacao": "REGISTROS_ADICIONAIS_A_ESCRITURAR",
+                         "revisado": True, "referencia": "Conferencia bloco 1"}},
+    }
+    respostas = {campo: "N" for campo in CAMPOS_1010}
+    respostas["IND_EXP"] = "S"
+    with pytest.raises(ValueError, match="indicador S"):
+        preparar_indicadores_1010(
+            origem, respostas, referencia="Conferencia documental 1010 dezembro",
+            conferencia_confirmada=True, sem_registros_adicionais_confirmado=True,
+        )
+    resultado = preparar_indicadores_1010(
+        origem, respostas, referencia="Conferencia documental 1010 dezembro",
+        conferencia_confirmada=True,
+    )
+    assert resultado["blocos"]["1"]["situacao"] == "REGISTROS_ADICIONAIS_A_ESCRITURAR"
