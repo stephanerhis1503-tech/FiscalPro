@@ -1,5 +1,7 @@
 """Metadados centrais do FiscalPro.
 
+Versão 18.3.4 — Revisão do enquadramento de ICMS-ST/MG e da MVA na conferência de XML.
+
 Versão 18.3.3 — Hotfix PR30: retirar da navegação principal Correções, Relatórios
  e Controle de Entregas sem apagar dados, mantendo a Conciliação Contábil;
  PR29 permanece isolada. O instalador não altera dados financeiros persistentes.
@@ -880,9 +882,9 @@ DESCRICAO_APP = (
 SLOGAN = "Simples, seguro e rastreável"
 
 # Versão exibida no sistema e versão numérica reservada ao instalador do Windows.
-VERSAO_APP = "18.3.3"
+VERSAO_APP = "18.3.4"
 VERSAO_INTERFACE = VERSAO_APP
-VERSAO_ARQUIVO_WINDOWS = "18.3.3.0"
+VERSAO_ARQUIVO_WINDOWS = "18.3.4.0"
 
 PUBLICADOR = "Stephane Rhis"
 CREDITOS = "Stephane Rhis + ChatGPT"
