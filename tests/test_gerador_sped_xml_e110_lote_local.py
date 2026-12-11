@@ -122,3 +122,35 @@ def test_lote_conciliacoes_exigem_referencia_documental():
             conferencia_documental_confirmada=True,
             transferencia_saldo_conferidos=True,
         )
+
+
+def test_proposta_debito_xml_calcula_sem_gerar_credito():
+    from src.sped.gerador_xml_e110_lote_local import calcular_proposta_debitos_xml
+    memoria = {
+        "cnpj": CNPJ, "competencia": COMP,
+        "quantidade_nfes_saida_encontradas": 139,
+        "quantidade_nfes_saida_conferidas": 139,
+        "conciliacao_c100_c190_sem_divergencias": True,
+        "icms_proprio_debito_candidato_lote": "1319.40",
+        "total_icms_c190_saidas_xml": "1319.40",
+        "total_icms_c100_saidas_xml": "1319.40",
+    }
+    res = calcular_proposta_debitos_xml(memoria, cnpj=CNPJ, competencia=COMP)
+    assert res["valor_documental"] == "1319.40"
+    assert res["status"] == "PROPOSTA_NAO_CONFIRMADA"
+    assert res["credito_cte_apropriado"] is False
+
+
+def test_proposta_debito_xml_nao_sugere_valor_com_divergencia():
+    from src.sped.gerador_xml_e110_lote_local import calcular_proposta_debitos_xml
+    memoria = {
+        "cnpj": CNPJ, "competencia": COMP,
+        "quantidade_nfes_saida_encontradas": 139,
+        "quantidade_nfes_saida_conferidas": 139,
+        "conciliacao_c100_c190_sem_divergencias": True,
+        "icms_proprio_debito_candidato_lote": "1319.40",
+        "total_icms_c190_saidas_xml": "1319.40",
+        "total_icms_c100_saidas_xml": "1319.39",
+    }
+    with pytest.raises(ValueError, match="divergentes"):
+        calcular_proposta_debitos_xml(memoria, cnpj=CNPJ, competencia=COMP)
