@@ -199,24 +199,21 @@ class JanelaPrincipal:
         self.aba_entregas = ttk.Frame(self.notebook, style="Page.TFrame")
         self.aba_nfse = ttk.Frame(self.notebook, style="Page.TFrame")
 
+        # PR30: somente os modulos ativos na navegacao. Quadros legados
+        # ficam definidos para compatibilidade, porem nao sao exibidos,
+        # inicializados nem recebem comandos. Nenhum dado e apagado.
         self.notebook.add(self.aba_sped, text="  SPED  ")
         self.notebook.add(self.aba_empresas, text="  Empresas  ")
         self.notebook.add(self.aba_tributacao, text="  Tributação  ")
-        self.notebook.add(self.aba_correcoes, text="  Correções  ")
         self.notebook.add(self.aba_dere, text="  DeRE  ")
-        self.notebook.add(self.aba_relatorios, text="  Relatórios  ")
         self.notebook.add(self.aba_financeiro, text="  Contas a Pagar  ")
-        self.notebook.add(self.aba_entregas, text="  Controle de Entregas  ")
         self.notebook.add(self.aba_nfse, text="  NF-e / NFS-e  ")
 
         self.criar_painel_sped()
         self.criar_painel_empresas()
         self.criar_painel_tributacao()
-        self.criar_painel_correcoes()
         self.criar_painel_dere()
-        self.criar_painel_relatorios()
         self.criar_painel_financeiro()
-        self.criar_painel_entregas()
         self.criar_painel_nfse()
 
     def _cabecalho_pagina(self, master, titulo: str, descricao: str):
@@ -882,11 +879,14 @@ class JanelaPrincipal:
 
     def _empresas_atualizadas(self):
         """Atualiza os painéis persistentes após mudar o cadastro central."""
-        try:
-            self.painel_entregas.servico.sincronizar_estrutura_atual()
-            self.painel_entregas.atualizar()
-        except Exception:
-            pass
+        # Painel de entregas foi retirado da navegacao. Se outra integracao
+        # o inicializar explicitamente, a sincronizacao continua disponivel.
+        if hasattr(self, "painel_entregas"):
+            try:
+                self.painel_entregas.servico.sincronizar_estrutura_atual()
+                self.painel_entregas.atualizar()
+            except Exception:
+                pass
         try:
             self.painel_contas_pagar.atualizar()
         except Exception:
