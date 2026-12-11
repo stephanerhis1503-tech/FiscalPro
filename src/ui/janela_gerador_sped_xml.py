@@ -21,6 +21,10 @@ from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
 from src.sped.gerador_xml_e110_lote_local import (
     preparar_e110_lote_sem_pva, calcular_proposta_debitos_xml, GRUPO_POR_CAMPO,
 )
+from src.sped.gerador_xml_apuracao_automatica import (
+    preparar_apuracao_automatica, registrar_propostas_apuracao,
+    formatar_apuracao_automatica,
+)
 from src.sped.gerador_xml_blocos_pva_lote import propor_blocos_auxiliares_pva
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
@@ -332,8 +336,10 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         acoes_e110 = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_e110, text="Apuracao automatica ICMS (painel)",
+                   command=self.abrir_apuracao_automatica).pack(side=LEFT)
         ttk.Button(acoes_e110, text="E110 sem PVA: revisar 11 campos (lote)",
-                   command=self.revisar_e110_local_lote).pack(side=LEFT)
+                   command=self.revisar_e110_local_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_e110, text="E110 do PVA: revisar 11 campos (lote)",
                    command=self.revisar_e110_pva_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT, padx=(7, 0))
@@ -2769,6 +2775,137 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is not None:
             confirmacoes = self._obter_confirmacoes()
             self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def abrir_apuracao_automatica(self) -> None:
+        """Demonstra o ICMS calculavel e registra apenas propostas aprovadas."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Previa necessaria", "Gere a previa XML antes de apurar o ICMS.",
+                parent=self,
+            )
+            return
+        try:
+            painel = preparar_apuracao_automatica(self.previa)
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Apuracao nao montada", str(exc), parent=self)
+            return
+        janela = Toplevel(self)
+        janela.title("FiscalPro - Demonstrativo automatico de ICMS (pre-apuracao)")
+        janela.geometry("950x730")
+        janela.minsize(760, 550)
+        janela.transient(self)
+        janela.grab_set()
+        quadro = ttk.Frame(janela, padding=10)
+        quadro.pack(fill=BOTH, expand=True)
+        ttk.Label(
+            quadro, text=f"Pre-apuracao ICMS | {painel['competencia']} / {painel['uf']}",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 5))
+        area = ttk.Frame(quadro)
+        area.pack(fill=BOTH, expand=True)
+        texto = Text(area, wrap="word", font=("Consolas", 10))
+        barra = ttk.Scrollbar(area, command=texto.yview)
+        texto.configure(yscrollcommand=barra.set)
+        texto.pack(side=LEFT, fill=BOTH, expand=True)
+        barra.pack(side=RIGHT, fill=Y)
+        texto.insert("1.0", formatar_apuracao_automatica(painel))
+        texto.configure(state="disabled")
+        opcao_debito = BooleanVar(master=janela, value=False)
+        opcao_ajustes = BooleanVar(master=janela, value=False)
+        ttk.Checkbutton(
+            quadro, variable=opcao_debito,
+            text="Registrar debito C100/C190 (apos conferir completude das operacoes).",
+        ).pack(anchor="w", pady=(5, 1))
+        ttk.Checkbutton(
+            quadro, variable=opcao_ajustes,
+            text="Registrar totais E111 revisados (inclui zero se ausencia confirmada).",
+        ).pack(anchor="w", pady=1)
+        botoes = ttk.Frame(quadro)
+        botoes.pack(fill=X, pady=(10, 1))
+
+        def registrar() -> None:
+            debito = opcao_debito.get()
+            ajustes = opcao_ajustes.get()
+            if not debito and not ajustes:
+                messagebox.showwarning(
+                    "Escolha uma proposta",
+                    "Marque os grupos que foram efetivamente conferidos.",
+                    parent=janela,
+                )
+                return
+            if painel["correcoes_cde_bloqueadas"]:
+                messagebox.showerror(
+                    "C/D bloqueado",
+                    "Ha correcoes documentadas bloqueadas; revise antes de registrar E110.",
+                    parent=janela,
+                )
+                return
+            ref_debito = ""
+            ref_ajustes = ""
+            if debito:
+                ref_debito = simpledialog.askstring(
+                    "Suporte dos debitos",
+                    "Referencia da conciliacao completa C100/C190, devolucoes "
+                    "e documentos de 12/2026 (8 a 200 caracteres):",
+                    parent=janela,
+                )
+                if ref_debito is None:
+                    return
+            if ajustes:
+                ref_ajustes = simpledialog.askstring(
+                    "Suporte dos ajustes",
+                    "Referencia documental dos ajustes E111 e revisao de ausencia "
+                    "dos demais ajustes da competencia (8 a 200 caracteres):",
+                    parent=janela,
+                )
+                if ref_ajustes is None:
+                    return
+            if not messagebox.askyesno(
+                "Confirmacao fiscal da apuracao",
+                "Confirma que os documentos dos grupos selecionados foram "
+                "conferidos, incluindo seus zeros? O sistema registra em lote "
+                "somente valores apurados, sem presumir creditos fiscais "
+                "nem encerrar automaticamente E110/E116. Continuar?",
+                default="no", icon="warning", parent=janela,
+            ):
+                return
+            try:
+                proposta, resumo = registrar_propostas_apuracao(
+                    self.previa, self._obter_confirmacoes(),
+                    registrar_debito=debito, registrar_ajustes=ajustes,
+                    referencia_debito=ref_debito, referencia_ajustes=ref_ajustes,
+                    conferencia_debito_confirmada=debito,
+                    conferencia_ajustes_confirmada=ajustes,
+                )
+                self.confirmacoes_por_periodo[
+                    (proposta.cnpj_empresa, proposta.competencia)
+                ] = proposta
+                self._aplicar_confirmacoes_na_previa()
+                self._atualizar_bloco_e()
+                janela.destroy()
+                self.conferir_montagem_integrada()
+                self.status_var.set(
+                    f"Pre-apuracao: {resumo['campos_documentados']}/11 campos E110 documentados. "
+                    "Creditos fiscais continuam em revisao."
+                )
+                messagebox.showinfo(
+                    "Demonstrativo atualizado",
+                    f"{resumo['campos_documentados']} campos E110 documentados. "
+                    "Revise os creditos, o saldo anterior e as obrigacoes E116 "
+                    "antes de concluir a apuracao. NAO TRANSMITIR.",
+                    parent=self,
+                )
+            except (ValueError, KeyError, TypeError) as exc:
+                messagebox.showerror(
+                    "Proposta nao registrada", str(exc), parent=janela,
+                )
+
+        ttk.Button(botoes, text="Fechar", command=janela.destroy).pack(side=RIGHT)
+        ttk.Button(
+            botoes, text="Conferir e registrar propostas em lote",
+            command=registrar,
+        ).pack(side=RIGHT, padx=(0, 8))
+        janela.bind("<Escape>", lambda _event: janela.destroy())
 
     def revisar_e110_local_lote(self) -> None:
         """Preenche de uma vez os 11 campos-base, sem exigir TXT do PVA."""
