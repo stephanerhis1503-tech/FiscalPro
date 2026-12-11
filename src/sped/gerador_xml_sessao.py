@@ -20,6 +20,7 @@ from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 from src.sped.gerador_xml_aplicabilidade_blocos import analisar_aplicabilidade_blocos
 from src.sped.gerador_xml_e300_e310_e316 import preparar_e300_e310_e316
 from src.sped.gerador_xml_correcoes_cde import validar_correcoes_cde
+from src.sped.gerador_xml_reaproveitar_0200 import validar_reaproveitamento_0200
 
 
 @dataclass
@@ -31,6 +32,7 @@ class EstadoTesteXML:
     classificacoes_credito_cte: dict[str, str]
     custeio_frete_cte_declarado: dict[str, str]
     tipos_item_confirmados: dict[str, dict[str, str]]
+    reaproveitamento_0200: dict[str, object]
     descricoes_unidades_confirmadas: dict[str, str]
     conferencia_catalogo_olist: dict[str, object]
     confirmacoes_bloco_e: dict[str, object]
@@ -192,6 +194,11 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
                 raise ValueError("A confirmacao aceita somente mercadoria para revenda (00)")
         tipos_item_confirmados[str(chave_nf)] = dict(codigos)
 
+    reaproveitamento_0200 = validar_reaproveitamento_0200(
+        payload.get("reaproveitamento_0200"),
+        cnpj=cnpj, competencia=competencia, uf=uf,
+    )
+
     descricoes_unidades_confirmadas: dict[str, str] = {}
     descricao_registros = payload.get("descricoes_unidades_confirmadas") or {}
     if not isinstance(descricao_registros, dict):
@@ -263,6 +270,7 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         datas_entrada=datas, classificacoes_credito_cte=classificacoes_credito_cte,
         custeio_frete_cte_declarado=custeio_frete_cte_declarado,
         tipos_item_confirmados=tipos_item_confirmados,
+        reaproveitamento_0200=reaproveitamento_0200,
         descricoes_unidades_confirmadas=descricoes_unidades_confirmadas,
         conferencia_catalogo_olist=conferencia_catalogo_olist,
         confirmacoes_bloco_e=dict(confirmacoes_bloco_e),
