@@ -12,6 +12,7 @@ from pathlib import Path
 from src.sped.gerador_xml_montagem_integrada import diagnosticar_montagem_integrada
 from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
 from src.sped.gerador_xml_txt_rascunho import _dados, diagnosticar_campos_txt_rascunho
+from src.sped.gerador_xml_correcoes_cde import aplicar_correcoes_cde
 from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
 
 
@@ -20,9 +21,13 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
     dados = _dados(previa)
     montagem = diagnosticar_montagem_integrada(previa)
     linhas = list(montagem.get("_registros_candidatos_internos") or ())
-    # Consolidar por campo os mesmos apontamentos que, em 11/2026, eram
-    # resolvidos em lote (nao solicitar 1 print por ocorrencia).
-    diagnostico_campos = diagnosticar_campos_txt_rascunho(dados)
+    # O TXT/montagem integrada usa as correcoes documentadas. O painel deve
+    # contar as MESMAS linhas corrigidas, nao a previa XML original, senao
+    # exibe falsamente "83 pendentes" apos a revisao de D190 em lote.
+    memoria_corrigida, resultado_correcoes = aplicar_correcoes_cde(
+        dados, dados.get("correcoes_cde_documentadas"),
+    )
+    diagnostico_campos = diagnosticar_campos_txt_rascunho(memoria_corrigida)
     pendentes_por_campo = {
         str(campo): int(qtd)
         for campo, qtd in (diagnostico_campos.get("campos_a_conferir") or {}).items()
@@ -154,6 +159,9 @@ def preparar_exportacao_integral(previa: object) -> dict[str, object]:
         "linhas_fiscais_parciais": total_fiscais,
         "linhas_fiscais_por_bloco": dict(linhas_fiscais),
         "campos_pva_em_lote": dict(sorted(pendentes_por_campo.items())),
+        "correcoes_cde_declaradas": resultado_correcoes["total_declaradas"],
+        "correcoes_cde_aplicadas": resultado_correcoes["quantidade_aplicadas"],
+        "correcoes_cde_bloqueadas": resultado_correcoes["quantidade_bloqueadas"],
         "c170_emissao_propria_suprimidos_txt": registros_c170_proprios,
         "motivos_estrutura": motivos_estrutura,
         "resumo_frentes": resumo_pendencias,
@@ -191,12 +199,24 @@ def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
     por_campo = relatorio.get("campos_pva_em_lote") or {}
     linhas.append("CONTROLE PVA EM LOTE - CORRECOES REAPROVEITAVEIS DE 11/2026:")
     linhas.append(
+        "- Correcoes C/D documentadas: "
+        f"{relatorio.get('correcoes_cde_declaradas', 0)} declaradas; "
+        f"{relatorio.get('correcoes_cde_aplicadas', 0)} aplicadas; "
+        f"{relatorio.get('correcoes_cde_bloqueadas', 0)} bloqueadas."
+    )
+    if relatorio.get("correcoes_cde_bloqueadas", 0):
+        linhas.append(
+            "- ATENCAO: revisao de grupo/chave alterada; conferir os bloqueios "
+            "na aba Auditoria C/D/E antes de validar no PVA."
+        )
+    linhas.append(
         "- NF-e saida propria: " + str(
             relatorio.get("c170_emissao_propria_suprimidos_txt", 0)
         ) + " C170 de emissao propria omitidos do TXT (itens preservados no JSON)."
     )
     if por_campo:
-        linhas.append("- Campos por registro (na previa, sem duplicar erros do PVA):")
+        linhas.append("- Campos ainda pendentes APOS as correcoes C/D documentadas "
+                      "(pre-checagem local, nao erros confirmados do PVA):")
         for campo, qtd in sorted(
             por_campo.items(), key=lambda item: (-int(item[1]), item[0])
         )[:18]:
@@ -204,7 +224,7 @@ def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
         if len(por_campo) > 18:
             linhas.append(f"  E outros {len(por_campo)-18} campo(s): consultar abas detalhadas.")
     else:
-        linhas.append("- Nenhum campo vazio detectado pela pre-checagem local.")
+        linhas.append("- Nenhum campo vazio detectado APOS as correcoes na pre-checagem local.")
     linhas.extend((
         "- D100/D190: conferir CST, base, ICMS, reducao e campos de transporte em lote, "
         "sem presumir credito.",
