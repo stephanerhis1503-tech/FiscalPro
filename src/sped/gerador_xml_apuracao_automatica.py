@@ -170,6 +170,12 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
         pendencias.append(
             f"Creditos: {falhas_entradas} NF-e(s) de entrada com ICMS nao legivel."
         )
+    if qtd_entradas and _moeda(creditos_entrada, "ICMS observado entradas") == 0:
+        pendencias.append(
+            f"ATENCAO: {qtd_entradas} NF-e de entrada com soma C190.VL_ICMS = 0,00; "
+            "comparar XMLs, CFOP/CST e tratamento de creditos antes de concluir "
+            "que nao existe ICMS aproveitavel."
+        )
     pendencias.append(
         "ICMS de entradas e CT-e e apenas evidencia: classificar direito a credito "
         "por operacao; nao apropriar automaticamente."
@@ -314,7 +320,7 @@ def formatar_apuracao_automatica(painel: Mapping[str, object]) -> str:
         ),
         "",
         "2) CREDITOS (SOMENTE EVIDENCIA, NUNCA APROPRIADOS)",
-        f"ICMS observado nas entradas: R$ {painel['icms_entrada_observado_sem_credito']}",
+        f"Soma C190.VL_ICMS das entradas (NAO e credito): R$ {painel['icms_entrada_observado_sem_credito']}",
         f"Entradas analisadas: {painel['nfe_entradas_observadas']}",
         f"ICMS potencial CT-e: R$ {painel['icms_cte_potencial_sem_credito']}",
         "Elegibilidade depende da operacao e da documentacao, nao do XML isolado.",
