@@ -147,6 +147,10 @@ def montar_pre_apuracao_e110(preview: "PreviaSpedXML") -> PreApuracaoE110XML:
         pendencias.append(
             f"{total_saida - conciliadas} NF-e de saida nao reconciliada(s) em C100/C190."
         )
+    # A conciliacao C100/C190 e independente do saldo anterior e dos
+    # ajustes. A falta do saldo bloqueia o E110 final, MAS NAO impede
+    # calcular o total DOCUMENTAL de ICMS das NF-e ja conciliadas.
+    nfes_conciliadas = bool(total_saida and conciliadas == total_saida and not pendencias)
     # A ausencia de CFOPs ou documentos fora do lote exige revisao,
     # nao permite completar os campos do E110 automaticamente.
     if not preview.documentos:
@@ -188,7 +192,7 @@ def montar_pre_apuracao_e110(preview: "PreviaSpedXML") -> PreApuracaoE110XML:
     # Proposta de debito ICMS PROPRIO restrita ao lote XML conferido.
     # Nao inclui DIFAL, FCP, beneficios, ajustes ou apuracao externa; nao
     # confirma que todas as vendas Full da competencia estao neste lote.
-    lote_sem_divergencia = bool(total_saida and conciliadas == total_saida and not pendencias)
+    lote_sem_divergencia = nfes_conciliadas
     debito_candidato_lote = _moeda(total_c190) if lote_sem_divergencia else None
     pendencias.extend([
         "Conferir completude das NF-e/CT-e, documentos referenciados e eventuais devolucoes.",
