@@ -273,6 +273,12 @@ def registrar_propostas_apuracao(
             conferencia_documental_confirmada=True,
         )
         base = parcial
+        # A segunda passagem precisa explicitar o campo anteriormente
+        # documentado com o mesmo valor. O revisor de E110 nao permite
+        # omitir campo ja salvo (nem substitui a referencia fiscal).
+        valores["VL_TOT_DEBITOS"] = parcial.campos_e110_documentados[
+            "VL_TOT_DEBITOS"
+        ]["valor"]
         referencias["apuracao"] = referencia_ajustes
     else:
         base = confirmacoes
