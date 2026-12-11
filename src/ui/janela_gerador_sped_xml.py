@@ -29,6 +29,9 @@ from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, conferir_apuracao
 from src.sped.gerador_xml_fechamento import diagnosticar_pre_fechamento
 from src.sped.gerador_xml_cadastro import CadastroEFDPreliminar
 from src.sped.gerador_xml_sessao import carregar_estado_teste
+from src.sped.gerador_xml_reaproveitar_0200 import (
+    propor_reaproveitamento_0200, aplicar_reaproveitamento_0200,
+)
 from src.sped.gerador_xml_autosessao import (salvar_progresso, recuperar_progresso, ultimo_progresso)
 from src.sped.gerador_xml_competencia_mensal import preparar_cadastro_mes_seguinte
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
@@ -86,6 +89,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.classificacoes_credito_cte: dict[str, str] = {}
         self.custeio_frete_cte_declarado: dict[str, str] = {}
         self.tipos_item_confirmados: dict[str, dict[str, str]] = {}
+        self.reaproveitamento_0200_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self.descricoes_unidades_confirmadas: dict[str, str] = {}
         self.conferencia_catalogo_olist: dict[str, object] = {}
         self.previa: PreviaSpedXML | None = None
@@ -294,6 +298,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             command=self.confirmar_revenda_transferencia, state="disabled",
         )
         self.btn_revenda_transferencia.pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes_lote, text="Reaproveitar 0200 do mes anterior (lote)",
+            command=self.reaproveitar_0200_anterior,
+        ).pack(side=LEFT, padx=(7, 0))
         self.btn_descricao_unid = ttk.Button(
             acoes_lote, text="Confirmar unidade 0190 (UNID)",
             command=self.confirmar_descricao_unid, state="disabled",
@@ -2113,6 +2121,13 @@ class JanelaGeradorSPEDXML(Toplevel):
             resultado.diagnostico_catalogo = aplicar_tipos_item_confirmados(
                 resultado, self.tipos_item_confirmados,
             )
+            reap = self.reaproveitamento_0200_por_periodo.get(
+                (resultado.cnpj, resultado.competencia)
+            )
+            if reap:
+                resultado.diagnostico_catalogo = aplicar_reaproveitamento_0200(
+                    resultado, reap,
+                )
             resultado.diagnostico_catalogo = conferir_catalogo_olist_compartilhado(
                 resultado, self.conferencia_catalogo_olist,
             )
@@ -2329,6 +2344,70 @@ class JanelaGeradorSPEDXML(Toplevel):
             "Unidade confirmada",
             f"0190.UNID=UNID, DESCR={descricao.strip()}.\n"
             "Codigo interno de produtos e catalogo continuam pendentes.",
+            parent=self,
+        )
+
+    def reaproveitar_0200_anterior(self) -> None:
+        """Reaproveita classificacoes, nunca saldos, creditos ou dados fiscais."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Previa necessaria",
+                "Gere a previa de dezembro antes de comparar o 0200 do mes anterior.",
+                parent=self,
+            )
+            return
+        caminho = filedialog.askopenfilename(
+            parent=self, title="Selecionar previa JSON 0200 do mes anterior",
+            filetypes=[("Previas JSON", "*.json")],
+        )
+        if not caminho:
+            return
+        try:
+            fonte = Path(caminho)
+            if fonte.stat().st_size > 12 * 1024 * 1024:
+                raise ValueError("JSON anterior excede 12 MB")
+            anterior = json.loads(fonte.read_text(encoding="utf-8"))
+            if not isinstance(anterior, dict):
+                raise ValueError("JSON anterior invalido")
+            proposta = propor_reaproveitamento_0200(
+                self.previa, anterior, arquivo_fonte=fonte.name,
+            )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("0200 nao reaproveitado", str(exc), parent=self)
+            return
+        itens = proposta["itens"]
+        divergencias = proposta["divergencias"]
+        if not messagebox.askyesno(
+            "Conferir TIPO_ITEM em lote",
+            f"Previas {proposta['competencia_anterior']} -> "
+            f"{proposta['competencia']} | {proposta['cnpj_empresa']}\n"
+            f"Produtos TIPO_ITEM=00 com SKU/EAN/NCM/CEST/unidade iguais: "
+            f"{len(itens)}\n"
+            f"Divergentes ou ausentes: {len(divergencias)}\n\n"
+            "Confirma reaproveitar SOMENTE a classificacao para revenda "
+            "desses produtos identicos?\n\n"
+            "Nao copiar saldos, impostos, creditos, datas, CFOP ou "
+            "valores de novembro. Produtos divergentes ficam PENDENTES.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        chave = (self.previa.cnpj, self.previa.competencia)
+        anterior_salvo = self.reaproveitamento_0200_por_periodo.get(chave)
+        proposta["confirmado_pelo_usuario"] = True
+        self.reaproveitamento_0200_por_periodo[chave] = proposta
+        self.gerar_previa()
+        if self.previa is None:
+            if anterior_salvo is None:
+                self.reaproveitamento_0200_por_periodo.pop(chave, None)
+            else:
+                self.reaproveitamento_0200_por_periodo[chave] = anterior_salvo
+            return
+        messagebox.showinfo(
+            "TIPO_ITEM reaproveitado em lote",
+            f"{len(itens)} classificacao(oes) 0200 reaproveitada(s).\n"
+            f"Produtos divergentes/ausentes: {len(divergencias)}.\n"
+            "Confira o diagnostico; NCM, CEST, estoque e apuracao "
+            "continuam sujeitos a revisao.",
             parent=self,
         )
 
@@ -3137,6 +3216,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             "classificacoes_credito_cte": self.classificacoes_credito_cte,
             "custeio_frete_cte_declarado": self.custeio_frete_cte_declarado,
             "tipos_item_confirmados": self.tipos_item_confirmados,
+            "reaproveitamento_0200": self.reaproveitamento_0200_por_periodo.get(chave, {}),
             "descricoes_unidades_confirmadas": self.descricoes_unidades_confirmadas,
             "conferencia_catalogo_olist": self.conferencia_catalogo_olist,
         }
@@ -3200,6 +3280,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
         self.tipos_item_confirmados.update(estado.tipos_item_confirmados)
+        if estado.reaproveitamento_0200:
+            self.reaproveitamento_0200_por_periodo[chave_periodo] = dict(
+                estado.reaproveitamento_0200
+            )
         self.descricoes_unidades_confirmadas.update(estado.descricoes_unidades_confirmadas)
         self.conferencia_catalogo_olist = dict(estado.conferencia_catalogo_olist)
 
