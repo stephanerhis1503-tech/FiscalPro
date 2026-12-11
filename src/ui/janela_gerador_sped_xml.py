@@ -2815,11 +2815,22 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Checkbutton(
             quadro, variable=opcao_debito,
             text="Registrar debito C100/C190 (apos conferir completude das operacoes).",
+            state="normal" if painel["debito_documental_c100_c190"] is not None
+            else "disabled",
         ).pack(anchor="w", pady=(5, 1))
         ttk.Checkbutton(
             quadro, variable=opcao_ajustes,
             text="Registrar totais E111 revisados (inclui zero se ausencia confirmada).",
+            state="normal" if painel["ajustes_e111_revisados"]
+            and bool(painel["ajustes_e111_propostos"]) else "disabled",
         ).pack(anchor="w", pady=1)
+        if not painel["ajustes_e111_revisados"]:
+            ttk.Label(
+                quadro,
+                text="E111 bloqueado: os ajustes ainda nao foram revisados. "
+                     "Nao registrar zero como ausencia sem conferencia.",
+                wraplength=875,
+            ).pack(anchor="w", pady=(1, 4))
         botoes = ttk.Frame(quadro)
         botoes.pack(fill=X, pady=(10, 1))
 
