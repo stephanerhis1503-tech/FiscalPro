@@ -18,7 +18,9 @@ from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pv
 from src.sped.gerador_xml_0005_pva import propor_complemento_0005_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
-from src.sped.gerador_xml_e110_lote_local import preparar_e110_lote_sem_pva, GRUPO_POR_CAMPO
+from src.sped.gerador_xml_e110_lote_local import (
+    preparar_e110_lote_sem_pva, calcular_proposta_debitos_xml, GRUPO_POR_CAMPO,
+)
 from src.sped.gerador_xml_blocos_pva_lote import propor_blocos_auxiliares_pva
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
@@ -2841,6 +2843,59 @@ class JanelaGeradorSPEDXML(Toplevel):
             referencias[grupo] = val
             ttk.Entry(linha, textvariable=val).pack(side=LEFT, fill=X, expand=True)
         memoria_e110 = self.previa.memoria_pre_apuracao_e110 or {}
+        proposta_debito: dict[str, object] | None = None
+        try:
+            proposta_debito = calcular_proposta_debitos_xml(
+                memoria_e110, cnpj=self.previa.cnpj,
+                competencia=self.previa.competencia,
+            )
+        except ValueError:
+            pass
+        if proposta_debito:
+            ttk.Label(
+                quadro,
+                text=(
+                    "DEBITOS C100/C190 CONCILIADOS: R$ "
+                    + str(proposta_debito["valor_documental"])
+                    + " em " + str(proposta_debito["nfes_conciliadas"])
+                    + " NF-e. Valor candidato; confirmar completude do mes, "
+                      "ajustes e outras fontes antes de aceitar no E110."
+                ),
+                wraplength=875,
+            ).pack(anchor="w", pady=(8, 2))
+            def sugerir_debito() -> None:
+                if "VL_TOT_DEBITOS" in historico:
+                    messagebox.showinfo(
+                        "Debito ja documentado",
+                        "VL_TOT_DEBITOS ja foi documentado. Para substituir, "
+                        "retire a comprovacao antiga e reavalie as fontes.",
+                        parent=janela,
+                    )
+                    return
+                if messagebox.askyesno(
+                    "Adotar debito documental para conferencia",
+                    "O somatorio C100/C190 do lote foi calculado. "
+                    "Confirma que todas as operacoes, ajustes e fontes "
+                    "relevantes de dezembro foram conferidas e que esse total "
+                    "corresponde ao VL_TOT_DEBITOS? "
+                    "A proposta NAO inclui credito de CT-e.",
+                    default="no", parent=janela,
+                ):
+                    entradas["VL_TOT_DEBITOS"].set(
+                        str(proposta_debito["valor_documental"])
+                    )
+            ttk.Button(
+                quadro,
+                text="Usar total C100/C190 no debito (apos conferencia)",
+                command=sugerir_debito,
+            ).pack(anchor="w", pady=(2, 5))
+        else:
+            ttk.Label(
+                quadro,
+                text="Debito C100/C190: candidato bloqueado ate a conciliacao "
+                     "dos documentos de saida do lote.",
+                wraplength=875,
+            ).pack(anchor="w", pady=(4, 3))
         ttk.Label(
             quadro,
             text=(
