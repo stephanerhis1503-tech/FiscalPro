@@ -2870,7 +2870,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             if not messagebox.askyesno(
                 "Conferir lote E110",
                 f"{len(vals)} campo(s) informado(s); "
-                f"{sum(c not in historico for c in vals)} novo(s).\\n"
+                f"{sum(c not in historico for c in vals)} novo(s).\n"
                 "Confirma que cada valor possui documento fiscal de suporte "
                 "e que nenhum zero ou credito foi presumido? "
                 "A conferência nao homologa a apuracao nem permite transmissao.",
@@ -2904,7 +2904,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             messagebox.showinfo(
                 "E110 registrado",
                 f"{resumo['campos_documentados']}/11 campos-base documentados; "
-                f"{len(resumo['campos_pendentes'])} pendentes.\\n"
+                f"{len(resumo['campos_pendentes'])} pendentes.\n"
                 "Confira E111/E116 e a memoria do bloco E. "
                 "Nao assinar nem transmitir.",
                 parent=self,
