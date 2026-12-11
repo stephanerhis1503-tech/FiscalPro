@@ -55,6 +55,9 @@ def calcular(item, **kwargs):
 
 
 @pytest.mark.parametrize("descricao", [
+    "CHAVE LUZ CB300 TESTE", "CHAVE DE LUZ FZ25A TESTE",
+    "INTERRU EMBR BROS160 TESTE", "INTERRU PART CG150 TESTE",
+    "CHAVE LUZ TORNADO250 TESTE",
     "CHAVE.IGN. BROS TESTE", "INT.FR.TRAS. FAZER TESTE", "INT.PARTIDA XLR TESTE",
     "INTER.TRAS. FACTOR TESTE", "CHAVE DE IGNICAO MOTO TESTE",
 ])
@@ -329,3 +332,10 @@ def test_conversor_nao_herda_mva_de_transformador(monkeypatch, base_controlada, 
     assert resultado["mva_original"] is None
     assert resultado["cest"] == ""
     assert "12.001.00" in resultado["observacao"]
+
+
+def test_botao_de_interruptor_pendente_sem_residual(base_controlada):
+    r = calcular(_item("85365090", "BOTAO INTERRU PISCA BIZ125"))
+    assert not r["calculado"]
+    assert r["cest"] == ""
+    assert r["mva_original"] is None

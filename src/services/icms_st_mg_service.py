@@ -213,6 +213,8 @@ class ICMSSTMGService:
         return bool(re.match(
             r"^(?:CHAVE\s+(?:DE\s+)?IGN(?:ICAO)?\b|"
             r"INT(?:ER)?\s+(?:FR|FREIO|PART|PARTIDA|TRAS|TRASEIRO)\b|"
+            r"CHAVE\s+(?:DE\s+)?LUZ\b|"
+            r"INTERRU\s+(?:EMBR|EMERG|FREIO|NEUTRO|PART|AUX)\b|"
             r"INTERRUPTOR\b)", texto
         ))
 
@@ -411,7 +413,7 @@ class ICMSSTMGService:
         interruptor = cls._descricao_indica_interruptor(descricao)
         componente = any(pista in f"{texto} " for pista in componentes) or interruptor
         modelo = any(pista in f"{texto} " for pista in modelos_moto)
-        if interruptor and re.search(r"\bXLR(?:\d+)?\b", texto):
+        if interruptor and re.search(r"\b(?:XLR(?:\d+)?|CB\d+|CG\d+|FZ25A?|TORNADO250)\b", texto):
             modelo = True
         if componente and (modelo or cest_digitos == "0199900"):
             return FINALIDADE_AUTO_CONFIRMADA
@@ -868,6 +870,18 @@ class ICMSSTMGService:
         ponte_ncm_65061090 = False
         ponte_filtro_ar_motor = False
         descricao_norm = cls._normalizar_texto(descricao)
+
+        if codigo.startswith("853650") and re.match(
+            r"^BOT[AÃ]O[ .-]+(?:DE[ .-]+)?INTERR(?:U|UPTOR)\b", descricao_norm
+        ):
+            return ResultadoICMSSTMG(
+                ncm=codigo, status="REVISAR BOTÃO DE INTERRUPTOR",
+                encontrado=False, confirmado=False, exige_revisao=True,
+                uf_origem=origem, uf_destino=destino,
+                finalidade_automotiva=finalidade_automotiva,
+                aplicabilidade_segmento="ENQUADRAMENTO_AMBIGUO",
+                observacao="Conferir se o botão inclui o interruptor elétrico completo ou é apenas o acionador.",
+            ).para_dict()
 
         # 17.8.126 — alguns cadastros/XMLs trazem filtro completo de entrada de ar
         # no NCM genérico de partes 8421.99.99. Quando a descrição comprova que se
