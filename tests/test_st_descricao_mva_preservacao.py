@@ -339,3 +339,18 @@ def test_botao_de_interruptor_pendente_sem_residual(base_controlada):
     assert not r["calculado"]
     assert r["cest"] == ""
     assert r["mva_original"] is None
+
+
+@pytest.mark.parametrize("descricao", ["TUBO EXT BENG DIR TITAN150", "GARFO BENG ESQ FAN125",
+                                       "GUIA DESLI CORR TRANSM BROS160", "BALANCA SUSP YBR125"])
+def test_familias_mecanicas_com_modelo(base_controlada, descricao):
+    r = calcular(_item("87141000", descricao))
+    assert r["st_oficial"]["confirmado"]
+    assert r["cest"] == "01.076.00"
+    assert r["mva_utilizada"] == 101.11
+
+
+@pytest.mark.parametrize("descricao", ["GARFO BENG UNIVERSAL", "ADESIVO PARA TUBO EXT BENG FAN125",
+                                       "TUBO EXT BENG VENTILADOR", "SUPORTE GENERICO"])
+def test_familias_exigem_componente_e_modelo(descricao):
+    assert not ST._identifica_parte_de_moto(descricao)

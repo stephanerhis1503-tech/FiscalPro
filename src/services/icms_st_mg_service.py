@@ -421,6 +421,22 @@ class ICMSSTMGService:
 
 
     @classmethod
+    def _identifica_parte_de_moto(cls, descricao: str) -> bool:
+        """Reconhece famílias mecânicas com modelo explícito no item 76.0."""
+        texto = re.sub(r"[^A-Z0-9]+", " ", cls._normalizar_texto(descricao)).strip()
+        familia = re.match(
+            r"^(?:BALANCA SUSP|GARFO BENG|TUBO EXT BENG|EIXO BALAN|"
+            r"ESTICADOR CORR|GUIA (?:DESLI|DIANT) CORR TRANSM|TAMPA PINHAO|"
+            r"SUPORTE PARAL|PROTETOR ESCAPE|VARETA FREIO|PEDAL (?:CAMBIO|FREIO)|"
+            r"PARALAMA TRAS|CILIND MEST|BRACO FR TRAS)\b", texto
+        )
+        modelo = re.search(
+            r"\b(?:BIZ|BROS|CG|CRF|FACTOR|FAZER|FAN|FZ|LANDER|PCX|POP|SHI|"
+            r"START|TIT|TITAN|TODAY|TWISTER|XRE|XTZ|YBR)(?:\d+[A-Z]*)?\b", texto
+        )
+        return bool(familia and modelo)
+
+    @classmethod
     def _descricao_indica_filtro_ar_motor_completo(cls, descricao: str) -> bool:
         """Reconhece filtro completo de entrada de ar do motor.
 
@@ -1294,6 +1310,14 @@ class ICMSSTMGService:
                 and finalidade_auto_para_desempate
                 and not cls._descricao_indica_consumivel(descricao)
             )
+            if (
+                cest == "01.076.00"
+                and codigo.startswith("87141")
+                and finalidade_automotiva != FINALIDADE_AUTO_NEGADA
+                and cls._identifica_parte_de_moto(descricao)
+            ):
+                aderencia = 1.0
+                observacoes.append("Família da peça e modelo de motocicleta identificados na descrição.")
             if aderencia == 0 and autopeca_contextual_confirmada:
                 # A finalidade pode ser confirmada manualmente ou inferida de
                 # forma restrita pela combinacao componente + modelo de moto.
