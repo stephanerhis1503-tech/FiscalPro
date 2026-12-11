@@ -191,6 +191,7 @@ class PreviaSpedXML:
     unidades_0190: list[dict[str, str]] = field(default_factory=list)
     produtos_0200: list[dict[str, str]] = field(default_factory=list)
     tipos_item_confirmados: dict[str, dict[str, str]] = field(default_factory=dict)
+    reaproveitamento_0200: dict[str, object] = field(default_factory=dict)
     diagnostico_catalogo: dict[str, object] = field(default_factory=dict)
     descricoes_unidades_confirmadas: dict[str, str] = field(default_factory=dict)
     conferencia_catalogo_olist: dict[str, object] = field(default_factory=dict)
@@ -233,6 +234,7 @@ class PreviaSpedXML:
                 "unidades_0190": self.unidades_0190,
                 "produtos_0200": self.produtos_0200,
                 "tipos_item_confirmados": self.tipos_item_confirmados,
+                "reaproveitamento_0200": self.reaproveitamento_0200,
                 "diagnostico_catalogo": self.diagnostico_catalogo,
                 "descricoes_unidades_confirmadas": self.descricoes_unidades_confirmadas,
                 "conferencia_catalogo_olist": self.conferencia_catalogo_olist,
