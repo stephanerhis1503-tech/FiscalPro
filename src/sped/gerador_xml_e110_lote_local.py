@@ -29,6 +29,47 @@ GRUPO_POR_CAMPO = {
 }
 
 
+def calcular_proposta_debitos_xml(
+    memoria: Mapping[str, object], *, cnpj: str, competencia: str,
+) -> dict[str, object]:
+    """Calcula debito documental sem presumir completude ou credito fiscal.
+
+    Requer conciliacao C100/C190 de todas as NF-e de saida do lote.
+    Retorna proposta para conferencia, NUNCA grava campo E110.
+    """
+    if not isinstance(memoria, Mapping) or (
+        memoria.get("cnpj"), memoria.get("competencia")
+    ) != (cnpj, competencia):
+        raise ValueError("Memoria de debitos de outro CNPJ ou competencia")
+    from decimal import Decimal, InvalidOperation
+    quantidade = memoria.get("quantidade_nfes_saida_encontradas")
+    conciliadas = memoria.get("quantidade_nfes_saida_conferidas")
+    if (not isinstance(quantidade, int) or isinstance(quantidade, bool)
+        or quantidade <= 0 or conciliadas != quantidade
+        or memoria.get("conciliacao_c100_c190_sem_divergencias") is not True):
+        raise ValueError("NF-e de saida ainda nao conciliadas integralmente no lote")
+    candidato = memoria.get("icms_proprio_debito_candidato_lote")
+    try:
+        total = Decimal(str(candidato))
+        c190 = Decimal(str(memoria.get("total_icms_c190_saidas_xml")))
+        c100 = Decimal(str(memoria.get("total_icms_c100_saidas_xml")))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError("Total do ICMS das saidas nao esta calculado") from exc
+    if (not all(v.is_finite() and v >= 0 and v == v.quantize(Decimal("0.01"))
+                for v in (total, c100, c190))
+        or total != c190 or total != c100):
+        raise ValueError("Totais C100/C190 divergentes; nao propor debito E110")
+    return {
+        "campo": "VL_TOT_DEBITOS",
+        "valor_documental": f"{total:.2f}",
+        "nfes_conciliadas": quantidade,
+        "fonte": "C100/C190 dos XMLs da competencia",
+        "status": "PROPOSTA_NAO_CONFIRMADA",
+        "exige_completude_ajustes_e_outros_documentos": True,
+        "credito_cte_apropriado": False,
+    }
+
+
 def preparar_e110_lote_sem_pva(
     confirmacoes: ConfirmacoesICMSXML,
     *,
