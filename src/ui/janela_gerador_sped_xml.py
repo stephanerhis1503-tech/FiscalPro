@@ -18,6 +18,7 @@ from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pv
 from src.sped.gerador_xml_0005_pva import propor_complemento_0005_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
+from src.sped.gerador_xml_e110_lote_local import preparar_e110_lote_sem_pva, GRUPO_POR_CAMPO
 from src.sped.gerador_xml_blocos_pva_lote import propor_blocos_auxiliares_pva
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
@@ -329,8 +330,10 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         acoes_e110 = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
+        ttk.Button(acoes_e110, text="E110 sem PVA: revisar 11 campos (lote)",
+                   command=self.revisar_e110_local_lote).pack(side=LEFT)
         ttk.Button(acoes_e110, text="E110 do PVA: revisar 11 campos (lote)",
-                   command=self.revisar_e110_pva_lote).pack(side=LEFT)
+                   command=self.revisar_e110_pva_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_e110, text="Retirar comprovacao E110", command=self.remover_campo_e110).pack(side=LEFT, padx=(7, 0))
         ttk.Button(
@@ -2764,6 +2767,154 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is not None:
             confirmacoes = self._obter_confirmacoes()
             self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def revisar_e110_local_lote(self) -> None:
+        """Preenche de uma vez os 11 campos-base, sem exigir TXT do PVA."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Falta previa", "Gere a previa XML antes da conferencia E110.",
+                parent=self,
+            )
+            return
+        try:
+            memoria_corrigida, correcoes = aplicar_correcoes_cde(
+                _dados(self.previa), self.previa.correcoes_cde_documentadas,
+            )
+            if correcoes["quantidade_bloqueadas"]:
+                raise ValueError(
+                    f"Existem {correcoes['quantidade_bloqueadas']} correcoes C/D bloqueadas."
+                )
+            confirmado = self._obter_confirmacoes()
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("E110 nao iniciado", str(exc), parent=self)
+            return
+
+        janela = Toplevel(self)
+        janela.title("FiscalPro - E110 em lote sem TXT do PVA")
+        janela.geometry("940x760")
+        janela.minsize(780, 650)
+        janela.transient(self)
+        janela.grab_set()
+        quadro = ttk.Frame(janela, padding=12)
+        quadro.pack(fill=BOTH, expand=True)
+        ttk.Label(
+            quadro, text="E110 - revisao por documento | "
+                         f"{self.previa.competencia} / {self.previa.uf}",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 6))
+        ttk.Label(
+            quadro,
+            text="Informe somente valores apurados e comprovados. Deixe em branco "
+                 "o que ainda nao foi conferido. Zero exige comprovacao. "
+                 "Valores de CT-e sao potenciais e NAO viram credito automaticamente.",
+            wraplength=890,
+        ).pack(anchor="w", pady=(0, 10))
+
+        historico = confirmado.campos_e110_documentados
+        entradas: dict[str, StringVar] = {}
+        for i, campo in enumerate(CAMPOS_E110):
+            linha = ttk.Frame(quadro)
+            linha.pack(fill=X, pady=2)
+            ttk.Label(linha, text=campo, width=29).pack(side=LEFT)
+            val = StringVar(
+                master=janela, value=historico.get(campo, {}).get("valor", ""),
+            )
+            entradas[campo] = val
+            entrada = ttk.Entry(linha, textvariable=val, width=18)
+            if campo in historico:
+                entrada.configure(state="readonly")
+            entrada.pack(side=LEFT, padx=(6, 10))
+            ttk.Label(linha, text=GRUPO_POR_CAMPO[campo]).pack(side=LEFT)
+        ttk.Label(
+            quadro, text="Referencias documentais por grupo (8 a 200 caracteres):",
+        ).pack(anchor="w", pady=(10, 5))
+        referencias: dict[str, StringVar] = {}
+        for grupo, titulo in (
+            ("apuracao", "Apuracao, NF-e e ajustes:"),
+            ("creditos", "Creditos fiscais e CT-e (sem presumir direito):"),
+            ("saldo_anterior", "SPED anterior, saldo e transferencias:"),
+        ):
+            linha = ttk.Frame(quadro)
+            linha.pack(fill=X, pady=2)
+            ttk.Label(linha, text=titulo, width=47).pack(side=LEFT)
+            val = StringVar(master=janela)
+            referencias[grupo] = val
+            ttk.Entry(linha, textvariable=val).pack(side=LEFT, fill=X, expand=True)
+        memoria_e110 = self.previa.memoria_pre_apuracao_e110 or {}
+        ttk.Label(
+            quadro,
+            text=(
+                "Referencia informativa dos XMLs: ICMS saidas R$ "
+                + str(memoria_e110.get("total_icms_c190_saidas_xml") or "nao apurado")
+                + "; ICMS CT-e POTENCIAL (nao apropriado) R$ "
+                + str(memoria_e110.get("credito_potencial_cte_condicionado") or "nao apurado")
+            ),
+            wraplength=875,
+        ).pack(anchor="w", pady=(8, 5))
+        confirmado_transferencia = BooleanVar(master=janela, value=False)
+        confirmado_documentos = BooleanVar(master=janela, value=False)
+        ttk.Checkbutton(
+            quadro, variable=confirmado_transferencia,
+            text="Conferi o saldo anterior e eventuais transferencias no SPED anterior.",
+        ).pack(anchor="w", pady=2)
+        ttk.Checkbutton(
+            quadro, variable=confirmado_documentos,
+            text="Conciliei NF-e, CT-e, ajustes, recolhimentos e fontes externas do mes.",
+        ).pack(anchor="w", pady=2)
+        rodape = ttk.Frame(quadro)
+        rodape.pack(fill=X, pady=(13, 2))
+
+        def salvar() -> None:
+            vals = {campo: var.get() for campo, var in entradas.items() if var.get().strip()}
+            refs = {grupo: var.get().strip() for grupo, var in referencias.items() if var.get().strip()}
+            if not messagebox.askyesno(
+                "Conferir lote E110",
+                f"{len(vals)} campo(s) informado(s); "
+                f"{sum(c not in historico for c in vals)} novo(s).\\n"
+                "Confirma que cada valor possui documento fiscal de suporte "
+                "e que nenhum zero ou credito foi presumido? "
+                "A conferência nao homologa a apuracao nem permite transmissao.",
+                default="no", parent=janela,
+            ):
+                return
+            try:
+                proposta, resumo = preparar_e110_lote_sem_pva(
+                    confirmado, previa_corrigida=memoria_corrigida,
+                    valores=vals, referencias=refs,
+                    conferencia_documental_confirmada=True,
+                    transferencia_saldo_conferidos=confirmado_transferencia.get(),
+                    documentos_conciliados=confirmado_documentos.get(),
+                )
+            except (ValueError, KeyError, TypeError) as exc:
+                messagebox.showerror("E110 nao salvo", str(exc), parent=janela)
+                return
+            self.confirmacoes_por_periodo[
+                (proposta.cnpj_empresa, proposta.competencia)
+            ] = proposta
+            self._aplicar_confirmacoes_na_previa()
+            self._atualizar_bloco_e()
+            janela.destroy()
+            self.conferir_montagem_integrada()
+            self.status_var.set(
+                "E110 em lote documentado: "
+                f"{resumo['campos_documentados']}/11 campos; "
+                f"{len(resumo['campos_pendentes'])} pendente(s). "
+                "TXT definitivo ainda bloqueado."
+            )
+            messagebox.showinfo(
+                "E110 registrado",
+                f"{resumo['campos_documentados']}/11 campos-base documentados; "
+                f"{len(resumo['campos_pendentes'])} pendentes.\\n"
+                "Confira E111/E116 e a memoria do bloco E. "
+                "Nao assinar nem transmitir.",
+                parent=self,
+            )
+
+        ttk.Button(rodape, text="Cancelar", command=janela.destroy).pack(side=RIGHT)
+        ttk.Button(
+            rodape, text="Salvar campos conferidos", command=salvar,
+        ).pack(side=RIGHT, padx=(0, 8))
+        janela.bind("<Escape>", lambda _event: janela.destroy())
 
     def revisar_e110_pva_lote(self) -> None:
         """Revisa a memoria E110, exigindo tres aceites e fontes distintas."""
