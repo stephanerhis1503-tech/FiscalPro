@@ -910,6 +910,29 @@ class ICMSSTMGService:
                 if not str(item.get("cest") or "").startswith("28.")
             ]
 
+        # A posição 8504 inclui conversores estáticos (8504.40), mas a
+        # descrição do item 12.001.00 alcança transformadores e bobinas.
+        if codigo.startswith("850440"):
+            candidatos = [
+                item for item in candidatos
+                if re.sub(r"\D", "", str(item.get("cest") or "")) != "1200100"
+            ]
+            if not candidatos and not cls._operacao_porta_a_porta(contexto):
+                return ResultadoICMSSTMG(
+                    ncm=codigo, status="REVISAR ENQUADRAMENTO DO CONVERSOR",
+                    encontrado=False, confirmado=False, exige_revisao=True,
+                    uf_origem=origem, uf_destino=destino,
+                    finalidade_automotiva=finalidade_automotiva,
+                    aplicabilidade_segmento="ENQUADRAMENTO_AMBIGUO",
+                    fundamento="RICMS/MG, Anexo VII, Parte 2, capítulo 12, item 1.0",
+                    observacao=(
+                        "Conversor estático fora da descrição do CEST 12.001.00. "
+                        "Sem outro enquadramento identificado na base consultada. "
+                        "Para peça automotiva, conferir as condições do art. 72 "
+                        "antes de aplicar o item residual 01.999.00."
+                    ),
+                ).para_dict()
+
         escolhido, ambiguo = cls._selecionar_candidato(
             candidatos, descricao, finalidade_automotiva
         )

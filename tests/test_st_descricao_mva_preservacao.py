@@ -315,3 +315,17 @@ def test_resumo_separa_simulacoes_e_exporta_aviso(tmp_path, base_controlada):
         assert sheet["X12"].value == r["total_icms_st"]
     finally:
         book.close()
+
+
+@pytest.mark.parametrize("ncm,descricao", [
+    ("85044029", "RETIF CORR SHI175SS EFI"),
+    ("85044021", "RETIFICADOR PARA MOTO"),
+])
+def test_conversor_nao_herda_mva_de_transformador(monkeypatch, base_controlada, ncm, descricao):
+    linha = regra("8504", "12.001.00", "Transformadores e bobinas", "MATERIAIS ELETRICOS", 50)
+    monkeypatch.setattr(Repo, "buscar_st_mg_por_ncm", staticmethod(lambda _: [linha]))
+    resultado = calcular(_item(ncm, descricao))
+    assert not resultado["calculado"]
+    assert resultado["mva_original"] is None
+    assert resultado["cest"] == ""
+    assert "12.001.00" in resultado["observacao"]

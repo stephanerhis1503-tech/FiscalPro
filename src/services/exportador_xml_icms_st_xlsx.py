@@ -296,9 +296,9 @@ class ExportadorXMLICMSSTXLSX:
                 item.get("outros", 0),
                 item.get("ipi", 0),
                 resultado_item.get("valor_total_com_ipi", 0),
-                resultado_item.get("mva_original", 0),
-                resultado_item.get("mva_ajustada", 0) if resultado_item.get("mva_ajustada") is not None else 0,
-                resultado_item.get("mva_utilizada", resultado_item.get("mva_original", 0)),
+                resultado_item.get("mva_original"),
+                resultado_item.get("mva_ajustada"),
+                resultado_item.get("mva_utilizada", resultado_item.get("mva_original")),
                 resultado_item.get("aliquota_interestadual", 0),
                 resultado_item.get("aliquota_interna", 0),
                 resultado_item.get("aliquota_fcp", resultado_item.get("aliquota_fcp_st", 0)),
@@ -321,6 +321,8 @@ class ExportadorXMLICMSSTXLSX:
             celulas: List[str] = []
             for i, valor in enumerate(valores):
                 ref = f"{_coluna(i)}{row}"
+                if i in (15, 16, 17) and valor is None:
+                    continue
                 if i == 14:  # Valor item + IPI
                     celulas.append(_cell_formula(ref, f"ROUND(I{row}+N{row},2)", valor, 4))
                 elif i == 21:  # Base ST
