@@ -225,3 +225,33 @@ def test_fechamento_contabiliza_c170_suprimido_sem_apagar_json():
     relatorio = preparar_exportacao_integral(p)
     assert relatorio["c170_emissao_propria_suprimidos_txt"] == 1
     assert p["documentos"][1]["c170"][0]["COD_ITEM"] == "CAP-001"
+
+
+def test_fechamento_reconta_d190_apos_correcoes_documentadas():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcao_cde
+    p = previa()
+    # A amostra possui um D190 com CST pendente. A chave e ancorada
+    # explicitamente para a correcao documental.
+    p["transportes_d100"][0]["chave"] = "3" * 44
+    d = p["transportes_d100"][0]["d190"][0]
+    assert d["CST_ICMS"].startswith("REVISAR")
+    antes = preparar_exportacao_integral(p)
+    assert antes["campos_pva_em_lote"]["D190.CST_ICMS"] == 1
+    item = criar_correcao_cde(
+        p, registro="D190", chave="3" * 44, indice=0,
+        campo="CST_ICMS", valor="000",
+        referencia="CT-e conferido, CST documentado conforme XML",
+        justificativa="Preenchimento do CST apos revisao fiscal do CT-e",
+    )
+    p["correcoes_cde_documentadas"] = {
+        "cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO", "itens": [item],
+    }
+    depois = preparar_exportacao_integral(p)
+    assert "D190.CST_ICMS" not in depois["campos_pva_em_lote"]
+    assert depois["correcoes_cde_declaradas"] == 1
+    assert depois["correcoes_cde_aplicadas"] == 1
+    assert depois["correcoes_cde_bloqueadas"] == 0
+    # A correcao nao altera dados originais de XML na previa.
+    assert p["transportes_d100"][0]["d190"][0]["CST_ICMS"].startswith("REVISAR")
+    assert "1 aplicadas" in formatar_pre_validacao_integral(depois)
