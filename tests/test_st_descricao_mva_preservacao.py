@@ -55,6 +55,9 @@ def calcular(item, **kwargs):
 
 
 @pytest.mark.parametrize("descricao", [
+    "CHAVE LUZ CB300 TESTE", "CHAVE DE LUZ FZ25A TESTE",
+    "INTERRU EMBR BROS160 TESTE", "INTERRU PART CG150 TESTE",
+    "CHAVE LUZ TORNADO250 TESTE",
     "CHAVE.IGN. BROS TESTE", "INT.FR.TRAS. FAZER TESTE", "INT.PARTIDA XLR TESTE",
     "INTER.TRAS. FACTOR TESTE", "CHAVE DE IGNICAO MOTO TESTE",
 ])
@@ -315,3 +318,39 @@ def test_resumo_separa_simulacoes_e_exporta_aviso(tmp_path, base_controlada):
         assert sheet["X12"].value == r["total_icms_st"]
     finally:
         book.close()
+
+
+@pytest.mark.parametrize("ncm,descricao", [
+    ("85044029", "RETIF CORR SHI175SS EFI"),
+    ("85044021", "RETIFICADOR PARA MOTO"),
+])
+def test_conversor_nao_herda_mva_de_transformador(monkeypatch, base_controlada, ncm, descricao):
+    linha = regra("8504", "12.001.00", "Transformadores e bobinas", "MATERIAIS ELETRICOS", 50)
+    monkeypatch.setattr(Repo, "buscar_st_mg_por_ncm", staticmethod(lambda _: [linha]))
+    resultado = calcular(_item(ncm, descricao))
+    assert not resultado["calculado"]
+    assert resultado["mva_original"] is None
+    assert resultado["cest"] == ""
+    assert "12.001.00" in resultado["observacao"]
+
+
+def test_botao_de_interruptor_pendente_sem_residual(base_controlada):
+    r = calcular(_item("85365090", "BOTAO INTERRU PISCA BIZ125"))
+    assert not r["calculado"]
+    assert r["cest"] == ""
+    assert r["mva_original"] is None
+
+
+@pytest.mark.parametrize("descricao", ["TUBO EXT BENG DIR TITAN150", "GARFO BENG ESQ FAN125",
+                                       "GUIA DESLI CORR TRANSM BROS160", "BALANCA SUSP YBR125"])
+def test_familias_mecanicas_com_modelo(base_controlada, descricao):
+    r = calcular(_item("87141000", descricao))
+    assert r["st_oficial"]["confirmado"]
+    assert r["cest"] == "01.076.00"
+    assert r["mva_utilizada"] == 101.11
+
+
+@pytest.mark.parametrize("descricao", ["GARFO BENG UNIVERSAL", "ADESIVO PARA TUBO EXT BENG FAN125",
+                                       "TUBO EXT BENG VENTILADOR", "SUPORTE GENERICO"])
+def test_familias_exigem_componente_e_modelo(descricao):
+    assert not ST._identifica_parte_de_moto(descricao)

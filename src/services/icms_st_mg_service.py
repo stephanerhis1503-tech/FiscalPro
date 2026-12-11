@@ -213,6 +213,8 @@ class ICMSSTMGService:
         return bool(re.match(
             r"^(?:CHAVE\s+(?:DE\s+)?IGN(?:ICAO)?\b|"
             r"INT(?:ER)?\s+(?:FR|FREIO|PART|PARTIDA|TRAS|TRASEIRO)\b|"
+            r"CHAVE\s+(?:DE\s+)?LUZ\b|"
+            r"INTERRU\s+(?:EMBR|EMERG|FREIO|NEUTRO|PART|AUX)\b|"
             r"INTERRUPTOR\b)", texto
         ))
 
@@ -411,12 +413,28 @@ class ICMSSTMGService:
         interruptor = cls._descricao_indica_interruptor(descricao)
         componente = any(pista in f"{texto} " for pista in componentes) or interruptor
         modelo = any(pista in f"{texto} " for pista in modelos_moto)
-        if interruptor and re.search(r"\bXLR(?:\d+)?\b", texto):
+        if interruptor and re.search(r"\b(?:XLR(?:\d+)?|CB\d+|CG\d+|FZ25A?|TORNADO250)\b", texto):
             modelo = True
         if componente and (modelo or cest_digitos == "0199900"):
             return FINALIDADE_AUTO_CONFIRMADA
         return FINALIDADE_AUTO_NAO_INFORMADA
 
+
+    @classmethod
+    def _identifica_parte_de_moto(cls, descricao: str) -> bool:
+        """Reconhece famílias mecânicas com modelo explícito no item 76.0."""
+        texto = re.sub(r"[^A-Z0-9]+", " ", cls._normalizar_texto(descricao)).strip()
+        familia = re.match(
+            r"^(?:BALANCA SUSP|GARFO BENG|TUBO EXT BENG|EIXO BALAN|"
+            r"ESTICADOR CORR|GUIA (?:DESLI|DIANT) CORR TRANSM|TAMPA PINHAO|"
+            r"SUPORTE PARAL|PROTETOR ESCAPE|VARETA FREIO|PEDAL (?:CAMBIO|FREIO)|"
+            r"PARALAMA TRAS|CILIND MEST|BRACO FR TRAS)\b", texto
+        )
+        modelo = re.search(
+            r"\b(?:BIZ|BROS|CG|CRF|FACTOR|FAZER|FAN|FZ|LANDER|PCX|POP|SHI|"
+            r"START|TIT|TITAN|TODAY|TWISTER|XRE|XTZ|YBR)(?:\d+[A-Z]*)?\b", texto
+        )
+        return bool(familia and modelo)
 
     @classmethod
     def _descricao_indica_filtro_ar_motor_completo(cls, descricao: str) -> bool:
@@ -869,6 +887,18 @@ class ICMSSTMGService:
         ponte_filtro_ar_motor = False
         descricao_norm = cls._normalizar_texto(descricao)
 
+        if codigo.startswith("853650") and re.match(
+            r"^BOT[AÃ]O[ .-]+(?:DE[ .-]+)?INTERR(?:U|UPTOR)\b", descricao_norm
+        ):
+            return ResultadoICMSSTMG(
+                ncm=codigo, status="REVISAR BOTÃO DE INTERRUPTOR",
+                encontrado=False, confirmado=False, exige_revisao=True,
+                uf_origem=origem, uf_destino=destino,
+                finalidade_automotiva=finalidade_automotiva,
+                aplicabilidade_segmento="ENQUADRAMENTO_AMBIGUO",
+                observacao="Conferir se o botão inclui o interruptor elétrico completo ou é apenas o acionador.",
+            ).para_dict()
+
         # 17.8.126 — alguns cadastros/XMLs trazem filtro completo de entrada de ar
         # no NCM genérico de partes 8421.99.99. Quando a descrição comprova que se
         # trata do FILTRO completo aplicado ao motor, a consulta ST deve usar o
@@ -909,6 +939,29 @@ class ICMSSTMGService:
                 item for item in candidatos
                 if not str(item.get("cest") or "").startswith("28.")
             ]
+
+        # A posição 8504 inclui conversores estáticos (8504.40), mas a
+        # descrição do item 12.001.00 alcança transformadores e bobinas.
+        if codigo.startswith("850440"):
+            candidatos = [
+                item for item in candidatos
+                if re.sub(r"\D", "", str(item.get("cest") or "")) != "1200100"
+            ]
+            if not candidatos and not cls._operacao_porta_a_porta(contexto):
+                return ResultadoICMSSTMG(
+                    ncm=codigo, status="REVISAR ENQUADRAMENTO DO CONVERSOR",
+                    encontrado=False, confirmado=False, exige_revisao=True,
+                    uf_origem=origem, uf_destino=destino,
+                    finalidade_automotiva=finalidade_automotiva,
+                    aplicabilidade_segmento="ENQUADRAMENTO_AMBIGUO",
+                    fundamento="RICMS/MG, Anexo VII, Parte 2, capítulo 12, item 1.0",
+                    observacao=(
+                        "Conversor estático fora da descrição do CEST 12.001.00. "
+                        "Sem outro enquadramento identificado na base consultada. "
+                        "Para peça automotiva, conferir as condições do art. 72 "
+                        "antes de aplicar o item residual 01.999.00."
+                    ),
+                ).para_dict()
 
         escolhido, ambiguo = cls._selecionar_candidato(
             candidatos, descricao, finalidade_automotiva
@@ -1257,6 +1310,14 @@ class ICMSSTMGService:
                 and finalidade_auto_para_desempate
                 and not cls._descricao_indica_consumivel(descricao)
             )
+            if (
+                cest == "01.076.00"
+                and codigo.startswith("87141")
+                and finalidade_automotiva != FINALIDADE_AUTO_NEGADA
+                and cls._identifica_parte_de_moto(descricao)
+            ):
+                aderencia = 1.0
+                observacoes.append("Família da peça e modelo de motocicleta identificados na descrição.")
             if aderencia == 0 and autopeca_contextual_confirmada:
                 # A finalidade pode ser confirmada manualmente ou inferida de
                 # forma restrita pela combinacao componente + modelo de moto.
