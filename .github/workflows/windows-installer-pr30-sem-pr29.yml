@@ -40,6 +40,9 @@ jobs:
           $permitidos = @(
             ".github/workflows/conciliacao-contabil-sped.yml",
             ".github/workflows/windows-installer-pr30-sem-pr29.yml",
+            "src/core/app_info.py",
+            "src/ui/janela_principal.py",
+            "tests/test_pr30_abas_legadas_ocultas.py",
             "src/sped/conciliacao_contabil.py",
             "src/sped/conciliacao_raicms.py",
             "src/ui/janela_sped_inteligente.py",
@@ -58,6 +61,12 @@ jobs:
           if (-not $ui.Contains("def _abrir_documentos_raicms(self):")) {
             throw "Botao Notas a conferir nao encontrado."
           }
+          $principal = Get-Content -Raw -Encoding UTF8 "src/ui/janela_principal.py"
+          if ($principal.Contains('self.notebook.add(self.aba_correcoes,') -or
+              $principal.Contains('self.notebook.add(self.aba_relatorios,') -or
+              $principal.Contains('self.notebook.add(self.aba_entregas,')) {
+            throw "Interface ainda apresenta modulos antigos; nao instalar."
+          }
           Write-Host "BASE ISOLADA: main=$main; HEAD=$head; PR29 nao incorporada."
           $head | Set-Content -Path "PR30_COMMIT.txt" -Encoding ascii
 
@@ -72,8 +81,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install pytest
-          python -m compileall -q src/sped/conciliacao_contabil.py src/sped/conciliacao_raicms.py src/ui/janela_sped_inteligente.py
-          python -m pytest -q tests/test_conciliacao_contabil_sped_18_3.py tests/test_conciliacao_raicms_18_3.py
+          python -m compileall -q src/core/app_info.py src/ui/janela_principal.py src/sped/conciliacao_contabil.py src/sped/conciliacao_raicms.py src/ui/janela_sped_inteligente.py
+          python -m pytest -q tests/test_conciliacao_contabil_sped_18_3.py tests/test_conciliacao_raicms_18_3.py tests/test_pr30_abas_legadas_ocultas.py
           if ($LASTEXITCODE -ne 0) {
             throw "Testes da PR30 falharam. Instalador bloqueado."
           }
@@ -146,7 +155,7 @@ jobs:
           $setups = @(Get-ChildItem "instalador\saida\FiscalPro_Setup_*.exe")
           if ($setups.Count -ne 1) { throw "Setup original nao encontrado." }
           New-Item -ItemType Directory -Force -Path "pacote_pr30" | Out-Null
-          $destino = Join-Path (Resolve-Path "pacote_pr30").Path "FiscalPro_Setup_18.3.2_PR30_SEM_PR29.exe"
+          $destino = Join-Path (Resolve-Path "pacote_pr30").Path "FiscalPro_Setup_18.3.3_PR30_SEM_PR29.exe"
           Copy-Item -LiteralPath $setups[0].FullName -Destination $destino -Force
           $sha = (Get-FileHash -LiteralPath $destino -Algorithm SHA256).Hash
           $commit = (git rev-parse HEAD).Trim()
@@ -160,7 +169,9 @@ jobs:
             "Modulo: SPED Inteligente > Conciliacao Contabil (RAICMS, CFOP, E110 e notas a conferir)",
             "O gerador SPED via XML da PR29 NAO esta incluido.",
             "A conciliacao preserva arquivos originais, sem transmitir ou corrigir SPED.",
-            "Antes de instalar, faca backup dos dados do seu FiscalPro."
+            "IMPORTANTE: fazer copia integral de %LOCALAPPDATA%\FiscalPro antes de instalar.",
+            "Nao restaurar outro banco nem desinstalar a versao atual antes do backup.",
+            "Contas a Pagar permanece no mesmo banco persistente do usuario."
           )
           $instrucoes | Set-Content -Path "pacote_pr30\LEIA_ME_PR30.txt" -Encoding UTF8
           "$sha  $(Split-Path -Leaf $destino)" | Set-Content -Path "pacote_pr30\SHA256.txt" -Encoding ascii
