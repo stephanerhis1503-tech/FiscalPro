@@ -1,5 +1,9 @@
 """Metadados centrais do FiscalPro.
 
+Versão 18.3.3 — Hotfix PR30: retirar da navegação principal Correções, Relatórios
+ e Controle de Entregas sem apagar dados, mantendo a Conciliação Contábil;
+ PR29 permanece isolada. O instalador não altera dados financeiros persistentes.
+
 Versão 18.3.2 — Status cadastral consistente na Auditoria Excel:
 - conflitos do mesmo código com NCM/CEST diferentes passam a marcar Status Cadastro = REVISAR;
 - mantém separada a pendência operacional sem esconder inconsistência do cadastro.
@@ -876,9 +880,9 @@ DESCRICAO_APP = (
 SLOGAN = "Simples, seguro e rastreável"
 
 # Versão exibida no sistema e versão numérica reservada ao instalador do Windows.
-VERSAO_APP = "18.3.2"
+VERSAO_APP = "18.3.3"
 VERSAO_INTERFACE = VERSAO_APP
-VERSAO_ARQUIVO_WINDOWS = "18.3.2.0"
+VERSAO_ARQUIVO_WINDOWS = "18.3.3.0"
 
 PUBLICADOR = "Stephane Rhis"
 CREDITOS = "Stephane Rhis + ChatGPT"

@@ -1,0 +1,187 @@
+name: Windows - FiscalPro PR30 somente conciliacao (sem PR29)
+
+on:
+  push:
+    branches:
+      - feature/conciliacao-sped-contabilidade-20261210
+    paths:
+      - '.github/workflows/windows-installer-pr30-sem-pr29.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instalador-pr30-exclusivo
+  cancel-in-progress: false
+
+jobs:
+  instalador:
+    name: Build e instalacao de teste - apenas PR30
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - name: Checkout exclusivo da PR30
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Assegurar que nenhuma mudanca da PR29 foi incorporada
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $head = (git rev-parse HEAD).Trim()
+          $base = (git merge-base HEAD origin/main).Trim()
+          $main = (git rev-parse origin/main).Trim()
+          if ($base -ne $main) {
+            throw "Esta branch nao esta atualizada sobre main. Revisar isolamento antes do instalador."
+          }
+          $permitidos = @(
+            ".github/workflows/conciliacao-contabil-sped.yml",
+            ".github/workflows/windows-installer-pr30-sem-pr29.yml",
+            "src/core/app_info.py",
+            "src/ui/janela_principal.py",
+            "tests/test_pr30_abas_legadas_ocultas.py",
+            "src/sped/conciliacao_contabil.py",
+            "src/sped/conciliacao_raicms.py",
+            "src/ui/janela_sped_inteligente.py",
+            "tests/test_conciliacao_contabil_sped_18_3.py",
+            "tests/test_conciliacao_raicms_18_3.py"
+          )
+          $alterados = @(git diff --name-only origin/main...HEAD)
+          $inesperados = @($alterados | Where-Object { $_ -notin $permitidos })
+          if ($inesperados.Count -gt 0) {
+            throw "Arquivos fora da PR30: $($inesperados -join ', ')"
+          }
+          if ($alterados -notcontains "src/sped/conciliacao_raicms.py") {
+            throw "Codigo da PR30 nao identificado no checkout."
+          }
+          $ui = Get-Content -Raw -Encoding UTF8 "src/ui/janela_sped_inteligente.py"
+          if (-not $ui.Contains("def _abrir_documentos_raicms(self):")) {
+            throw "Botao Notas a conferir nao encontrado."
+          }
+          $principal = Get-Content -Raw -Encoding UTF8 "src/ui/janela_principal.py"
+          if ($principal.Contains('self.notebook.add(self.aba_correcoes,') -or
+              $principal.Contains('self.notebook.add(self.aba_relatorios,') -or
+              $principal.Contains('self.notebook.add(self.aba_entregas,')) {
+            throw "Interface ainda apresenta modulos antigos; nao instalar."
+          }
+          Write-Host "BASE ISOLADA: main=$main; HEAD=$head; PR29 nao incorporada."
+          $head | Set-Content -Path "PR30_COMMIT.txt" -Encoding ascii
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Testar conciliacao e validacoes
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest
+          python -m compileall -q src/core/app_info.py src/ui/janela_principal.py src/sped/conciliacao_contabil.py src/sped/conciliacao_raicms.py src/ui/janela_sped_inteligente.py
+          python -m pytest -q tests/test_conciliacao_contabil_sped_18_3.py tests/test_conciliacao_raicms_18_3.py tests/test_pr30_abas_legadas_ocultas.py
+          if ($LASTEXITCODE -ne 0) {
+            throw "Testes da PR30 falharam. Instalador bloqueado."
+          }
+
+      - name: Instalar Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar Inno Setup" }
+
+      - name: Compilar executavel e instalador completo
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "build/windows/build_installer.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "Nao foi possivel compilar o instalador." }
+
+      - name: Testar instalacao e inicializacao
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setups = @(Get-ChildItem "instalador\saida\FiscalPro_Setup_*.exe")
+          if ($setups.Count -ne 1) { throw "Esperado um unico setup, encontrado: $($setups.Count)" }
+          $setup = $setups[0]
+          $dir = Join-Path $env:RUNNER_TEMP "FiscalPro_PR30_Instalado"
+          $logPath = Join-Path $env:RUNNER_TEMP "FiscalPro_PR30_Setup.log"
+          Write-Host "TESTE SETUP: $($setup.FullName); destino=$dir"
+          $argsInstalar = @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-",
+            "/CURRENTUSER", "/DIR=$dir", "/LOG=$logPath"
+          )
+          $processoInstalador = Start-Process -FilePath $setup.FullName -ArgumentList $argsInstalar -Wait -PassThru
+          Write-Host "ExitCode setup: $($processoInstalador.ExitCode)"
+          if (Test-Path $logPath) {
+            Write-Host "LOG INNO SETUP (ultimas 130 linhas):"
+            Get-Content -Path $logPath -Tail 130
+          } else {
+            Write-Host "O Inno Setup nao criou arquivo de log."
+          }
+          if ($processoInstalador.ExitCode -ne 0) {
+            throw "Falha na instalacao silenciosa. ExitCode=$($processoInstalador.ExitCode)"
+          }
+          $exe = Join-Path $dir "FiscalPro.exe"
+          if (-not (Test-Path $exe)) { throw "FiscalPro.exe nao encontrado apos instalar." }
+          $processo = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 8
+          if ($processo.HasExited) {
+            throw "FiscalPro.exe encerrou logo ao abrir. Codigo: $($processo.ExitCode)"
+          }
+          Stop-Process -Id $processo.Id -Force
+          $uninstall = Join-Path $dir "unins000.exe"
+          if (Test-Path $uninstall) {
+            & $uninstall /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          }
+
+      - name: Diagnostico do instalador quando falha
+        if: failure()
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "FiscalPro_PR30_Instalado"
+          if (Test-Path $dir) {
+            Get-ChildItem -Path $dir -Force | Select-Object -First 30 Name,Length
+          } else {
+            Write-Host "Diretorio de instalacao nao criado."
+          }
+
+      - name: Identificar arquivo como PR30 SEM PR29
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setups = @(Get-ChildItem "instalador\saida\FiscalPro_Setup_*.exe")
+          if ($setups.Count -ne 1) { throw "Setup original nao encontrado." }
+          New-Item -ItemType Directory -Force -Path "pacote_pr30" | Out-Null
+          $destino = Join-Path (Resolve-Path "pacote_pr30").Path "FiscalPro_Setup_18.3.3_PR30_SEM_PR29.exe"
+          Copy-Item -LiteralPath $setups[0].FullName -Destination $destino -Force
+          $sha = (Get-FileHash -LiteralPath $destino -Algorithm SHA256).Hash
+          $commit = (git rev-parse HEAD).Trim()
+          $instrucoes = @(
+            "FISCALPRO - INSTALADOR PR30 SEM PR29",
+            "Fonte: branch feature/conciliacao-sped-contabilidade-20261210",
+            "Commit: $commit",
+            "Base: main + somente PR30. PR29 nao incorporada.",
+            "Arquivo: $(Split-Path -Leaf $destino)",
+            "SHA256: $sha",
+            "Modulo: SPED Inteligente > Conciliacao Contabil (RAICMS, CFOP, E110 e notas a conferir)",
+            "O gerador SPED via XML da PR29 NAO esta incluido.",
+            "A conciliacao preserva arquivos originais, sem transmitir ou corrigir SPED.",
+            "IMPORTANTE: fazer copia integral de %LOCALAPPDATA%\FiscalPro antes de instalar.",
+            "Nao restaurar outro banco nem desinstalar a versao atual antes do backup.",
+            "Contas a Pagar permanece no mesmo banco persistente do usuario."
+          )
+          $instrucoes | Set-Content -Path "pacote_pr30\LEIA_ME_PR30.txt" -Encoding UTF8
+          "$sha  $(Split-Path -Leaf $destino)" | Set-Content -Path "pacote_pr30\SHA256.txt" -Encoding ascii
+          Copy-Item "PR30_COMMIT.txt" "pacote_pr30\PR30_COMMIT.txt"
+          Get-ChildItem "pacote_pr30" | Format-Table Name,Length
+
+      - name: Publicar instalador de teste (arquivo ZIP)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FiscalPro_PR30_SEM_PR29_Instalador
+          path: pacote_pr30/*
+          retention-days: 7
+          if-no-files-found: error
