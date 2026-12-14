@@ -300,7 +300,8 @@ def formatar_painel_fretes_ml(dados: Mapping[str, object]) -> str:
         f" (R$ {str(dados['frete_cte_com_id_e_valor_conferidos']).replace('.', ',')})",
         f"Desse grupo, SKU divergente: {dados['qtd_cte_com_sku_divergente']}; "
         f"envio sem cobranca identificada no periodo: {dados['qtd_cte_sem_cobranca_no_relatorio']}",
-        "Os totais do relatorio ML abrangem todas as vendas, nao apenas os 9 CT-e.",
+        "Os totais do relatorio ML abrangem todos os envios, nao apenas "
+        f"os {dados['qtd_cte']} CT-e do lote.",
         "CNPJ da conta ML: NAO INFORMADO; conferir titularidade.",
         "Nenhum credito de ICMS apropriado.",
         "",
