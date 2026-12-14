@@ -4,7 +4,7 @@ Nao presume credito ICMS; numero de envio precisa estar explicitamente
 identificado nas informacoes adicionais da NF-e. SKU/valor/data nao vinculam.
 """
 from __future__ import annotations
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Mapping
@@ -254,6 +254,32 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
         (Decimal(c["frete_ml"]) for c in ctes if c["id_e_valor_conferem"]),
         Decimal("0"),
     ).quantize(Decimal(".01"))
+    # Auditar por padrao, sem pedir 1 conferencia por nota. O vinculo
+    # financeiro por ID+valor nao e invalidado pela diferenca do SKU,
+    # mas a mercadoria continua sujeita a verificacao documental.
+    pares_sku = Counter()
+    divergencias_multiplos_skus = 0
+    for c in ctes:
+        if c["status"] != "SKU_DIVERGENTE_REVISAR":
+            continue
+        if len(c["sku_xml"]) == 1 and len(c["sku_ml"]) == 1:
+            pares_sku[(c["sku_xml"][0], c["sku_ml"][0])] += 1
+        else:
+            divergencias_multiplos_skus += 1
+    padroes_sku = [
+        {"sku_nfe": sku_xml, "sku_ml": sku_ml, "qtd_ctes": qtd}
+        for (sku_xml, sku_ml), qtd in sorted(
+            pares_sku.items(), key=lambda item: (-item[1], item[0])
+        )
+    ]
+    pendentes_financeiros = [
+        {
+            "numero_cte": c["numero_cte"], "numero_nfe": c["numero_nfe"],
+            "envio": c["envio"], "frete_cte": c["frete_cte"],
+            "status": c["status"],
+        }
+        for c in ctes if not c["id_e_valor_conferem"]
+    ]
     return {
         "tipo": "CONCILIACAO_FRETE_ML_NAO_TRANSMITIR",
         "arquivo": relatorio["arquivo"], "cnpj_previa": previa.cnpj,
@@ -272,6 +298,9 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
             c["status"] == "SKU_DIVERGENTE_REVISAR" for c in ctes),
         "qtd_cte_sem_cobranca_no_relatorio": sum(
             c["status"] == "ENVIO_LOCALIZADO_SEM_COBRANCA_NO_RELATORIO" for c in ctes),
+        "padroes_sku_divergentes": padroes_sku,
+        "divergencias_multiplos_skus": divergencias_multiplos_skus,
+        "ctes_pendentes_financeiros": pendentes_financeiros,
         "ctes": ctes,
         "nfes_sem_cte": [n for ch, n in nfes.items() if ch not in com_cte],
         "credito_icms_apropriado": None,
@@ -320,6 +349,42 @@ def formatar_painel_fretes_ml(dados: Mapping[str, object]) -> str:
             "Nao usar totais de envio como base de calculo de ICMS.",
             "",
         ))
+    linhas.append("PENDENCIAS FINANCEIRAS - CONFERIR EM LOTE:")
+    pendentes = dados.get("ctes_pendentes_financeiros")
+    if pendentes is None:
+        pendentes = [c for c in dados["ctes"] if not c["id_e_valor_conferem"]]
+    if not pendentes:
+        linhas.append("- Todos os CT-e tiveram ID+valor coincidentes, sem homologacao fiscal.")
+    for c in pendentes:
+        linhas.append(
+            f"- CT-e {c['numero_cte']} / NF-e {c['numero_nfe']} | "
+            f"envio {c['envio'] or 'SEM ID'} | frete R$ "
+            f"{str(c['frete_cte']).replace('.', ',')} | {c['status']}"
+        )
+    linhas.extend(("", "PADROES DE DIVERGENCIA DE SKU - REVISAO POR GRUPO:"))
+    padroes = dados.get("padroes_sku_divergentes", [])
+    if padroes:
+        linhas.append(
+            f"{dados['qtd_cte_com_sku_divergente']} CT-e com SKU divergente; "
+            f"{len(padroes)} pares de SKU unicos a verificar."
+        )
+        for p in padroes:
+            linhas.append(
+                f"- {p['sku_nfe']} (NF-e) x {p['sku_ml']} (ML): "
+                f"{p['qtd_ctes']} CT-e"
+            )
+        if dados.get("divergencias_multiplos_skus", 0):
+            linhas.append(
+                f"- {dados['divergencias_multiplos_skus']} CT-e com varios SKU: "
+                "revisao por documento necessaria."
+            )
+        linhas.append(
+            "Agrupamento nao confirma tamanho/mercadoria enviada; "
+            "nao alterar nota, credito fiscal nem frete automaticamente."
+        )
+    else:
+        linhas.append("Nenhum par simples de SKU divergente a agrupar.")
+    linhas.append("")
     for c in dados["ctes"]:
         linhas.append(
             f"CT-e {c['numero_cte']} / NF-e {c['numero_nfe']} | envio {c['envio'] or 'SEM ID'}"
