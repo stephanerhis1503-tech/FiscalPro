@@ -161,3 +161,36 @@ def test_duas_nfe_canceladas_entrada_propria_e_saida(tmp_path: Path):
     painel = preparar_apuracao_automatica(previa)
     assert painel["nfe_entradas_observadas"] == 0
     assert painel["debito_documental_c100_c190"] is None
+
+
+def test_credito_potencial_cte_cancelada_revisar_sem_apropriar():
+    from types import SimpleNamespace
+    from src.sped.gerador_xml_cte import PreviaCTe
+    from src.sped.gerador_xml_credito_cte import analisar_credito_cte
+    from src.sped.gerador_xml_inventario import DocumentoXML
+
+    cte = PreviaCTe(
+        chave="3" * 44,
+        d100={"COD_SIT": "00", "DT_A_P": "09122026"},
+        nfe_referenciadas=[CHAVE],
+        icms_destacado_xml="3.13",
+        tratamento_credito="CREDITO_A_CONFERIR",
+    )
+    doc_cte = DocumentoXML(
+        chave=cte.chave, modelo="57", numero="159859485", serie="1",
+        emissao="2026-12-09", emitente="03007331007901",
+        destinatario=CNPJ, valor="26.05", direcao="ENTRADA",
+        situacao="AUTORIZADA", origem="cte.xml", tomador_cnpj=CNPJ,
+        uf_inicio_prestacao="PR", uf_fim_prestacao="SC",
+    )
+    nota = SimpleNamespace(
+        chave=CHAVE,
+        c100={"IND_OPER": "1", "COD_SIT": "02"},
+        c190=[],
+    )
+    revisao = analisar_credito_cte(cte, doc_cte, [nota], CNPJ)
+    assert revisao.situacao == "REVISAR_NFE_CANCELADA"
+    assert revisao.credito_potencial is None
+    assert revisao.credito_apropriado is None
+    assert revisao.icms_destacado_xml == "3.13"
+    assert any(CHAVE in aviso for aviso in revisao.impedimentos_ou_alertas)
