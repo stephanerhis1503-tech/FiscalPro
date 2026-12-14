@@ -115,9 +115,14 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
             anotar("C100", "REGISTRO_INVALIDO", "", "", "C100 nao e objeto.")
             continue
         chave = str(c100.get("CHV_NFE") or doc.get("chave") or "")
-        necessario(c100, ("IND_OPER", "IND_EMIT", "COD_PART", "COD_MOD",
-                          "COD_SIT", "NUM_DOC", "CHV_NFE", "DT_DOC"),
-                   "C100", chave)
+        campos_minimos = (
+            ("IND_OPER", "IND_EMIT", "COD_MOD", "COD_SIT", "SER",
+             "NUM_DOC", "CHV_NFE")
+            if c100.get("COD_SIT") == "02" else
+            ("IND_OPER", "IND_EMIT", "COD_PART", "COD_MOD",
+             "COD_SIT", "NUM_DOC", "CHV_NFE", "DT_DOC")
+        )
+        necessario(c100, campos_minimos, "C100", chave)
         if not _ausente(c100.get("CHV_NFE")) and not _CHAVE.fullmatch(str(c100["CHV_NFE"])):
             anotar("C100", "CHAVE_INVALIDA", chave, "CHV_NFE", "Chave NF-e nao possui 44 digitos.")
         if not _ausente(c100.get("DT_DOC")) and not _data_valida(c100["DT_DOC"]):
