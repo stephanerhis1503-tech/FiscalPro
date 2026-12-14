@@ -443,6 +443,7 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         aba_ml = Frame(abas, bg=COR_FUNDO)
         abas.add(aba_ml, text="Conciliação fretes ML")
+        self.aba_ml_resultados = aba_ml
         self.txt_frete_ml = Text(aba_ml, wrap="word", font=("Consolas", 10))
         barra_ml = ttk.Scrollbar(aba_ml, command=self.txt_frete_ml.yview)
         self.txt_frete_ml.configure(yscrollcommand=barra_ml.set)
@@ -1318,8 +1319,26 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.planilha_fretes_ml = nome
         if self.previa is not None:
             self.gerar_previa()
+            if self.previa is not None:
+                # O relatorio financeiro fica em outra aba, nao em
+                # "Conferencia CT-e". Abrir o resultado da importacao
+                # evita concluir incorretamente que a planilha nao entrou.
+                self.abas_resultados.select(self.aba_ml_resultados)
+                if self.previa.conciliacao_frete_ml:
+                    self.status_var.set(
+                        "Conciliação ML importada. Confira a aba Conciliação fretes ML; "
+                        "nenhum credito de ICMS foi apropriado."
+                    )
+                else:
+                    self.status_var.set(
+                        "Conciliação ML não validada. Confira a mensagem "
+                        "na aba Conciliação fretes ML."
+                    )
         else:
-            self.status_var.set("Planilha Mercado Livre selecionada. Gere a prévia dos XMLs.")
+            self.status_var.set(
+                "Planilha Mercado Livre selecionada. Gere a prévia dos XMLs."
+            )
+            self.abas_resultados.select(self.aba_ml_resultados)
 
     def _set_texto_ctes(self, texto: str) -> None:
         self.txt_ctes.configure(state="normal")
