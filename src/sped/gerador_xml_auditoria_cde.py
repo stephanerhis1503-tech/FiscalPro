@@ -133,6 +133,11 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
                              "VL_ICMS", "VL_ICMS_ST"), "C100", chave)
         c190 = doc.get("c190") or []
         c170 = doc.get("c170") or []
+        if c100.get("COD_SIT") == "02" and (
+            c190 or c170 or doc.get("c101_candidato")
+        ):
+            anotar("C100", "CANCELADA_COM_FILHOS", chave, "COD_SIT",
+                   "NF-e cancelada (02) nao deve gerar C101/C170/C190.")
         if not isinstance(c190, list) or not isinstance(c170, list):
             anotar("C100", "FILHOS_INVALIDOS", chave, "", "C170/C190 devem ser listas.")
             continue
