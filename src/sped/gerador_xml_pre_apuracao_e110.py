@@ -83,6 +83,8 @@ def montar_pre_apuracao_e110(preview: "PreviaSpedXML") -> PreApuracaoE110XML:
         c100 = doc.c100
         if c100.get("IND_OPER") != "1":
             continue
+        if c100.get("COD_SIT") == "02":
+            continue
         total_saida += 1
         chave = doc.chave
         if chave in chaves:
