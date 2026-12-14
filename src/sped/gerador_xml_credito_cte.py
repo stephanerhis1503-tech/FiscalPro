@@ -135,6 +135,20 @@ def analisar_credito_cte(
         alertas.append("Tributacao de todas as vendas vinculadas nao comprovada; nao estimar credito.")
         return resultado
 
+    canceladas = [
+        chave for chave in nfe_relacionadas
+        if notas[chave].c100.get("COD_SIT") == "02"
+    ]
+    if canceladas:
+        resultado.situacao = "REVISAR_NFE_CANCELADA"
+        alertas.append(
+            "CT-e vinculado a NF-e cancelada na SEFAZ: "
+            + ", ".join(canceladas)
+            + ". Nao considerar credito potencial automaticamente; "
+            "verificar se houve prestacao efetiva e qual tratamento do frete."
+        )
+        return resultado
+
     grupos: list[dict] = []
     for chave in nfe_relacionadas:
         nota = notas.get(chave)
