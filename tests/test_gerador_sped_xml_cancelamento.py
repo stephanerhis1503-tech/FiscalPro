@@ -121,3 +121,43 @@ def test_evento_sem_nota_original_nao_gera_nfe_fantasma(tmp_path: Path):
     r = inventariar_xmls([tmp_path], CNPJ, "12/2026", "SP")
     assert not r.documentos
     assert any("sem XML original" in x for x in r.pendencias)
+
+
+CHAVE_420 = "35261268119724000273550020000004201722155997"
+
+
+def test_duas_nfe_canceladas_entrada_propria_e_saida(tmp_path: Path):
+    # A NF-e 420 e uma entrada de emissao propria (CFOP 1949);
+    # a 421 e uma saida. Ambas tiveram cStat 135 na mesma competencia.
+    entrada = nota_icms().replace(CHAVE.encode(), CHAVE_420.encode())
+    entrada = entrada.replace(b"<nNF>421</nNF>", b"<nNF>420</nNF>")
+    entrada = entrada.replace(b"<tpNF>1</tpNF>", b"<tpNF>0</tpNF>")
+    entrada = entrada.replace(b"<CFOP>5106</CFOP>", b"<CFOP>1949</CFOP>")
+    (tmp_path / "420_nfe.xml").write_bytes(entrada)
+    (tmp_path / "420_evento.xml").write_bytes(
+        evento(chave=CHAVE_420).replace(
+            b"135265421287266", b"135265421288515"
+        )
+    )
+    (tmp_path / "421_nfe.xml").write_bytes(nota_icms())
+    (tmp_path / "421_evento.xml").write_bytes(evento())
+    inventario = inventariar_xmls([tmp_path], CNPJ, "12/2026", "SP")
+    assert len(inventario.eventos_cancelamento) == 2
+    assert {d.situacao for d in inventario.documentos} == {"CANCELADA_SEFAZ"}
+    previa = montar_previa_sped_xml([tmp_path], CNPJ, "12/2026", "SP")
+    assert len(previa.documentos) == 2
+    por_chave = {d.chave: d for d in previa.documentos}
+    assert por_chave[CHAVE_420].c100["COD_SIT"] == "02"
+    assert por_chave[CHAVE_420].c100["IND_OPER"] == "0"
+    assert por_chave[CHAVE].c100["COD_SIT"] == "02"
+    assert por_chave[CHAVE].c100["IND_OPER"] == "1"
+    assert all(not d.c170 and not d.c190 for d in previa.documentos)
+    assert previa.resumo["documentos_saida_cancelados"] == 1
+    assert previa.resumo["eventos_cancelamento_135"] == 2
+    assert previa.resumo["icms_destacado_saidas_xml"] == "0.00"
+    from src.sped.gerador_xml_auditoria_entradas import auditar_icms_entradas
+    auditoria = auditar_icms_entradas(previa)
+    assert auditoria["contagem"]["nfe_entrada"] == 0
+    painel = preparar_apuracao_automatica(previa)
+    assert painel["nfe_entradas_observadas"] == 0
+    assert painel["debito_documental_c100_c190"] is None
