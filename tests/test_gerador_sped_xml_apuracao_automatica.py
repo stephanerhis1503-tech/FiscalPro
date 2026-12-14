@@ -152,3 +152,43 @@ def test_lote_conjunto_preserva_referencias_distintas():
     )
     assert nova.campos_e110_documentados["VL_TOT_DEBITOS"]["referencia"] == REF_DEBITO
     assert nova.campos_e110_documentados["VL_TOT_AJ_CREDITOS"]["referencia"] == REF_AJUSTES
+
+
+def test_painel_entradas_reconciliadas_xml_zero_nao_viram_credito(monkeypatch):
+    from decimal import Decimal
+    import src.sped.gerador_xml_auditoria_entradas as auditoria
+
+    p = _previsao()
+    entrada = p["documentos"][0]
+    entrada["chave"] = "3" * 44
+    entrada["origem"] = "fonte-comprovada.xml"
+    entrada["c100"].update({
+        "CHV_NFE": "3" * 44, "COD_SIT": "00",
+        "VL_ICMS": "0.00",
+    })
+    entrada["c170"][0]["VL_ICMS"] = "0.00"
+    entrada["c170"][0]["CST_ICMS"] = "041"
+    entrada["c190"][0].update({
+        "VL_OPR": "37049.16",
+        "CST_ICMS": "041",
+        "VL_ICMS": "0.00",
+    })
+    monkeypatch.setattr(auditoria, "_valor_xml", lambda _: Decimal("0.00"))
+    r = preparar_apuracao_automatica(p)
+    assert r["situacao_entradas"] == "XML_CONFERIDO_SEM_ICMS_DESTACADO"
+    assert r["auditoria_entradas"]["xml_conferidos"] == 1
+    assert r["auditoria_entradas"]["inconsistencias"] == 0
+    assert r["auditoria_entradas"]["por_cfop"]["2152"]["icms_c190"] == "0.00"
+    assert r["auditoria_entradas"]["credito_apropriado"] is None
+    assert r["campos_e110_documentados"] == 0
+    texto = formatar_apuracao_automatica(r)
+    assert "XML_CONFERIDO_SEM_ICMS_DESTACADO" in texto
+    assert "nao declarar VL_TOT_CREDITOS=0" in texto
+
+
+def test_painel_sem_xml_rechecado_nao_afirma_entradas_concluidas():
+    p = _previsao()
+    r = preparar_apuracao_automatica(p)
+    assert r["situacao_entradas"] != "XML_CONFERIDO_SEM_ICMS_DESTACADO"
+    assert r["auditoria_entradas"]["xml_conferidos"] == 0
+    assert r["auditoria_entradas"]["credito_apropriado"] is None
