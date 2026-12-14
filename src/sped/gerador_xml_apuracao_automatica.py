@@ -20,6 +20,10 @@ from src.sped.gerador_xml_e111_e116 import (
 from src.sped.gerador_xml_txt_rascunho import _dados
 
 CAMPOS_AJUSTES_E111 = tuple(dict.fromkeys(CAMPOS_E110_POR_TIPO_AJUSTE.values()))
+# VL_TOT_DED e DEB_ESP podem tambem receber ajustes de documentos e
+# recolhimentos extra-apuracao. Sem E111 nao significa automaticamente zero.
+# Subtotais E111 seguem visiveis, mas nao viram o E110 final sozinhos.
+CAMPOS_E111_NAO_EXCLUSIVOS = frozenset(("VL_TOT_DED", "DEB_ESP"))
 
 
 def _moeda(valor: object, campo: str) -> Decimal:
@@ -175,12 +179,20 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
     revisados = memoria_ajustes["revisao_ajustes_declarada"] is True
     ajustes_raw = ajustes.get("ajustes_e111") or []
     propostas_e111: dict[str, str] = {}
+    subtotais_pendentes: dict[str, str] = {}
     if revisados and len(e111_candidatos) == len(ajustes_raw):
         totais = {campo: Decimal("0.00") for campo in CAMPOS_AJUSTES_E111}
         for item in e111_candidatos:
             campo = CAMPOS_E110_POR_TIPO_AJUSTE[item["COD_AJ_APUR"][3]]
             totais[campo] += _moeda(item["VL_AJ_APUR"], "E111.VL_AJ_APUR")
-        propostas_e111 = {campo: f"{valor:.2f}" for campo, valor in totais.items()}
+        propostas_e111 = {
+            campo: f"{valor:.2f}" for campo, valor in totais.items()
+            if campo not in CAMPOS_E111_NAO_EXCLUSIVOS
+        }
+        subtotais_pendentes = {
+            campo: f"{totais[campo]:.2f}"
+            for campo in CAMPOS_E111_NAO_EXCLUSIVOS
+        }
 
     pendencias: list[str] = []
     if problemas_debitos:
@@ -192,6 +204,12 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
         )
     if not revisados:
         pendencias.append("E111: revisar ajustes ou confirmar sua ausencia documentalmente.")
+    else:
+        pendencias.append(
+            "E111 revisado: VL_TOT_DED e DEB_ESP NAO foram preenchidos "
+            "automaticamente; conferir ajustes por documento (C197/D197 e "
+            "similares), deducoes e recolhimentos extra-apuracao."
+        )
     if not memoria_ajustes["revisao_obrigacoes_declarada"]:
         pendencias.append("E116: conferir guias, recolhimentos e eventual ausencia de obrigacoes.")
     if falhas_entradas:
@@ -231,6 +249,7 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
         "nfe_saidas_conciliadas": qtd_saidas,
         "debito_documental_c100_c190": debito_candidato,
         "ajustes_e111_propostos": propostas_e111,
+        "subtotais_e111_nao_exclusivos": subtotais_pendentes,
         "ajustes_e111_revisados": revisados,
         "qtd_ajustes_e111": len(e111_candidatos),
         "icms_entrada_observado_sem_credito": creditos_entrada,
@@ -394,6 +413,17 @@ def formatar_apuracao_automatica(painel: Mapping[str, object]) -> str:
         )
     else:
         linhas.append("Ainda nao revisados; ausencia de registro nao significa zero.")
+    if painel.get("subtotais_e111_nao_exclusivos"):
+        linhas.append(
+            "Subtotais E111 (NAO lancados no E110 sem outras conferencias):"
+        )
+        for campo, valor in sorted(
+            painel["subtotais_e111_nao_exclusivos"].items()
+        ):
+            linhas.append(
+                f"{campo}: R$ {valor} - verificar tambem ajustes documentais, "
+                "deducoes e extra-apuracao."
+            )
     linhas.extend((
         "",
         "4) SALDO ANTERIOR, E110 E GUIAS",
