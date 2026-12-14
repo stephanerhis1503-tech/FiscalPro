@@ -352,9 +352,9 @@ def montar_previa_sped_xml(
                     doc.chave, doc.origem,
                     {
                         "REG": "C100", "IND_OPER": "1", "IND_EMIT": "0",
-                        "COD_PART": cod_part, "COD_MOD": "55", "COD_SIT": "02",
+                        "COD_MOD": "55", "COD_SIT": "02",
                         "SER": doc.serie, "NUM_DOC": doc.numero,
-                        "CHV_NFE": doc.chave, "DT_DOC": _data_sped(doc.emissao),
+                        "CHV_NFE": doc.chave,
                     },
                     alertas=[
                         "NF-e CANCELADA_SEFAZ: evento registrado em "
