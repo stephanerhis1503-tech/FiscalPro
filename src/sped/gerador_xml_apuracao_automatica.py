@@ -58,6 +58,8 @@ def _debitos_c190_corrigidos(dados: Mapping[str, object]) -> tuple[str | None, i
             continue
         if c100.get("IND_OPER") != "1":
             continue
+        if c100.get("COD_SIT") == "02":
+            continue
         chave = str(doc.get("chave") or c100.get("CHV_NFE") or "")
         if not chave or chave in chaves:
             problemas.append("Chave de NF-e de saida ausente ou duplicada")
@@ -89,7 +91,8 @@ def _debitos_c190_corrigidos(dados: Mapping[str, object]) -> tuple[str | None, i
         conferidas += 1
     saidas = sum(
         isinstance(x, Mapping) and isinstance(x.get("c100"), Mapping)
-        and x["c100"].get("IND_OPER") == "1" for x in documentos
+        and x["c100"].get("IND_OPER") == "1"
+        and x["c100"].get("COD_SIT") != "02" for x in documentos
     )
     if not saidas:
         problemas.append("Nenhuma NF-e de saida encontrada")
