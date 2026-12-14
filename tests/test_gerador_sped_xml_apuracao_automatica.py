@@ -59,6 +59,11 @@ def test_ajustes_com_ausencia_revisada_propoem_zero_sem_outros_registros():
     assert r["ajustes_e111_revisados"] is True
     assert r["ajustes_e111_propostos"]["VL_TOT_AJ_DEBITOS"] == "0.00"
     assert r["ajustes_e111_propostos"]["VL_TOT_AJ_CREDITOS"] == "0.00"
+    assert "VL_TOT_DED" not in r["ajustes_e111_propostos"]
+    assert "DEB_ESP" not in r["ajustes_e111_propostos"]
+    assert r["subtotais_e111_nao_exclusivos"] == {
+        "VL_TOT_DED": "0.00", "DEB_ESP": "0.00",
+    }
     assert r["qtd_ajustes_e111"] == 0
 
 
@@ -102,6 +107,8 @@ def test_registrar_ajustes_em_lote_nao_presume_credito_do_cte():
     )
     assert nova.campos_e110_documentados["VL_TOT_AJ_CREDITOS"]["valor"] == "0.00"
     assert "VL_TOT_CREDITOS" not in nova.campos_e110_documentados
+    assert "VL_TOT_DED" not in nova.campos_e110_documentados
+    assert "DEB_ESP" not in nova.campos_e110_documentados
     assert "VL_SLD_CREDOR_ANT" not in nova.campos_e110_documentados
     assert resumo["registrou_ajustes"] is True
     assert resumo["creditos_cte_apropriados_automaticamente"] is False
