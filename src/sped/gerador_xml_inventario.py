@@ -272,7 +272,7 @@ def _ler_evento_cancelamento(
     if retorno is None:
         raise ValueError("Cancelamento sem retEvento da SEFAZ; nao confirmar")
     chave = _campo(envio, "chNFe")
-    if (not re.fullmatch(r"\\d{44}", chave)
+    if (not re.fullmatch(r"\d{44}", chave)
             or _campo(envio, "CNPJ") != cnpj or chave[6:20] != cnpj
             or _campo(retorno, "chNFe") != chave):
         raise ValueError("Cancelamento nao corresponde a chave/CNPJ da filial")
@@ -294,10 +294,10 @@ def _ler_evento_cancelamento(
             "Cancelamento fora da competencia: revisao extemporanea COD_SIT 03 necessaria"
         )
     protocolo = _campo(retorno, "nProt")
-    if not re.fullmatch(r"\\d{15}", protocolo):
+    if not re.fullmatch(r"\d{15}", protocolo):
         raise ValueError("Cancelamento sem protocolo de retorno valido")
     seq = _campo(envio, "nSeqEvento")
-    if not re.fullmatch(r"\\d{1,2}", seq) or envio.get("Id") != (
+    if not re.fullmatch(r"\d{1,2}", seq) or envio.get("Id") != (
         "ID110111" + chave + seq.zfill(2)
     ):
         raise ValueError("Identidade do evento de cancelamento divergente")
