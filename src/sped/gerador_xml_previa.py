@@ -239,6 +239,7 @@ class PreviaSpedXML:
                 "descricoes_unidades_confirmadas": self.descricoes_unidades_confirmadas,
                 "conferencia_catalogo_olist": self.conferencia_catalogo_olist,
                 "documentos": [asdict(d) for d in self.documentos],
+                "eventos_cancelamento": list(self.inventario.eventos_cancelamento),
                 "transportes_d100": [asdict(d) for d in self.transportes_d100],
                 "conciliacao_cte": self.conciliacao_cte,
                 "triagem_creditos_cte": self.triagem_creditos_cte,
@@ -341,6 +342,33 @@ def montar_previa_sped_xml(
             if total is None:
                 raise ValueError("ICMSTot ausente")
             entrada = doc.direcao == "ENTRADA"
+            if doc.situacao == "CANCELADA_SEFAZ":
+                # Cancelamento homologado por evento do proprio CNPJ/mes:
+                # C100 COD_SIT 02 sem valores, C101, C170 ou C190.
+                # Preservar o evento como evidencia sem gerar debito.
+                if not doc.evento_cancelamento:
+                    raise ValueError("NF-e cancelada sem evento de suporte")
+                cancelada = DocumentoPrevia(
+                    doc.chave, doc.origem,
+                    {
+                        "REG": "C100", "IND_OPER": "1", "IND_EMIT": "0",
+                        "COD_PART": cod_part, "COD_MOD": "55", "COD_SIT": "02",
+                        "SER": doc.serie, "NUM_DOC": doc.numero,
+                        "CHV_NFE": doc.chave, "DT_DOC": _data_sped(doc.emissao),
+                    },
+                    alertas=[
+                        "NF-e CANCELADA_SEFAZ: evento registrado em "
+                        + doc.evento_cancelamento["data_registro"]
+                        + " protocolo " + doc.evento_cancelamento["numero_protocolo"]
+                        + "; C100 02 sem valores/filhos e sem debito ICMS."
+                    ],
+                )
+                previa.documentos.append(cancelada)
+                previa.pendencias.append(
+                    f"{doc.chave}: cancelamento SEFAZ confirmado; "
+                    "conferir CT-e, venda ML, E110 e referencias do PVA"
+                )
+                continue
             documento_difal = None
             if not entrada:
                 dest_uf = _campo(destinatario, "enderDest/UF").upper()
@@ -595,6 +623,15 @@ def montar_previa_sped_xml(
     previa.produtos_0200 = sorted(produtos.values(), key=lambda r: r["COD_ITEM"])
     previa.resumo = {
         "documentos_saida": sum(d.c100["IND_OPER"] == "1" for d in previa.documentos),
+        "documentos_saida_validos": sum(
+            d.c100["IND_OPER"] == "1" and d.c100["COD_SIT"] == "00"
+            for d in previa.documentos
+        ),
+        "documentos_saida_cancelados": sum(
+            d.c100["IND_OPER"] == "1" and d.c100["COD_SIT"] == "02"
+            for d in previa.documentos
+        ),
+        "eventos_cancelamento_135": len(inventario.eventos_cancelamento),
         "documentos_entrada": sum(d.c100["IND_OPER"] == "0" for d in previa.documentos),
         "valor_saidas_xml": _moeda(total_saidas),
         "valor_entradas_xml": _moeda(total_entradas),
