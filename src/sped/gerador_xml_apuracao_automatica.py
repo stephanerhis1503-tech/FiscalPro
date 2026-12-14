@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 
 from src.sped.gerador_xml_apuracao import ConfirmacoesICMSXML, CAMPOS_E110
+from src.sped.gerador_xml_auditoria_entradas import auditar_icms_entradas
 from src.sped.gerador_xml_bloco_e import montar_memoria_e110_rascunho
 from src.sped.gerador_xml_correcoes_cde import aplicar_correcoes_cde
 from src.sped.gerador_xml_e110_lote_local import preparar_e110_lote_sem_pva
@@ -138,6 +139,33 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
     )
     debito_candidato, qtd_saidas, problemas_debitos = _debitos_c190_corrigidos(dados)
     creditos_entrada, qtd_entradas, falhas_entradas = _creditos_entradas_para_analise(dados)
+    # Reexecutar a auditoria documental das entradas na memoria C/D corrigida:
+    # o resultado vem dos XMLs e nunca cria VL_TOT_CREDITOS no E110.
+    auditoria_entradas = auditar_icms_entradas(
+        dados, verificar_xml_origem=True,
+    )
+    contagem_entradas = auditoria_entradas["contagem"]
+    xmls_totalmente_conferidos = (
+        contagem_entradas["nfe_entrada"] > 0
+        and contagem_entradas["xml_conferidos"] == contagem_entradas["nfe_entrada"]
+        and contagem_entradas["com_inconsistencias"] == 0
+        and contagem_entradas["c190_sem_valor_legivel"] == 0
+        and all(
+            item["xml_origem"] == "CONFERIDO"
+            for item in auditoria_entradas["documentos"]
+        )
+    )
+    zero_destacado_comprovado = (
+        xmls_totalmente_conferidos
+        and _moeda(auditoria_entradas["icms_c100_total_observado"], "ICMS C100 entradas") == 0
+        and _moeda(auditoria_entradas["icms_c190_total_legivel"], "ICMS C190 entradas") == 0
+    )
+    situacao_entradas = (
+        "XML_CONFERIDO_SEM_ICMS_DESTACADO" if zero_destacado_comprovado else
+        "XML_CONFERIDO_COM_ICMS_DESTACADO" if xmls_totalmente_conferidos else
+        "INCONSISTENCIAS_DOCUMENTAIS" if contagem_entradas["com_inconsistencias"] else
+        "XML_ORIGINAL_A_CONFERIR"
+    )
     if situacao_cde["quantidade_bloqueadas"]:
         debito_candidato = None
         problemas_debitos.append(
@@ -171,11 +199,19 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
             f"Creditos: {falhas_entradas} NF-e(s) de entrada com ICMS nao legivel."
         )
     if qtd_entradas and _moeda(creditos_entrada, "ICMS observado entradas") == 0:
-        pendencias.append(
-            f"ATENCAO: {qtd_entradas} NF-e de entrada com soma C190.VL_ICMS = 0,00; "
-            "comparar XMLs, CFOP/CST e tratamento de creditos antes de concluir "
-            "que nao existe ICMS aproveitavel."
-        )
+        if zero_destacado_comprovado:
+            pendencias.append(
+                f"{qtd_entradas} NF-e de entrada com ICMS nao destacado "
+                "CONFIRMADO por XML/C100/C190. Reavaliar somente natureza, "
+                "creditos de transferencia, CT-e e outras fontes quando cabiveis; "
+                "nao declarar VL_TOT_CREDITOS=0 por inferencia."
+            )
+        else:
+            pendencias.append(
+                f"ATENCAO: {qtd_entradas} NF-e de entrada com soma C190.VL_ICMS = 0,00; "
+                "comparar XMLs, CFOP/CST e tratamento de creditos antes de concluir "
+                "que nao existe ICMS aproveitavel."
+            )
     pendencias.append(
         "ICMS de entradas e CT-e e apenas evidencia: classificar direito a credito "
         "por operacao; nao apropriar automaticamente."
@@ -199,6 +235,18 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
         "qtd_ajustes_e111": len(e111_candidatos),
         "icms_entrada_observado_sem_credito": creditos_entrada,
         "nfe_entradas_observadas": qtd_entradas,
+        "situacao_entradas": situacao_entradas,
+        "auditoria_entradas": {
+            "total": contagem_entradas["nfe_entrada"],
+            "xml_conferidos": contagem_entradas["xml_conferidos"],
+            "inconsistencias": contagem_entradas["com_inconsistencias"],
+            "icms_c100": auditoria_entradas["icms_c100_total_observado"],
+            "icms_c190": auditoria_entradas["icms_c190_total_legivel"],
+            "por_cfop": dict(auditoria_entradas["por_cfop"]),
+            "por_cst": dict(auditoria_entradas["por_cst"]),
+            "retornos_simbolicos": contagem_entradas["retorno_simbolico_documentado"],
+            "credito_apropriado": None,
+        },
         "icms_cte_potencial_sem_credito": str(
             fonte.get("credito_potencial_cte_condicionado") or "NAO INFORMADO"
         ),
@@ -322,6 +370,18 @@ def formatar_apuracao_automatica(painel: Mapping[str, object]) -> str:
         "2) CREDITOS (SOMENTE EVIDENCIA, NUNCA APROPRIADOS)",
         f"Soma C190.VL_ICMS das entradas (NAO e credito): R$ {painel['icms_entrada_observado_sem_credito']}",
         f"Entradas analisadas: {painel['nfe_entradas_observadas']}",
+        "Auditoria das entradas: " + str(painel["situacao_entradas"]),
+        "XMLs rechecados: " + str(painel["auditoria_entradas"]["xml_conferidos"])
+        + "/" + str(painel["auditoria_entradas"]["total"])
+        + "; divergencias: " + str(painel["auditoria_entradas"]["inconsistencias"]),
+        "Por CFOP (ICMS destacado, nao credito):",
+        *(
+            f"  {cfop}: {dados_cfop['nfes']} NF-e; "
+            f"CST {', '.join(dados_cfop['csts'])}; "
+            f"ICMS R$ {dados_cfop['icms_c190']}"
+            for cfop, dados_cfop in painel["auditoria_entradas"]["por_cfop"].items()
+        ),
+        f"Retornos simbolicos identificados: {painel['auditoria_entradas']['retornos_simbolicos']}",
         f"ICMS potencial CT-e: R$ {painel['icms_cte_potencial_sem_credito']}",
         "Elegibilidade depende da operacao e da documentacao, nao do XML isolado.",
         "",
