@@ -406,13 +406,22 @@ def inventariar_xmls(
                 f"{chave}: evento de cancelamento SEFAZ sem XML original da NF-e no lote"
             )
             continue
+        # Emissao propria pode ser uma NF-e de ENTRADA (tpNF 0),
+        # como a NF-e 420/1949 de 12/2026, ou uma SAIDA (tpNF 1).
+        # A chave, CNPJ, protocolo 135 e situacao original continuam
+        # obrigatorios; nao cancelar documentos de terceiros.
+        operacao_propria = (
+            (doc.direcao == "ENTRADA" and doc.tipo_nf == "0")
+            or (doc.direcao == "SAIDA" and doc.tipo_nf == "1")
+        )
         if not (
-            doc.modelo == "55" and doc.direcao == "SAIDA"
+            doc.modelo == "55" and operacao_propria
             and doc.emitente == cnpj and doc.situacao == "AUTORIZADA"
         ):
             resultado.pendencias.append(
-                f"{chave}: cancelamento requer NF-e propria regular da filial; "
-                "nao aplicar automaticamente a documento diferente ou pendente"
+                f"{chave}: cancelamento requer NF-e de emissao propria "
+                "regular da filial (entrada ou saida); "
+                "nao aplicar a documento de terceiros ou pendente"
             )
             continue
         doc.situacao = "CANCELADA_SEFAZ"
