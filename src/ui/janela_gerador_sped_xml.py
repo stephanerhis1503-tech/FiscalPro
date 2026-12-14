@@ -2189,11 +2189,44 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         resultado.memoria_pre_apuracao_e110 = montar_pre_apuracao_e110(resultado).como_dict()
         self._atualizar_memoria_difal()
-        self._set_texto_ctes(montar_painel_conferencia_cte(
-            resultado.transportes_d100, resultado.triagem_creditos_cte,
-            cnpj=resultado.cnpj, competencia=resultado.competencia,
-            documentos_inventario=resultado.inventario.documentos,
-        ))
+        # A triagem CT-e mostra a origem XML, mas os campos D100/D190
+        # tambem precisam ter diagnostico da memoria C/D corrigida.
+        # Nao repetir as pendencias XML ja documentadas pelo usuario.
+        correcoes_atual = self._declaracoes_cde()
+        resultado.correcoes_cde_documentadas = {
+            **correcoes_atual,
+            "itens": [dict(item) for item in correcoes_atual["itens"]],
+        }
+        cde_corrigida, status_cde = aplicar_correcoes_cde(
+            _dados(resultado), resultado.correcoes_cde_documentadas,
+        )
+        campos_d190 = ("CST_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC")
+        d190_conferidos = sum(
+            bool(cte.get("d190"))
+            and all(
+                str(grupo.get(campo) or "").strip()
+                and not str(grupo.get(campo)).startswith(("REVISAR", "PENDENTE"))
+                for grupo in cte["d190"] for campo in campos_d190
+            )
+            for cte in cde_corrigida.get("transportes_d100") or []
+        )
+        resumo_cde_cte = (
+            "MEMORIA C/D CORRIGIDA (NAO E HOMOLOGACAO FISCAL):\\n"
+            f"Correcoes C/D aplicadas: {status_cde['quantidade_aplicadas']} | "
+            f"Bloqueadas: {status_cde['quantidade_bloqueadas']}\\n"
+            f"CT-e com campos D190 criticos informados: {d190_conferidos}/"
+            f"{len(resultado.transportes_d100)}\\n"
+            "O resumo de trajetos abaixo reflete a ORIGEM XML antes das "
+            "correcoes; nao repetir ajustes documentados. "
+            "Credito E110 permanece pendente de conferencia.\\n"
+        )
+        self._set_texto_ctes(
+            resumo_cde_cte + "\\n" + montar_painel_conferencia_cte(
+                resultado.transportes_d100, resultado.triagem_creditos_cte,
+                cnpj=resultado.cnpj, competencia=resultado.competencia,
+                documentos_inventario=resultado.inventario.documentos,
+            )
+        )
         self.btn_datas_cte_lote.configure(
             state="normal" if sugerir_datas_cte_emissao(
                 resultado.inventario.documentos, resultado.competencia, self.datas_entrada,
