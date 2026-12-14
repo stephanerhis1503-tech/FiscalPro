@@ -38,6 +38,7 @@ class DocumentoXML:
     uf_inicio_prestacao: str = ""
     uf_fim_prestacao: str = ""
     tipo_nf: str = ""  # tpNF do XML: 0=entrada, 1=saida; inclusive emissao propria
+    evento_cancelamento: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -49,6 +50,7 @@ class InventarioXML:
     pendencias: list[str] = field(default_factory=list)
     duplicados: list[str] = field(default_factory=list)
     ignorados: list[str] = field(default_factory=list)
+    eventos_cancelamento: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def apto_gerar_sped(self) -> bool:
@@ -68,6 +70,7 @@ class InventarioXML:
                     "pendencias": self.pendencias,
                     "duplicados": self.duplicados,
                     "ignorados": self.ignorados,
+                    "eventos_cancelamento": self.eventos_cancelamento,
                     "apto_gerar_sped": self.apto_gerar_sped,
                 },
                 ensure_ascii=False, indent=2,
@@ -248,6 +251,63 @@ def _parse_documento(
     )
 
 
+def _ler_evento_cancelamento(
+    raiz: ET.Element, origem: str, *, cnpj: str, competencia: str,
+) -> dict[str, str] | None:
+    """Lê procEventoNFe de cancelamento com recibo SEFAZ (cStat 135).
+
+    Nao valida criptograficamente a assinatura nem consulta a SEFAZ.
+    Nao confunde carta de correcao, evento rejeitado ou outro CNPJ.
+    """
+    if raiz.tag.split("}")[-1] != "procEventoNFe":
+        return None
+    raiz = _sem_namespace(raiz)
+    envio = raiz.find("evento/infEvento")
+    retorno = raiz.find("retEvento/infEvento")
+    if envio is None:
+        raise ValueError("Evento NF-e sem pedido infEvento")
+    tipo = _campo(envio, "tpEvento")
+    if tipo != "110111":
+        return None
+    if retorno is None:
+        raise ValueError("Cancelamento sem retEvento da SEFAZ; nao confirmar")
+    chave = _campo(envio, "chNFe")
+    if (not re.fullmatch(r"\\d{44}", chave)
+            or _campo(envio, "CNPJ") != cnpj or chave[6:20] != cnpj
+            or _campo(retorno, "chNFe") != chave):
+        raise ValueError("Cancelamento nao corresponde a chave/CNPJ da filial")
+    if _campo(envio, "tpAmb") != "1" or _campo(retorno, "tpAmb") != "1":
+        raise ValueError("Cancelamento fora de producao; nao confirmar")
+    if (_campo(retorno, "tpEvento") != "110111"
+            or _campo(retorno, "nSeqEvento") != _campo(envio, "nSeqEvento")
+            or _campo(retorno, "cStat") != "135"):
+        raise ValueError("Cancelamento sem status SEFAZ 135 para o mesmo evento")
+    data_evento = _campo(envio, "dhEvento")
+    data_retorno = _campo(retorno, "dhRegEvento")
+    try:
+        data = datetime.fromisoformat(data_evento)
+        data_registro = datetime.fromisoformat(data_retorno)
+    except ValueError as exc:
+        raise ValueError("Data do cancelamento invalida") from exc
+    if data.strftime("%m/%Y") != competencia or data_registro.strftime("%m/%Y") != competencia:
+        raise ValueError(
+            "Cancelamento fora da competencia: revisao extemporanea COD_SIT 03 necessaria"
+        )
+    protocolo = _campo(retorno, "nProt")
+    if not re.fullmatch(r"\\d{15}", protocolo):
+        raise ValueError("Cancelamento sem protocolo de retorno valido")
+    seq = _campo(envio, "nSeqEvento")
+    if not re.fullmatch(r"\\d{1,2}", seq) or envio.get("Id") != (
+        "ID110111" + chave + seq.zfill(2)
+    ):
+        raise ValueError("Identidade do evento de cancelamento divergente")
+    return {
+        "chave": chave, "cnpj": cnpj, "numero_protocolo": protocolo,
+        "data_evento": data_evento, "data_registro": data_retorno,
+        "codigo_status": "135", "tipo_evento": "110111", "origem": origem,
+    }
+
+
 def inventariar_xmls(
     caminhos: Iterable[str | Path], cnpj_empresa: str, competencia: str,
     uf_estabelecimento: str = "", entradas_confirmadas: Iterable[str] = (),
@@ -269,9 +329,27 @@ def inventariar_xmls(
     chaves_confirmadas = frozenset(entradas_confirmadas)
     resultado = InventarioXML(cnpj, competencia, uf_estabelecimento=uf)
     vistos: dict[str, bytes] = {}
+    cancelamentos: dict[str, dict[str, str]] = {}
+    cancelamentos_conflitantes: set[str] = set()
 
     def consumir(nome: str, conteudo: bytes) -> None:
         try:
+            evento = _ler_evento_cancelamento(
+                ET.fromstring(conteudo), nome, cnpj=cnpj, competencia=competencia,
+            )
+            if evento is not None:
+                chave = evento["chave"]
+                anterior = cancelamentos.get(chave)
+                if anterior is not None and anterior["numero_protocolo"] != evento["numero_protocolo"]:
+                    cancelamentos_conflitantes.add(chave)
+                    resultado.pendencias.append(
+                        f"{chave}: dois protocolos de cancelamento diferentes; revisar"
+                    )
+                elif anterior is None:
+                    cancelamentos[chave] = evento
+                else:
+                    resultado.duplicados.append(f"Evento de cancelamento repetido: {chave}")
+                return
             doc = _parse_documento(
                 conteudo, nome, cnpj, competencia, uf,
                 chaves_confirmadas, datas_entrada_confirmadas,
@@ -318,6 +396,28 @@ def inventariar_xmls(
                             consumir(f"{arquivo}!{item.filename}", pacote.read(item))
                 except (BadZipFile, OSError, RuntimeError, ValueError) as exc:
                     resultado.pendencias.append(f"{arquivo}: nao foi possivel ler ZIP: {exc}")
+    por_chave = {doc.chave: doc for doc in resultado.documentos}
+    for chave, evento in sorted(cancelamentos.items()):
+        if chave in cancelamentos_conflitantes:
+            continue
+        doc = por_chave.get(chave)
+        if doc is None:
+            resultado.pendencias.append(
+                f"{chave}: evento de cancelamento SEFAZ sem XML original da NF-e no lote"
+            )
+            continue
+        if not (
+            doc.modelo == "55" and doc.direcao == "SAIDA"
+            and doc.emitente == cnpj and doc.situacao == "AUTORIZADA"
+        ):
+            resultado.pendencias.append(
+                f"{chave}: cancelamento requer NF-e propria regular da filial; "
+                "nao aplicar automaticamente a documento diferente ou pendente"
+            )
+            continue
+        doc.situacao = "CANCELADA_SEFAZ"
+        doc.evento_cancelamento = dict(evento)
+        resultado.eventos_cancelamento.append(dict(evento))
     resultado.documentos.sort(key=lambda d: (d.emissao, d.modelo, d.chave))
     resultado.pendencias.append(
         "EFD nao pode ser gerada apenas com XMLs: revisar cadastros, escrituracao, "
