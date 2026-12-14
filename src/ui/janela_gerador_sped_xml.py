@@ -25,6 +25,9 @@ from src.sped.gerador_xml_apuracao_automatica import (
     preparar_apuracao_automatica, registrar_propostas_apuracao,
     formatar_apuracao_automatica,
 )
+from src.sped.gerador_xml_auditoria_entradas import (
+    auditar_icms_entradas, formatar_auditoria_entradas,
+)
 from src.sped.gerador_xml_blocos_pva_lote import propor_blocos_auxiliares_pva
 from src.sped.gerador_xml_importacao_cadastro_e116_pva import (
     propor_cadastro_efd_pva, propor_e116_pva,
@@ -338,6 +341,8 @@ class JanelaGeradorSPEDXML(Toplevel):
         acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
         ttk.Button(acoes_e110, text="Apuracao automatica ICMS (painel)",
                    command=self.abrir_apuracao_automatica).pack(side=LEFT)
+        ttk.Button(acoes_e110, text="Auditar ICMS entradas (lote)",
+                   command=self.abrir_auditoria_entradas).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_e110, text="E110 sem PVA: revisar 11 campos (lote)",
                    command=self.revisar_e110_local_lote).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_e110, text="E110 do PVA: revisar 11 campos (lote)",
@@ -2775,6 +2780,62 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is not None:
             confirmacoes = self._obter_confirmacoes()
             self.previa.confirmacoes_apuracao = confirmacoes.como_dict()
+
+    def abrir_auditoria_entradas(self) -> None:
+        """Auditoria por CFOP/CST e XML original, sem registrar credito."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Previa necessaria",
+                "Gere a previa de NF-e/CT-e para auditar as entradas.",
+                parent=self,
+            )
+            return
+        try:
+            resumo = auditar_icms_entradas(
+                self.previa, verificar_xml_origem=True,
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Falha auditoria entradas", str(exc), parent=self)
+            return
+        janela = Toplevel(self)
+        janela.title("FiscalPro - Auditoria ICMS entradas por CFOP e CST")
+        janela.geometry("1040x740")
+        janela.minsize(760, 540)
+        janela.transient(self)
+        janela.grab_set()
+        quadro = ttk.Frame(janela, padding=12)
+        quadro.pack(fill=BOTH, expand=True)
+        ttk.Label(
+            quadro,
+            text="Auditoria de entradas de ICMS | "
+                 f"{resumo['competencia']} / {resumo['uf']}",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 6))
+        ttk.Label(
+            quadro,
+            text="Somente leitura: compara C100, C170, C190 e XML de origem; "
+                 "nao confirma ausencia de credito nem altera o E110.",
+            wraplength=940,
+        ).pack(anchor="w", pady=(0, 8))
+        area = ttk.Frame(quadro)
+        area.pack(fill=BOTH, expand=True)
+        txt = Text(area, wrap="word", font=("Consolas", 10))
+        barra = ttk.Scrollbar(area, command=txt.yview)
+        txt.configure(yscrollcommand=barra.set)
+        txt.pack(side=LEFT, fill=BOTH, expand=True)
+        barra.pack(side=RIGHT, fill=Y)
+        txt.insert("1.0", formatar_auditoria_entradas(resumo))
+        txt.configure(state="disabled")
+        ttk.Button(
+            quadro, text="Fechar", command=janela.destroy,
+        ).pack(anchor="e", pady=(8, 0))
+        janela.bind("<Escape>", lambda _event: janela.destroy())
+        self.status_var.set(
+            "Entradas auditadas: "
+            f"{resumo['contagem']['nfe_entrada']} NF-e; "
+            f"{resumo['contagem']['com_inconsistencias']} com inconsistencias. "
+            "Nenhum credito apropriado."
+        )
 
     def abrir_apuracao_automatica(self) -> None:
         """Demonstra o ICMS calculavel e registra apenas propostas aprovadas."""
