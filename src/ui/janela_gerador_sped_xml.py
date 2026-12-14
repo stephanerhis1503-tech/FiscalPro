@@ -2211,17 +2211,17 @@ class JanelaGeradorSPEDXML(Toplevel):
             for cte in cde_corrigida.get("transportes_d100") or []
         )
         resumo_cde_cte = (
-            "MEMORIA C/D CORRIGIDA (NAO E HOMOLOGACAO FISCAL):\\n"
+            "MEMORIA C/D CORRIGIDA (NAO E HOMOLOGACAO FISCAL):\n"
             f"Correcoes C/D aplicadas: {status_cde['quantidade_aplicadas']} | "
-            f"Bloqueadas: {status_cde['quantidade_bloqueadas']}\\n"
+            f"Bloqueadas: {status_cde['quantidade_bloqueadas']}\n"
             f"CT-e com campos D190 criticos informados: {d190_conferidos}/"
-            f"{len(resultado.transportes_d100)}\\n"
+            f"{len(resultado.transportes_d100)}\n"
             "O resumo de trajetos abaixo reflete a ORIGEM XML antes das "
             "correcoes; nao repetir ajustes documentados. "
-            "Credito E110 permanece pendente de conferencia.\\n"
+            "Credito E110 permanece pendente de conferencia.\n"
         )
         self._set_texto_ctes(
-            resumo_cde_cte + "\\n" + montar_painel_conferencia_cte(
+            resumo_cde_cte + "\n" + montar_painel_conferencia_cte(
                 resultado.transportes_d100, resultado.triagem_creditos_cte,
                 cnpj=resultado.cnpj, competencia=resultado.competencia,
                 documentos_inventario=resultado.inventario.documentos,
