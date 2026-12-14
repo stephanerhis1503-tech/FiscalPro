@@ -134,6 +134,7 @@ def resumir_cobertura_vendas_full(preview, relatorio: Mapping[str, object]) -> d
     nfes = [
         doc for doc in preview.documentos
         if doc.c100.get("IND_OPER") == "1" and doc.c100.get("COD_MOD") == "55"
+        and doc.c100.get("COD_SIT") != "02"
     ]
     vinculados: dict[str, set[str]] = defaultdict(set)
     nfes_sem_id: list[str] = []
@@ -200,6 +201,8 @@ def conciliar_fretes_ml(previa, arquivo: str | Path) -> dict:
                     sku_xml = set(getattr(d, "codigos_itens_xml", []))
                     if sku_xml and not sku_xml.intersection(ml["skus"]):
                         status = "SKU_DIVERGENTE_REVISAR"
+        if d.c100.get("COD_SIT") == "02":
+            status = "NFE_CANCELADA_SEFAZ_REVISAR_FRETE"
         nfes[d.chave] = {
             "chave": d.chave, "numero": d.c100.get("NUM_DOC", ""),
             "envio": id_envio, "frete_ml": ml["frete_vendedor"] if ml else None,
