@@ -78,7 +78,9 @@ def auditar_icms_entradas(
             problemas.append({"chave": "", "codigo": "C100_INVALIDO",
                              "detalhe": "C100 da previa nao e objeto"})
             continue
-        if c100.get("IND_OPER") != "0":
+        if c100.get("IND_OPER") != "0" or c100.get("COD_SIT") == "02":
+            # Entrada propria cancelada: manter C100 para EFD, mas
+            # nao auditar como entrada com operacao ou credito valido.
             continue
         contador["nfe_entrada"] += 1
         chave = str(doc.get("chave") or c100.get("CHV_NFE") or "")
