@@ -210,6 +210,8 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
                 faltantes[nome] = faltantes.get(nome, 0) + 1
     for documento in documentos:
         c100 = documento.get("c100") or {}
+        if c100.get("COD_SIT") == "02":
+            continue
         for campo in ("IND_PGTO", "IND_FRT"):
             valor = c100.get(campo)
             if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
@@ -408,6 +410,10 @@ def montar_rascunho_txt(preview) -> str:
             bloco_c.append(_linha("C101", candidato, _C101, alertas))
             qtd_c101 += 1
         c100 = doc["c100"]
+        if c100.get("COD_SIT") == "02":
+            if doc.get("c101_candidato") or doc.get("c170") or doc.get("c190"):
+                raise ValueError("NF-e cancelada nao pode gerar C101/C170/C190")
+            continue
         # PVA 12/2026: NF-e modelo 55 de emissao propria (IND_EMIT=0)
         # nao recebe C170 por padrao, inclusive quando IND_OPER=0
         # (entrada propria, p.ex. devolucao/retorno). O criterio correto
