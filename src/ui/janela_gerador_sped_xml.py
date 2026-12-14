@@ -312,16 +312,21 @@ class JanelaGeradorSPEDXML(Toplevel):
             acoes_lote, text="Reaproveitar 0200 do mes anterior (lote)",
             command=self.reaproveitar_0200_anterior,
         ).pack(side=LEFT, padx=(7, 0))
+        # A linha anterior ja ocupa a largura de janelas menores. Estes
+        # controles devem ficar numa linha propria, nao invisiveis fora
+        # da borda direita do painel avancado.
+        acoes_lote_credito = Frame(painel_avancado, bg=COR_FUNDO)
+        acoes_lote_credito.pack(fill=X, padx=12, pady=(1, 2))
+        self.btn_cte_credito_lote = ttk.Button(
+            acoes_lote_credito, text="CT-e: credito a conferir (lote)",
+            command=self.classificar_ctes_credito_lote, state="disabled",
+        )
+        self.btn_cte_credito_lote.pack(side=LEFT)
         self.btn_descricao_unid = ttk.Button(
-            acoes_lote, text="Confirmar unidade 0190 (UNID)",
+            acoes_lote_credito, text="Confirmar unidade 0190 (UNID)",
             command=self.confirmar_descricao_unid, state="disabled",
         )
         self.btn_descricao_unid.pack(side=LEFT, padx=(7, 0))
-        self.btn_cte_credito_lote = ttk.Button(
-            acoes_lote, text="CT-e: credito a conferir (lote)",
-            command=self.classificar_ctes_credito_lote, state="disabled",
-        )
-        self.btn_cte_credito_lote.pack(side=LEFT, padx=(7, 0))
 
         acoes_cde = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
