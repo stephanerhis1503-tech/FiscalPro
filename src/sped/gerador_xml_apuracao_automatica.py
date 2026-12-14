@@ -110,7 +110,7 @@ def _creditos_entradas_para_analise(dados: Mapping[str, object]) -> tuple[str, i
         if not isinstance(doc, Mapping):
             continue
         c100 = doc.get("c100") or {}
-        if c100.get("IND_OPER") != "0":
+        if c100.get("IND_OPER") != "0" or c100.get("COD_SIT") == "02":
             continue
         documentos += 1
         try:
