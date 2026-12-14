@@ -238,3 +238,37 @@ def test_painel_conciliacao_inclui_cobertura_full_nao_homologada(tmp_path):
     assert "Envios pagos no relatorio: 2" in painel
     assert "Nao usar totais de envio como base de calculo de ICMS" in painel
     assert resultado["credito_icms_apropriado"] is None
+
+
+def test_conciliacao_agrega_padroes_sku_e_pendencias_financeiras(tmp_path):
+    dados = previa()
+    dados.documentos[1].codigos_itens_xml = ["CAP-489BC"]
+    p = arquivo_ml(tmp_path)
+    from openpyxl import load_workbook
+    wb = load_workbook(p)
+    ws = wb.active
+    ws.cell(row=6, column=6).value = "CAP-490BC"
+    wb.save(p)
+    resultado = conciliar_fretes_ml(dados, p)
+    assert resultado["padroes_sku_divergentes"] == [{
+        "sku_nfe": "CAP-489BC",
+        "sku_ml": "CAP-490BC",
+        "qtd_ctes": 1,
+    }]
+    assert resultado["divergencias_multiplos_skus"] == 0
+    assert resultado["ctes_pendentes_financeiros"] == []
+    texto = formatar_painel_fretes_ml(resultado)
+    assert "PADROES DE DIVERGENCIA DE SKU" in texto
+    assert "CAP-489BC (NF-e) x CAP-490BC (ML): 1 CT-e" in texto
+
+
+def test_conciliacao_lista_cte_sem_envio_financeiro(tmp_path):
+    dados = previa()
+    dados.documentos[1].ids_envio_ml = ["48888888888"]
+    resultado = conciliar_fretes_ml(dados, arquivo_ml(tmp_path))
+    assert len(resultado["ctes_pendentes_financeiros"]) == 1
+    pendente = resultado["ctes_pendentes_financeiros"][0]
+    assert pendente["numero_cte"] == "177224433"
+    assert pendente["envio"] == "48888888888"
+    assert pendente["status"] == "ENVIO_NAO_LOCALIZADO"
+    assert "CT-e 177224433 / NF-e 127" in formatar_painel_fretes_ml(resultado)
