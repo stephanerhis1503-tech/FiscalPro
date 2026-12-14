@@ -250,6 +250,13 @@ def montar_painel_conferencia_cte(
         _dec(mapa_triagem[c.chave]["credito_potencial"])
         for c in documentos if mapa_triagem[c.chave].get("credito_potencial") is not None
     ), Decimal("0"))
+    ctes_nfe_cancelada = [
+        c for c in documentos
+        if mapa_triagem[c.chave].get("situacao") == "REVISAR_NFE_CANCELADA"
+    ]
+    icms_cte_nfe_cancelada = sum(
+        (_dec(c.icms_destacado_xml) for c in ctes_nfe_cancelada), Decimal("0")
+    )
     cfops = Counter(
         str(c.d190[0].get("CFOP") or "REVISAR") if c.d190 else "SEM D190"
         for c in documentos
@@ -264,6 +271,9 @@ def montar_painel_conferencia_cte(
         f"CT-e: {len(documentos)}  |  Frete documental: R$ {_moeda(frete).replace('.', ',')}",
         f"ICMS destacado no XML: R$ {_moeda(destacado).replace('.', ',')}",
         f"Credito potencial CONDICIONADO: R$ {_moeda(condicionado).replace('.', ',')}",
+        f"CT-e vinculados a NF-e cancelada, para revisao: {len(ctes_nfe_cancelada)} "
+        f"| ICMS destacado nesses CT-e: R$ {_moeda(icms_cte_nfe_cancelada).replace('.', ',')}",
+        "Cancelamento de NF-e nao cancela automaticamente o CT-e nem decide o direito ao credito.",
         "ICMS efetivamente apropriado: NAO DEFINIDO (nenhum lancamento)",
         "CST do CT-e no XML NAO e o CST validado para o D190 da filial.",
         "Confirmacao financeira por declaracao NAO equivale a comprovante.",
