@@ -351,8 +351,9 @@ def montar_previa_sped_xml(
                 cancelada = DocumentoPrevia(
                     doc.chave, doc.origem,
                     {
-                        "REG": "C100", "IND_OPER": "1", "IND_EMIT": "0",
-                        "COD_MOD": "55", "COD_SIT": "02",
+                        "REG": "C100",
+                        "IND_OPER": "0" if entrada else "1",
+                        "IND_EMIT": "0", "COD_MOD": "55", "COD_SIT": "02",
                         "SER": doc.serie, "NUM_DOC": doc.numero,
                         "CHV_NFE": doc.chave,
                     },
