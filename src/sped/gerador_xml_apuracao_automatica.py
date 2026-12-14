@@ -238,6 +238,19 @@ def preparar_apuracao_automatica(preview: object) -> dict[str, object]:
         "por operacao; nao apropriar automaticamente."
     )
     comprovados = memoria_e110["campos_documentados"]
+    debito_previamente_documentado = (
+        memoria_e110["registro_e110_candidato"].get("VL_TOT_DEBITOS")
+        if "VL_TOT_DEBITOS" in comprovados else None
+    )
+    if (debito_candidato is not None and debito_previamente_documentado is not None
+            and debito_previamente_documentado != debito_candidato):
+        pendencias.append(
+            "E110.VL_TOT_DEBITOS documentado (" + debito_previamente_documentado
+            + ") diverge do total atual C100/C190 (" + debito_candidato
+            + ") apos eventos/cancelamentos. Retirar referencia antiga "
+            "e reconferir antes de calcular saldo."
+        )
+        debito_candidato = None
     for campo in CAMPOS_E110:
         if campo not in comprovados:
             pendencias.append(f"E110.{campo}: falta valor ou referencia fiscal conferida.")
