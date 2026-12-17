@@ -299,6 +299,25 @@ def test_pva_nao_exporta_0200_se_unico_c170_foi_suprimido():
     assert p["produtos_0200"][0]["COD_ITEM"] == "CAP-001"
 
 
+def test_pva_omite_0190_se_unidade_nao_referenciada():
+    from copy import deepcopy
+    p = previa()
+    p["documentos"][0]["c100"]["IND_EMIT"] = "0"
+    original = deepcopy(p)
+    texto = montar_rascunho_txt(p)
+    assert "|0190|UNID|UNIDADE|" not in texto
+    assert "|0200|CAP-001|" not in texto
+    assert p == original
+
+
+def test_pva_mantem_0190_quando_referenciada_por_c170():
+    p = previa()
+    p["produtos_0200"] = []
+    texto = montar_rascunho_txt(p)
+    assert "|0190|UNID|UNIDADE|" in texto
+    assert "|0200|" not in texto
+
+
 def test_pva_nao_exporta_c170_da_nfe_saida_emissao_propria():
     p = previa()
     p["documentos"][1]["c170"] = [{
