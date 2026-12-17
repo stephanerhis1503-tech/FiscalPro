@@ -98,7 +98,8 @@ def preparar_conciliacao_gnre_planilha(
     revisar: list[dict[str, str]] = []
     controles: set[str] = set()
     try:
-        with load_workbook(caminho, read_only=True, data_only=True, keep_links=False) as pasta:
+        pasta = load_workbook(caminho, read_only=True, data_only=True, keep_links=False)
+        try:
             if "GNRE Filial SP" not in pasta.sheetnames:
                 raise ValueError("A planilha nao possui a aba 'GNRE Filial SP'")
             aba = pasta["GNRE Filial SP"]
@@ -169,6 +170,8 @@ def preparar_conciliacao_gnre_planilha(
                 guias.append({**base, "chave_nf": chave_xml})
             if not cabecalho_encontrado:
                 raise ValueError("Cabecalho da aba GNRE Filial SP nao localizado")
+        finally:
+            pasta.close()
     except (OSError, KeyError) as exc:
         raise ValueError(f"Falha ao ler planilha GNRE: {exc}") from exc
 
