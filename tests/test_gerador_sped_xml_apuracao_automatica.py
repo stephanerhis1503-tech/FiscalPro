@@ -199,3 +199,36 @@ def test_painel_sem_xml_rechecado_nao_afirma_entradas_concluidas():
     assert r["situacao_entradas"] != "XML_CONFERIDO_SEM_ICMS_DESTACADO"
     assert r["auditoria_entradas"]["xml_conferidos"] == 0
     assert r["auditoria_entradas"]["credito_apropriado"] is None
+
+
+def test_registrar_debito_com_correcoes_cde_aplicadas_uma_so_vez():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcao_cde
+
+    p = _previsao()
+    saida = p["documentos"][1]
+    saida["c100"]["VL_ICMS"] = "16.00"
+    saida["c190"][0]["VL_ICMS"] = "REVISAR_VALOR"
+    p["correcoes_cde_documentadas"] = {
+        "cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO",
+        "itens": [
+            criar_correcao_cde(
+                p, registro="C190", chave=saida["chave"], indice=0,
+                campo="VL_ICMS", valor="16.00",
+                referencia="NF-e fiscal e documento de suporte 12/2026",
+                justificativa="ICMS conciliado com C100 e documento de saida",
+            ),
+        ],
+    }
+    original = deepcopy(p)
+    painel = preparar_apuracao_automatica(p)
+    assert painel["debito_documental_c100_c190"] == "16.00"
+    assert painel["correcoes_cde_aplicadas"] == 1
+    nova, resultado = registrar_propostas_apuracao(
+        p, ConfirmacoesICMSXML(CNPJ, "11/2026"),
+        registrar_debito=True, referencia_debito=REF_DEBITO,
+        conferencia_debito_confirmada=True,
+    )
+    assert nova.campos_e110_documentados["VL_TOT_DEBITOS"]["valor"] == "16.00"
+    assert resultado["registrou_debito"] is True
+    assert p == original
