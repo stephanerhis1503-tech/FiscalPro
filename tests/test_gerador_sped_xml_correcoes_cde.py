@@ -186,3 +186,55 @@ def test_lote_d190_calcula_aliquota_7_por_cte_e_bloqueia_divergencia_xml():
             p, referencia="CT-e fiscal e regra confirmada para 11/2026",
             justificativa="Base integral e ICMS conforme aliquota documental",
         )
+
+
+def test_lote_d190_ignora_chave_ja_documentada_e_preserva_outros_ctes():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcoes_calculo_d190_lote
+    from copy import deepcopy
+
+    p = _origem()
+    original = deepcopy(p)
+    primeiro = p["transportes_d100"][0]["chave"]
+    segundo = deepcopy(p["transportes_d100"][0])
+    segundo["chave"] = "5" * 44
+    segundo["d100"]["CHV_CTE"] = "5" * 44
+    segundo["d190"][0]["ALIQ_ICMS"] = "12.00"
+    segundo["tratamento_credito"] = "CREDITO_A_CONFERIR"
+    p["transportes_d100"].append(segundo)
+
+    # CT-e antigo pode possuir situacao distinta: nao deve impedir
+    # a conferencia estritamente documental dos documentos novos.
+    p["transportes_d100"][0]["tratamento_credito"] = "SEM_CREDITO"
+    itens = criar_correcoes_calculo_d190_lote(
+        p,
+        referencia="Conferencia documental novos CT-e 12/2026",
+        justificativa="Base e ICMS documentados para tomador",
+        chaves_ja_conferidas={primeiro},
+    )
+    assert len(itens) == 6
+    assert {i["chave"] for i in itens} == {"5" * 44}
+    assert {i["registro"] for i in itens} == {"D100", "D190"}
+    assert p["transportes_d100"][0] == original["transportes_d100"][0] | {"tratamento_credito": "SEM_CREDITO"}
+
+
+def test_corrigir_mais_de_mil_campos_documentados_em_um_periodo():
+    p = _origem()
+    base = _declaracao(p)["itens"][0]
+    # 1001 chaves distintas, mesmo campo; valida tamanho de lote,
+    # mantendo verificacoes individuais das evidencias.
+    itens = [
+        {**base, "chave": f"{n:044d}"}
+        for n in range(1, 1002)
+    ]
+    declaracoes = {
+        "cnpj_empresa": p["cnpj"],
+        "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO",
+        "itens": itens,
+    }
+    validadas = validar_correcoes_cde(
+        cnpj=p["cnpj"],
+        competencia=p["competencia"],
+        declaracoes=declaracoes,
+    )
+    assert len(validadas["itens"]) == 1001
