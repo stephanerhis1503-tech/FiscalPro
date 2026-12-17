@@ -2774,7 +2774,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
 
     def confirmar_datas_cte_lote(self) -> None:
-        """Sugere emissao como data de aquisicao em lote, so com consentimento."""
+        """Confere todas as sugestoes com lista rolavel e rodape sempre visivel."""
         if self.previa is None:
             return
         sugeridas = sugerir_datas_cte_emissao(
@@ -2784,39 +2784,109 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         if not sugeridas:
             messagebox.showinfo(
-                "Nenhuma data nova", "Nao ha CT-e elegivel sem data confirmada.", parent=self,
+                "Nenhuma data nova",
+                "Nao ha CT-e elegivel sem data confirmada.",
+                parent=self,
             )
             return
-        linhas = []
+
+        # Nunca mostrar 136 linhas dentro de uma messagebox nativa: no
+        # Windows os botoes Sim/Nao ficavam fora da area visivel da tela.
+        janela = Toplevel(self)
+        janela.title("Conferir datas CT-e do XML (lote)")
+        largura = min(800, max(560, self.winfo_screenwidth() - 100))
+        altura = min(620, max(390, self.winfo_screenheight() - 160))
+        janela.geometry(f"{largura}x{altura}")
+        janela.minsize(560, 390)
+        janela.transient(self)
+
+        topo = ttk.Frame(janela, padding=(12, 10, 12, 4))
+        topo.pack(fill=X)
+        ttk.Label(
+            topo,
+            text=f"{len(sugeridas)} CT-e com data de emissao sugerida pelo XML",
+            font=("Segoe UI", 11, "bold"),
+        ).pack(anchor="w")
+        ttk.Label(
+            topo,
+            text=(
+                "A data de emissao (dhEmi) NAO comprova a data efetiva da "
+                "aquisicao/prestacao (DT_A_P). Consulte os documentos e "
+                "confirme somente se TODAS as datas efetivas coincidirem "
+                "com as sugeridas. Se alguma for diferente, cancele e "
+                "registre-a individualmente."
+            ),
+            wraplength=740,
+            justify="left",
+        ).pack(anchor="w", pady=(6, 0))
+
+        # Montar o rodape ANTES da lista garante que os controles nao sejam
+        # empurrados para fora da janela quando houver centenas de CT-e.
+        rodape = ttk.Frame(janela, padding=(12, 8, 12, 12))
+        rodape.pack(side="bottom", fill=X)
+        aceito = BooleanVar(master=janela, value=False)
+        botao_confirmar = ttk.Button(
+            rodape, text=f"Confirmar {len(sugeridas)} datas",
+            state="disabled",
+        )
+
+        def atualizar_botao() -> None:
+            botao_confirmar.configure(
+                state="normal" if aceito.get() else "disabled",
+            )
+
+        ttk.Checkbutton(
+            rodape,
+            text="Conferi os documentos: todas as datas efetivas correspondem as sugeridas.",
+            variable=aceito,
+            command=atualizar_botao,
+        ).pack(anchor="w", pady=(0, 8))
+        botoes = ttk.Frame(rodape)
+        botoes.pack(fill=X)
+        ttk.Button(
+            botoes, text="Cancelar (sem alterar datas)",
+            command=janela.destroy,
+        ).pack(side=RIGHT)
+        botao_confirmar.pack(in_=botoes, side=RIGHT, padx=(0, 8))
+
+        corpo = ttk.Frame(janela, padding=(12, 4, 12, 4))
+        corpo.pack(fill=BOTH, expand=True)
+        tabela = ttk.Treeview(
+            corpo, columns=("numero", "data"),
+            show="headings", selectmode="browse", height=10,
+        )
+        tabela.heading("numero", text="Numero do CT-e")
+        tabela.heading("data", text="Data de emissao (sugestao)")
+        tabela.column("numero", width=240, anchor="w", stretch=True)
+        tabela.column("data", width=230, anchor="w", stretch=True)
+        rolagem = ttk.Scrollbar(corpo, orient="vertical", command=tabela.yview)
+        tabela.configure(yscrollcommand=rolagem.set)
+        rolagem.pack(side=RIGHT, fill=Y)
+        tabela.pack(side=LEFT, fill=BOTH, expand=True)
         for doc in self.previa.inventario.documentos:
             if doc.chave in sugeridas:
-                linhas.append(f"CT-e {doc.numero}: {sugeridas[doc.chave]}")
-        mensagem = (
-            f"{len(sugeridas)} CT-e possuem data de emissao no XML:\n\n"
-            + "\n".join(linhas)
-            + "\n\nA data de emissao (dhEmi) nao comprova, sozinha, "
-            "a data de aquisicao/prestacao (DT_A_P) do D100.\n\n"
-            "Confirma que, NESTES CT-e, as datas efetivas coincidem "
-            "com as datas de emissao indicadas?\n"
-            "Caso alguma seja diferente, clique Nao e confirme-a individualmente."
-        )
-        if not messagebox.askyesno(
-            "Confirmar datas do CT-e em lote",
-            mensagem, icon="warning", default="no", parent=self,
-        ):
-            return
-        anteriores = dict(self.datas_entrada)
-        self.datas_entrada.update(sugeridas)
-        self.gerar_previa()
-        if self.previa is None:
-            self.datas_entrada = anteriores
-            return
-        messagebox.showinfo(
-            "Datas confirmadas",
-            f"{len(sugeridas)} data(s) confirmada(s) e reaplicada(s) a previa. "
-            "O SPED TXT continua indisponivel.",
-            parent=self,
-        )
+                tabela.insert("", END, values=(doc.numero, sugeridas[doc.chave]))
+
+        def registrar_datas() -> None:
+            if not aceito.get():
+                return
+            anteriores = dict(self.datas_entrada)
+            self.datas_entrada.update(sugeridas)
+            janela.destroy()
+            self.gerar_previa()
+            if self.previa is None:
+                self.datas_entrada = anteriores
+                return
+            messagebox.showinfo(
+                "Datas confirmadas",
+                f"{len(sugeridas)} data(s) confirmada(s) e reaplicada(s) a previa. "
+                "O SPED TXT continua indisponivel.",
+                parent=self,
+            )
+
+        botao_confirmar.configure(command=registrar_datas)
+        janela.bind("<Escape>", lambda _event: janela.destroy())
+        janela.grab_set()
 
     def confirmar_data_entrada(self) -> None:
         if self.previa is None or not self.tabela.selection():
