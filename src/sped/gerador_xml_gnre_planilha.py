@@ -155,19 +155,47 @@ def preparar_conciliacao_gnre_planilha(
                     continue
                 if codigo not in _CODIGOS_GNRE:
                     raise ValueError(f"GNRE linha {numero_linha}: codigo fiscal sem regra de conferencia")
-                if not re.fullmatch(r"\d{44}", chave_guia) or chave_xml != chave_guia:
-                    raise ValueError(f"GNRE linha {numero_linha}: chaves NF-e divergentes")
-                if chave_guia[6:20] != cnpj or chave_guia[2:6] != anomes:
-                    raise ValueError(f"GNRE linha {numero_linha}: chave fora de CNPJ/competencia")
+                if not re.fullmatch(r"\d{44}", chave_xml):
+                    raise ValueError(f"GNRE linha {numero_linha}: chave conciliada invalida")
+                if chave_xml[6:20] != cnpj or chave_xml[2:6] != anomes:
+                    raise ValueError(f"GNRE linha {numero_linha}: NF-e fora de CNPJ/competencia")
+                if chave_guia:
+                    # Quando a GNRE informa chave completa, ela deve ser
+                    # identica a da NF-e. Nunca substituir chave divergente.
+                    if not re.fullmatch(r"\d{44}", chave_guia) or chave_guia != chave_xml:
+                        raise ValueError(f"GNRE linha {numero_linha}: chaves NF-e divergentes")
+                    origem_vinculo = "CHAVE_INFORMADA_NA_GNRE"
+                else:
+                    # Algumas GNREs informam somente o numero da NF-e (ex. CE
+                    # e MG). Validar contra os 9 digitos nNF da chave XML,
+                    # o CNPJ, a competencia, a UF e o valor. NAO afirmar
+                    # que a chave completa constava na GNRE.
+                    if (not re.fullmatch(r"\d{1,9}", documento)
+                            or int(documento) != int(chave_xml[25:34])):
+                        raise ValueError(
+                            f"GNRE linha {numero_linha}: numero da NF-e da guia "
+                            "nao corresponde a chave da NF-e do XML"
+                        )
+                    origem_vinculo = "NUMERO_NFE_GNRE_CONCILIADO_COM_XML"
                 xml = xmls.get(chave_xml)
                 if xml is None or xml.get("uf_destino") != uf:
                     raise ValueError(f"GNRE linha {numero_linha}: NF-e ou UF nao consta como DIFAL")
+                if not chave_guia and str(xml.get("numero") or "").strip():
+                    numero_xml = str(xml["numero"]).strip()
+                    if not numero_xml.isdigit() or int(numero_xml) != int(documento):
+                        raise ValueError(
+                            f"GNRE linha {numero_linha}: numero da NF-e nao confere com a triagem XML"
+                        )
                 imposto = xml["c101_candidato"]
                 vl_xml = Decimal(str(imposto.get(_CODIGOS_GNRE[codigo]) or "0").replace(",", "."))
                 vl_sheet = _valor(celulas[10], f"XML na GNRE linha {numero_linha}")
                 if valor != vl_xml or valor != vl_sheet:
                     raise ValueError(f"GNRE linha {numero_linha}: valor do guia nao confere com XML")
-                guias.append({**base, "chave_nf": chave_xml})
+                guias.append({
+                    **base, "chave_nf": chave_xml,
+                    "origem_vinculo": origem_vinculo,
+                    "chave_completa_na_guia": bool(chave_guia),
+                })
             if not cabecalho_encontrado:
                 raise ValueError("Cabecalho da aba GNRE Filial SP nao localizado")
         finally:
@@ -200,6 +228,10 @@ def preparar_conciliacao_gnre_planilha(
         "nfe_sem_guia_na_planilha": sem_guia,
         "por_uf": dict(sorted(por_uf.items())),
         "quantidade_conciliadas": len(guias),
+        "quantidade_vinculo_por_numero": sum(
+            g["origem_vinculo"] == "NUMERO_NFE_GNRE_CONCILIADO_COM_XML"
+            for g in guias
+        ),
         "quantidade_em_revisao": len(revisar),
         "quantidade_nfe_sem_guia": len(sem_guia),
         "documentacao_e316_validada": False,
@@ -215,6 +247,8 @@ def formatar_conciliacao_gnre_planilha(preview: Mapping[str, object]) -> str:
         f"CNPJ {preview['cnpj_empresa']} | {preview['competencia']}",
         f"Guias conciliadas: {preview['quantidade_conciliadas']} | "
         f"UFs com guia: {len(preview['por_uf'])}",
+        f"Vinculos por numero NF-e sem chave na GNRE: "
+        f"{preview.get('quantidade_vinculo_por_numero', 0)} (validado com XML)",
         f"Guias em revisao (NAO importar E316): {preview['quantidade_em_revisao']}",
         f"NF-e na triagem sem guia vinculada: {preview['quantidade_nfe_sem_guia']}",
     ]
