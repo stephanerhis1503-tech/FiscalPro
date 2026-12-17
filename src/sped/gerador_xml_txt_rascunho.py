@@ -403,24 +403,49 @@ def montar_rascunho_txt(preview) -> str:
     for participante in participantes:
         if str(participante.get("COD_PART") or "").strip() in participantes_referenciados:
             bloco0.append(_linha("0150", participante, _0150, alertas))
-    for unidade in p.get("unidades_0190") or []:
-        bloco0.append(_linha("0190", unidade, ["UNID", "DESCR"], alertas))
-    for produto in produtos:
-        if str(produto.get("COD_ITEM") or "").strip() in itens_referenciados:
-            bloco0.append(_linha("0200", produto, _0200, alertas))
+    # A unidade 0190 somente pode acompanhar registro efetivamente emitido.
+    # Com a supressao do 0200 e de C170 de NF-e propria, UNID antes
+    # utilizada exclusivamente pelo catalogo passa a nao ter referencias.
+    # Preservar todas as unidades na memoria JSON; filtrar apenas no TXT.
+    produtos_exportados = [
+        produto for produto in produtos
+        if str(produto.get("COD_ITEM") or "").strip() in itens_referenciados
+    ]
+    unidades_referenciadas = {
+        str(produto.get("UNID_INV") or "").strip()
+        for produto in produtos_exportados
+    }
+    for doc in documentos:
+        c100 = doc.get("c100") or {}
+        if c100.get("COD_SIT") == "02":
+            continue
+        if (str(c100.get("COD_MOD") or "").strip() == "55"
+                and str(c100.get("IND_EMIT") or "").strip() == "0"):
+            continue
+        unidades_referenciadas.update(
+            str(item.get("UNID") or "").strip()
+            for item in (doc.get("c170") or [])
+        )
+    unidades = p.get("unidades_0190") or []
+    for unidade in unidades:
+        if str(unidade.get("UNID") or "").strip() in unidades_referenciadas:
+            bloco0.append(_linha("0190", unidade, ["UNID", "DESCR"], alertas))
+    for produto in produtos_exportados:
+        bloco0.append(_linha("0200", produto, _0200, alertas))
     omitidos_part = sum(
         str(item.get("COD_PART") or "").strip() not in participantes_referenciados
         for item in participantes
     )
-    omitidos_item = sum(
-        str(item.get("COD_ITEM") or "").strip() not in itens_referenciados
-        for item in produtos
+    omitidos_item = len(produtos) - len(produtos_exportados)
+    omitidos_unid = sum(
+        str(item.get("UNID") or "").strip() not in unidades_referenciadas
+        for item in unidades
     )
-    if omitidos_part or omitidos_item:
+    if omitidos_part or omitidos_item or omitidos_unid:
         alertas.add(
             f"Cadastros sem referencia omitidos apenas do TXT: "
-            f"{omitidos_part} participante(s) 0150 e {omitidos_item} item(ns) 0200; "
-            "dados preservados no JSON."
+            f"{omitidos_part} participante(s) 0150, {omitidos_item} item(ns) 0200 "
+            f"e {omitidos_unid} unidade(s) 0190; dados preservados no JSON."
         )
     bloco0.append(f"|0990|{len(bloco0)+1}|")
     bloco_c = [f"|C001|{'0' if documentos else '1'}|"]
