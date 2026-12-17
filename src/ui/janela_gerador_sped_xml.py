@@ -93,6 +93,9 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.uf_var = StringVar(master=self, value="")
         self.status_var = StringVar(master=self, value="Selecione a empresa e os XMLs.")
         self.resumo_var = StringVar(master=self, value="Nenhuma previa gerada.")
+        self.filtro_documentos_var = StringVar(master=self)
+        self.tipo_documentos_var = StringVar(master=self, value="Todos")
+        self._linhas_documentos = []
         self.fontes: list[str] = []
         self.planilha_fretes_ml: str = ""
         self.datas_entrada: dict[str, str] = {}
@@ -488,6 +491,24 @@ class JanelaGeradorSPEDXML(Toplevel):
         barra_montagem.pack(side=RIGHT, fill=Y)
         self._set_texto_montagem_integrada("Gere a previa, depois confira a estrutura integrada. NAO TRANSMITIR.")
 
+        pesquisa_docs = ttk.Frame(aba_docs)
+        pesquisa_docs.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        ttk.Label(pesquisa_docs, text="Localizar numero ou chave:").pack(side=LEFT)
+        entrada_busca = ttk.Entry(pesquisa_docs, textvariable=self.filtro_documentos_var, width=27)
+        entrada_busca.pack(side=LEFT, padx=(5, 8))
+        entrada_busca.bind("<KeyRelease>", lambda _ev: self._aplicar_filtro_documentos())
+        ttk.Label(pesquisa_docs, text="Documento:").pack(side=LEFT)
+        seletor_docs = ttk.Combobox(
+            pesquisa_docs, textvariable=self.tipo_documentos_var,
+            values=("Todos", "CT-e", "NF-e"), state="readonly", width=9,
+        )
+        seletor_docs.pack(side=LEFT, padx=(5, 8))
+        seletor_docs.bind("<<ComboboxSelected>>", lambda _ev: self._aplicar_filtro_documentos())
+        ttk.Button(pesquisa_docs, text="Limpar filtro",
+                   command=self._limpar_filtro_documentos).pack(side=LEFT)
+        self.contador_documentos_var = StringVar(master=self, value="0 documentos")
+        ttk.Label(pesquisa_docs, textvariable=self.contador_documentos_var).pack(side=LEFT, padx=(10, 0))
+
         campos = ("operacao", "numero", "dt_doc", "dt_es", "cfops", "valor", "situacao", "chave")
         self.tabela = ttk.Treeview(aba_docs, columns=campos, show="headings", height=14)
         titulos = {
@@ -505,10 +526,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         barra_y = ttk.Scrollbar(aba_docs, orient="vertical", command=self.tabela.yview)
         barra_x = ttk.Scrollbar(aba_docs, orient="horizontal", command=self.tabela.xview)
         self.tabela.configure(yscrollcommand=barra_y.set, xscrollcommand=barra_x.set)
-        self.tabela.grid(row=0, column=0, sticky="nsew")
-        barra_y.grid(row=0, column=1, sticky="ns")
-        barra_x.grid(row=1, column=0, sticky="ew")
-        aba_docs.rowconfigure(0, weight=1)
+        self.tabela.grid(row=1, column=0, sticky="nsew")
+        barra_y.grid(row=1, column=1, sticky="ns")
+        barra_x.grid(row=2, column=0, sticky="ew")
+        aba_docs.rowconfigure(1, weight=1)
         aba_docs.columnconfigure(0, weight=1)
         self.tabela.bind("<<TreeviewSelect>>", lambda _evento: self._atualizar_botao_data())
 
@@ -2276,7 +2297,7 @@ class JanelaGeradorSPEDXML(Toplevel):
                 resultado.inventario.documentos, self.classificacoes_credito_cte,
             ) else "disabled"
         )
-        self.tabela.delete(*self.tabela.get_children())
+        self._linhas_documentos = []
         for doc in resultado.inventario.documentos:
             emissao = doc.emissao[:10]
             data_entrada = doc.data_entrada_efetiva
@@ -2286,10 +2307,13 @@ class JanelaGeradorSPEDXML(Toplevel):
                 transporte = next((t for t in resultado.transportes_d100 if t.chave == doc.chave), None)
                 if transporte is not None and transporte.d190:
                     cfops = transporte.d190[0]["CFOP"] + " (sugerido)"
-            self.tabela.insert("", END, iid=doc.chave, values=(
-                doc.direcao, doc.numero, emissao, dt_es, cfops,
-                doc.valor, doc.situacao, doc.chave,
+            self._linhas_documentos.append((
+                doc.chave, doc.modelo, (
+                    doc.direcao, doc.numero, emissao, dt_es, cfops,
+                    doc.valor, doc.situacao, doc.chave,
+                ),
             ))
+        self._aplicar_filtro_documentos()
         resumo = resultado.resumo
         registros = resumo.get("quantidades_por_registro_previa", {})
         self.resumo_var.set(
@@ -2396,6 +2420,35 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.status_var.set(
             f"Previa concluida: {len(resultado.inventario.documentos)} documento(s). "
             "TXT desabilitado ate validacao integral."
+        )
+        self._atualizar_botao_data()
+
+    def _limpar_filtro_documentos(self) -> None:
+        """Restaura a lista completa, sem modificar a sessao fiscal."""
+        self.filtro_documentos_var.set("")
+        self.tipo_documentos_var.set("Todos")
+        self._aplicar_filtro_documentos()
+
+    def _aplicar_filtro_documentos(self) -> None:
+        """Filtra somente a lista visivel por numero, chave e tipo."""
+        busca = self.filtro_documentos_var.get().strip().lower()
+        tipo = self.tipo_documentos_var.get()
+        selecionados = set(self.tabela.selection())
+        self.tabela.delete(*self.tabela.get_children())
+        exibidos = 0
+        for chave, modelo, valores in self._linhas_documentos:
+            if tipo == "CT-e" and modelo != "57":
+                continue
+            if tipo == "NF-e" and modelo != "55":
+                continue
+            if busca and busca not in str(valores[1]).lower() and busca not in chave.lower():
+                continue
+            self.tabela.insert("", END, iid=chave, values=valores)
+            exibidos += 1
+            if chave in selecionados:
+                self.tabela.selection_add(chave)
+        self.contador_documentos_var.set(
+            f"{exibidos} de {len(self._linhas_documentos)} documentos"
         )
         self._atualizar_botao_data()
 
