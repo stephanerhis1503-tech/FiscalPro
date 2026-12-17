@@ -1211,20 +1211,35 @@ class JanelaGeradorSPEDXML(Toplevel):
                 if campos_seis.issubset(campos)
             }
             total_ctes = len(origem.get("transportes_d100") or [])
+            sem_credito = {
+                str(doc.get("chave") or (doc.get("d100") or {}).get("CHV_CTE") or "")
+                for doc in (origem.get("transportes_d100") or [])
+                if doc.get("tratamento_credito") == "SEM_CREDITO"
+            } - ja_conferidas
             faltantes = total_ctes - len(ja_conferidas)
+            elegiveis = faltantes - len(sem_credito)
             if faltantes <= 0:
                 self.status_var.set("Todos os CT-e do lote ja possuem seis correcoes documentadas.")
+                return
+            if elegiveis <= 0:
+                messagebox.showinfo(
+                    "D190: tratamento individual",
+                    f"{len(sem_credito)} CT-e sem credito fora do calculo automatico. "
+                    "Conferir seus D100/D190 individualmente, sem presumir valores.",
+                    parent=self,
+                )
                 return
             if not messagebox.askyesno(
                 "Novos CT-e - conferencia fiscal",
                 f"{total_ctes} CT-e no lote; {len(ja_conferidas)} ja corrigidos; "
-                f"{faltantes} ainda a conferir.\\n\\n"
-                "Somente os CT-e ainda nao corrigidos serao avaliados.\\n"
-                "Confirma, para ESSES novos CT-e, CST 000, BC integral, "
+                f"{len(sem_credito)} SEM CREDITO excluidos do calculo; "
+                f"{elegiveis} a conferir no lote.\\n\\n"
+                "Somente os CT-e elegiveis serao avaliados; os SEM CREDITO "
+                "continuam pendentes para tratamento fiscal individual.\\n"
+                "Confirma, para os elegiveis, CST 000, BC integral, "
                 "aliquota e imposto do XML, reducao zero, e que os valores "
                 "D100/D190 sao escrituraveis sob a otica do tomador?\\n"
-                "A confirmacao NAO representa credito no E110. Caso o frete "
-                "nao deva conter base/imposto de credito, cancele e revise.",
+                "A confirmacao NAO representa credito no E110.",
                 default="no", icon="warning", parent=self,
             ):
                 return
@@ -1240,6 +1255,7 @@ class JanelaGeradorSPEDXML(Toplevel):
                 origem, referencia=referencia,
                 justificativa="CST, base integral e ICMS conferidos por CT-e sob otica tomador",
                 chaves_ja_conferidas=ja_conferidas,
+                excluir_sem_credito=True,
             )
             existentes = {
                 (x["registro"], x["chave"], x["indice"], x["campo"])
