@@ -1163,32 +1163,62 @@ class JanelaGeradorSPEDXML(Toplevel):
             messagebox.showerror("CST D190 nao aplicado", str(exc), parent=self)
 
     def calcular_d190_lote(self) -> None:
-        """Calcula D100/D190 documentados sem determinar credito no E110."""
+        """Documenta apenas CT-e ainda nao corrigidos, sem mexer no E110."""
         try:
             if self.previa is None:
                 raise ValueError("Gere a previa e carregue os CT-e antes do calculo")
             dados = self._declaracoes_cde()
+            origem = _dados(self.previa)
+            _, situacao = aplicar_correcoes_cde(origem, dados)
+            if situacao["quantidade_bloqueadas"]:
+                raise ValueError(
+                    f"Ha {situacao['quantidade_bloqueadas']} correcoes anteriores bloqueadas; "
+                    "conferir Auditoria C/D antes de novo lote."
+                )
+            campos_seis = {
+                ("D190", "CST_ICMS"), ("D190", "VL_BC_ICMS"),
+                ("D190", "VL_ICMS"), ("D190", "VL_RED_BC"),
+                ("D100", "VL_BC_ICMS"), ("D100", "VL_ICMS"),
+            }
+            por_chave = {}
+            for item in situacao["aplicadas"]:
+                por_chave.setdefault(item["chave"], set()).add(
+                    (item["registro"], item["campo"])
+                )
+            ja_conferidas = {
+                chave for chave, campos in por_chave.items()
+                if campos_seis.issubset(campos)
+            }
+            total_ctes = len(origem.get("transportes_d100") or [])
+            faltantes = total_ctes - len(ja_conferidas)
+            if faltantes <= 0:
+                self.status_var.set("Todos os CT-e do lote ja possuem seis correcoes documentadas.")
+                return
             if not messagebox.askyesno(
-                "Confirmacao fiscal dos CT-e",
-                "Confirma que os CT-e do lote tem CST 000, base integral, "
-                "aliquota do XML e reducao zero, E que a escrituracao "
-                "dos respectivos valores de base/ICMS no D100/D190 foi "
-                "conferida sob a otica do tomador?\\n"
-                "Isto NAO confirma credito no E110 nem sua apropriacao.\\n"
-                "Se o frete nao gerar credito, cancele e revise o tratamento.",
-                default="no", parent=self,
+                "Novos CT-e - conferencia fiscal",
+                f"{total_ctes} CT-e no lote; {len(ja_conferidas)} ja corrigidos; "
+                f"{faltantes} ainda a conferir.\\n\\n"
+                "Somente os CT-e ainda nao corrigidos serao avaliados.\\n"
+                "Confirma, para ESSES novos CT-e, CST 000, BC integral, "
+                "aliquota e imposto do XML, reducao zero, e que os valores "
+                "D100/D190 sao escrituraveis sob a otica do tomador?\\n"
+                "A confirmacao NAO representa credito no E110. Caso o frete "
+                "nao deva conter base/imposto de credito, cancele e revise.",
+                default="no", icon="warning", parent=self,
             ):
                 return
             referencia = simpledialog.askstring(
-                "Suporte fiscal D190",
-                "Referencia fiscal para BC 100%, aliquota XML e reducao zero:",
+                "Suporte fiscal D190 dos novos CT-e",
+                "Referencia documental da revisao dos CT-e ainda pendentes "
+                "(8 a 200 caracteres):",
                 parent=self,
             )
             if referencia is None:
                 return
             itens = criar_correcoes_calculo_d190_lote(
-                _dados(self.previa), referencia=referencia,
-                justificativa="CST 000, base integral e ICMS por aliquota de cada CTe",
+                origem, referencia=referencia,
+                justificativa="CST, base integral e ICMS conferidos por CT-e sob otica tomador",
+                chaves_ja_conferidas=ja_conferidas,
             )
             existentes = {
                 (x["registro"], x["chave"], x["indice"], x["campo"])
@@ -1199,19 +1229,22 @@ class JanelaGeradorSPEDXML(Toplevel):
                 if (x["registro"], x["chave"], x["indice"], x["campo"]) not in existentes
             ]
             if not novos:
-                self.status_var.set("Calculo D190 ja registrado para os CT-e.")
+                self.status_var.set("Nenhum campo novo a documentar no lote D190.")
                 return
             proposta = {**dados, "itens": [*dados["itens"], *novos]}
             validar_correcoes_cde(
                 cnpj=self.previa.cnpj, competencia=self.previa.competencia,
                 declaracoes=proposta,
             )
+            # Somente persistir apos validar o conjunto completo.
             dados.update(proposta)
             self._atualizar_auditoria_cde()
             self.status_var.set(
-                f"{len(novos)} campos D100/D190 documentados; E110 ainda nao homologado."
+                f"{len(novos)} campos D100/D190 novos documentados; "
+                f"{len(ja_conferidas)} CT-e anteriores preservados. "
+                "Creditos E110 continuam pendentes."
             )
-        except ValueError as exc:
+        except (ValueError, KeyError, TypeError) as exc:
             messagebox.showerror("Calculo D190 nao aplicado", str(exc), parent=self)
 
     def importar_d190_pva_lote(self) -> None:
