@@ -385,16 +385,56 @@ def montar_rascunho_txt(preview) -> str:
         }, _0005, alertas))
     if contador:
         bloco0.append(_linha("0100", contador, _0100, alertas))
-    for participante in p.get("participantes_0150") or []:
-        bloco0.append(_linha("0150", participante, _0150, alertas))
-    for unidade in p.get("unidades_0190") or []:
-        bloco0.append(_linha("0190", unidade, ["UNID", "DESCR"], alertas))
-    for produto in p.get("produtos_0200") or []:
-        bloco0.append(_linha("0200", produto, _0200, alertas))
-    bloco0.append(f"|0990|{len(bloco0)+1}|")
-
+    # O PVA rejeita 0150 e 0200 sem qualquer referencia nos demais
+    # registros emitidos. O cadastro completo continua intacto no JSON.
+    # Para NF-e 55 de emissao propria, C170 NAO e exportado; portanto,
+    # seus COD_ITEM nao bastam para incluir 0200 no TXT.
     documentos = p.get("documentos") or []
     transportes = p.get("transportes_d100") or []
+    participantes_referenciados = {
+        str((doc.get("c100") or {}).get("COD_PART") or "").strip()
+        for doc in documentos
+    } | {
+        str((cte.get("d100") or {}).get("COD_PART") or "").strip()
+        for cte in transportes
+    }
+    itens_referenciados: set[str] = set()
+    for doc in documentos:
+        c100 = doc.get("c100") or {}
+        if c100.get("COD_SIT") == "02":
+            continue
+        if (str(c100.get("COD_MOD") or "").strip() == "55"
+                and str(c100.get("IND_EMIT") or "").strip() == "0"):
+            continue
+        itens_referenciados.update(
+            str(item.get("COD_ITEM") or "").strip()
+            for item in (doc.get("c170") or [])
+        )
+    participantes = p.get("participantes_0150") or []
+    produtos = p.get("produtos_0200") or []
+    for participante in participantes:
+        if str(participante.get("COD_PART") or "").strip() in participantes_referenciados:
+            bloco0.append(_linha("0150", participante, _0150, alertas))
+    for unidade in p.get("unidades_0190") or []:
+        bloco0.append(_linha("0190", unidade, ["UNID", "DESCR"], alertas))
+    for produto in produtos:
+        if str(produto.get("COD_ITEM") or "").strip() in itens_referenciados:
+            bloco0.append(_linha("0200", produto, _0200, alertas))
+    omitidos_part = sum(
+        str(item.get("COD_PART") or "").strip() not in participantes_referenciados
+        for item in participantes
+    )
+    omitidos_item = sum(
+        str(item.get("COD_ITEM") or "").strip() not in itens_referenciados
+        for item in produtos
+    )
+    if omitidos_part or omitidos_item:
+        alertas.add(
+            f"Cadastros sem referencia omitidos apenas do TXT: "
+            f"{omitidos_part} participante(s) 0150 e {omitidos_item} item(ns) 0200; "
+            "dados preservados no JSON."
+        )
+    bloco0.append(f"|0990|{len(bloco0)+1}|")
     bloco_c = [f"|C001|{'0' if documentos else '1'}|"]
     qtd_c101 = 0
     for doc in documentos:
