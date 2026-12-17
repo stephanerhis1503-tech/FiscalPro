@@ -15,6 +15,9 @@ from tkinter import (
 )
 
 from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
+from src.sped.gerador_xml_gnre_planilha import (
+    preparar_conciliacao_gnre_planilha, formatar_conciliacao_gnre_planilha,
+)
 from src.sped.gerador_xml_0005_pva import propor_complemento_0005_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
@@ -375,6 +378,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(acoes_difal, text="Preencher campo E310 por UF", command=self.preencher_e310_uf).pack(side=LEFT)
         ttk.Button(acoes_difal, text="Adicionar guia E316 por UF", command=self.adicionar_e316_uf).pack(side=LEFT, padx=(7, 0))
         ttk.Button(acoes_difal, text="Revisar DIFAL/FCP por UF", command=self.revisar_difal_uf).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes_difal, text="Conferir GNRE Excel (lote)",
+            command=self.conferir_gnre_planilha,
+        ).pack(side=LEFT, padx=(7, 0))
 
         acoes_aplicabilidade = Frame(painel_avancado, bg=COR_FUNDO)
         acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
@@ -1926,6 +1933,47 @@ class JanelaGeradorSPEDXML(Toplevel):
         if uf not in dados["ufs"]:
             raise ValueError("UF nao encontrada; revise o XML e o cadastro de destinos")
         return dados, uf
+
+    def conferir_gnre_planilha(self) -> None:
+        """Importa somente pre-conciliacao GNRE; nao lancar E316 automaticamente."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Sem previa", "Gere a previa de XMLs antes de importar GNRE.",
+                parent=self,
+            )
+            return
+        arquivo = filedialog.askopenfilename(
+            parent=self, title="Importar conciliacao GNRE x XML - SOMENTE REVISAO",
+            filetypes=[("Planilha FiscalPro de GNRE", "*.xlsx")],
+        )
+        if not arquivo:
+            return
+        try:
+            resultado = preparar_conciliacao_gnre_planilha(
+                arquivo, cnpj=self.previa.cnpj,
+                competencia=self.previa.competencia,
+                triagens=self.previa.triagem_difal_nfe,
+            )
+        except (ValueError, OSError, TypeError) as exc:
+            messagebox.showerror(
+                "GNRE nao importada", str(exc), parent=self,
+            )
+            return
+        self.conciliacao_gnre = resultado
+        self._set_texto_difal(formatar_conciliacao_gnre_planilha(resultado))
+        self.abas_resultados.select(self.aba_difal_resultados)
+        self.status_var.set(
+            f"GNRE: {resultado['quantidade_conciliadas']} guia(s) "
+            f"conferida(s) sem lancamento E316; "
+            f"{resultado['quantidade_em_revisao']} a revisar."
+        )
+        messagebox.showinfo(
+            "GNREs lidas para conferencia",
+            "As guias foram cruzadas com NF-e da previa. "
+            "Nenhum E316, E310 ou pagamento foi registrado. "
+            "Confira as divergencias na aba DIFAL antes de documentar obrigacoes.",
+            parent=self,
+        )
 
     def preencher_e310_uf(self) -> None:
         try:
