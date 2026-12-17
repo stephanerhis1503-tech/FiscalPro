@@ -254,26 +254,14 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
             if not str(d100.get(chave) or "").strip():
                 nome = f"D100.{chave}"
                 faltantes[nome] = faltantes.get(nome, 0) + 1
-        sem_credito = (
-            d100.get("IND_OPER") == "0"
-            and transporte.get("tratamento_credito") == "SEM_CREDITO"
-        )
         for analitico in transporte.get("d190") or []:
             for chave in d190_criticos:
-                if sem_credito and chave in ("VL_BC_ICMS", "VL_ICMS"):
-                    # Campo vazio deliberado na entrada sem credito.
-                    # Valores indevidamente preenchidos sao avaliados pela
-                    # auditoria fiscal C/D/E, nao como falta de campo.
-                    continue
-                if chave == "VL_RED_BC":
-                    # Campo 08 e condicional no Guia Pratico da EFD:
-                    # a reducao so e aplicavel ao CST 020/070.
-                    # Posicao existente no TXT nao exige valor 0,00.
-                    # Sem CST conferido, manter a pendencia de CST, sem
-                    # inventar reducao de base ou bloquear duas vezes.
-                    cst = str(analitico.get("CST_ICMS") or "").strip()
-                    if cst not in ("020", "070"):
-                        continue
+                # PVA 12/2026: CST_ICMS, VL_BC_ICMS, VL_ICMS e
+                # VL_RED_BC vazios foram apontados como obrigatorios nos
+                # cinco D190 de CT-e marcados SEM_CREDITO (20 erros).
+                # Isto e somente diagnostico: NAO copiar valores do
+                # XML, atribuir CST ou presumir 0,00. A escrituracao
+                # sera decidida com documentacao e validacao no PVA.
                 valor = analitico.get(chave)
                 if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
                     nome = f"D190.{chave}"
