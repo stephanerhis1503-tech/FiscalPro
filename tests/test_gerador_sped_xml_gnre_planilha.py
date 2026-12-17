@@ -97,3 +97,36 @@ def test_guia_nao_conciliada_nao_gera_lancamento(tmp_path):
     arquivo = planilha(tmp_path, [guia(situacao="NAO_LOCALIZADA_PREVIA")])
     with pytest.raises(ValueError, match="Nenhuma GNRE conciliada"):
         importar(arquivo)
+
+
+def test_guia_so_com_numero_nf_vincula_xml_sem_inventar_chave_na_guia(tmp_path):
+    # GNRE de CE/MG pode informar apenas numero da NF-e, como ocorre na
+    # planilha real: o XML completa a verificacao de identidade.
+    g = list(guia())
+    g[3] = "437"  # nNF da chave de teste
+    g[4] = None
+    dados = importar(planilha(tmp_path, [g]))
+    assert dados["quantidade_conciliadas"] == 1
+    assert dados["quantidade_vinculo_por_numero"] == 1
+    item = dados["guias_conciliadas"][0]
+    assert item["chave_nf"] == CHAVE
+    assert item["chave_completa_na_guia"] is False
+    assert item["doc_origem"] == "437"
+    assert item["origem_vinculo"] == "NUMERO_NFE_GNRE_CONCILIADO_COM_XML"
+    assert dados["pagamento_comprovado"] is False
+
+
+def test_guia_sem_chave_numero_incorreto_bloqueia(tmp_path):
+    g = list(guia())
+    g[3] = "425"
+    g[4] = None
+    with pytest.raises(ValueError, match="numero da NF-e"):
+        importar(planilha(tmp_path, [g]))
+
+
+def test_guia_com_chave_divergente_nao_usa_numero_para_contornar(tmp_path):
+    g = list(guia())
+    g[3] = "437"
+    g[4] = "35261268119724000273550020000004371796289146"
+    with pytest.raises(ValueError, match="chaves NF-e divergentes"):
+        importar(planilha(tmp_path, [g]))
