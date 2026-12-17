@@ -232,3 +232,64 @@ def test_registrar_debito_com_correcoes_cde_aplicadas_uma_so_vez():
     assert nova.campos_e110_documentados["VL_TOT_DEBITOS"]["valor"] == "16.00"
     assert resultado["registrou_debito"] is True
     assert p == original
+
+
+def test_registrar_debito_preserva_ajuste_e111_ja_documentado():
+    p = _previsao()
+    confirmacoes = ConfirmacoesICMSXML(CNPJ, "11/2026")
+    confirmacoes.informar_campo_e110_documentado(
+        "VL_TOT_AJ_DEBITOS", "0.00", REF_AJUSTES,
+    )
+    original = deepcopy(confirmacoes)
+    nova, resultado = registrar_propostas_apuracao(
+        p, confirmacoes,
+        registrar_debito=True, referencia_debito=REF_DEBITO,
+        conferencia_debito_confirmada=True,
+    )
+    assert nova.campos_e110_documentados["VL_TOT_DEBITOS"]["valor"] == "15.60"
+    assert nova.campos_e110_documentados["VL_TOT_AJ_DEBITOS"] == original.campos_e110_documentados["VL_TOT_AJ_DEBITOS"]
+    assert resultado["registrou_debito"] is True
+    assert confirmacoes == original
+
+
+def test_registrar_ajustes_preserva_campos_anteriores_com_referencias():
+    p = _previsao()
+    p["confirmacoes_bloco_e"]["revisao_ajustes_e111_confirmada"] = True
+    confirmacoes = ConfirmacoesICMSXML(CNPJ, "11/2026")
+    confirmacoes.informar_campo_e110_documentado(
+        "VL_TOT_AJ_DEBITOS", "0.00", REF_AJUSTES,
+    )
+    confirmacoes.informar_campo_e110_documentado(
+        "VL_SLD_CREDOR_ANT", "0.00", "Saldo anterior revisado para 11/2026",
+    )
+    original = deepcopy(confirmacoes)
+    nova, resultado = registrar_propostas_apuracao(
+        p, confirmacoes,
+        registrar_ajustes=True, referencia_ajustes=REF_AJUSTES,
+        conferencia_ajustes_confirmada=True,
+    )
+    assert resultado["registrou_ajustes"] is True
+    assert nova.campos_e110_documentados["VL_TOT_AJ_DEBITOS"] == original.campos_e110_documentados["VL_TOT_AJ_DEBITOS"]
+    assert nova.campos_e110_documentados["VL_SLD_CREDOR_ANT"] == original.campos_e110_documentados["VL_SLD_CREDOR_ANT"]
+    assert "VL_TOT_AJ_CREDITOS" in nova.campos_e110_documentados
+    assert confirmacoes == original
+
+
+def test_registrar_debito_e_ajustes_com_referencias_distintas_e_historico():
+    p = _previsao()
+    p["confirmacoes_bloco_e"]["revisao_ajustes_e111_confirmada"] = True
+    confirmacoes = ConfirmacoesICMSXML(CNPJ, "11/2026")
+    confirmacoes.informar_campo_e110_documentado(
+        "VL_ESTORNOS_DEB", "0.00", "Revisao anterior de estornos 11/2026",
+    )
+    original = deepcopy(confirmacoes)
+    nova, _ = registrar_propostas_apuracao(
+        p, confirmacoes,
+        registrar_debito=True, registrar_ajustes=True,
+        referencia_debito=REF_DEBITO, referencia_ajustes=REF_AJUSTES,
+        conferencia_debito_confirmada=True, conferencia_ajustes_confirmada=True,
+    )
+    assert nova.campos_e110_documentados["VL_ESTORNOS_DEB"] == original.campos_e110_documentados["VL_ESTORNOS_DEB"]
+    assert nova.campos_e110_documentados["VL_TOT_DEBITOS"]["referencia"] == REF_DEBITO
+    assert nova.campos_e110_documentados["VL_TOT_AJ_CREDITOS"]["referencia"] == REF_AJUSTES
+    assert confirmacoes == original
