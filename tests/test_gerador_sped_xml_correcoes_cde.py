@@ -238,3 +238,33 @@ def test_corrigir_mais_de_mil_campos_documentados_em_um_periodo():
         declaracoes=declaracoes,
     )
     assert len(validadas["itens"]) == 1001
+
+
+def test_lote_d190_exclui_sem_credito_sem_modificar_outros_documentos():
+    from src.sped.gerador_xml_correcoes_cde import criar_correcoes_calculo_d190_lote
+
+    p = _origem()
+    original = deepcopy(p)
+    sem_credito = p["transportes_d100"][0]
+    sem_credito["tratamento_credito"] = "SEM_CREDITO"
+    elegivel = deepcopy(sem_credito)
+    elegivel["chave"] = "5" * 44
+    elegivel["d100"]["CHV_CTE"] = "5" * 44
+    elegivel["tratamento_credito"] = "CREDITO_A_CONFERIR"
+    elegivel["d190"][0]["ALIQ_ICMS"] = "12.00"
+    p["transportes_d100"].append(elegivel)
+    itens = criar_correcoes_calculo_d190_lote(
+        p,
+        referencia="Conferencia fiscal documental 12/2026",
+        justificativa="Calculo documental sujeito a aprovacao",
+        excluir_sem_credito=True,
+    )
+    assert len(itens) == 6
+    assert {item["chave"] for item in itens} == {"5" * 44}
+    assert p["transportes_d100"][0] == {**original["transportes_d100"][0], "tratamento_credito": "SEM_CREDITO"}
+    with pytest.raises(ValueError, match="SEM_CREDITO"):
+        criar_correcoes_calculo_d190_lote(
+            p,
+            referencia="Conferencia fiscal documental 12/2026",
+            justificativa="Calculo documental sujeito a aprovacao",
+        )
