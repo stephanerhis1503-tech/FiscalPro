@@ -354,21 +354,31 @@ def registrar_propostas_apuracao(
         # apontam ao mesmo conjunto de lancamentos conferidos.
         referencias.setdefault("apuracao", referencia_ajustes)
         referencias["creditos"] = referencia_ajustes
+    # O revisor E110 exige que valores ja documentados sejam repetidos
+    # literalmente para distingui-los de uma remocao. O registro automatico
+    # e incremental: reenvie os valores existentes sem regravar suas
+    # referencias originais. Nunca crie zeros ou campos novos por inferencia.
+    anteriores = {
+        campo: item["valor"]
+        for campo, item in confirmacoes.campos_e110_documentados.items()
+    }
     if registrar_debito and registrar_ajustes and referencia_debito != referencia_ajustes:
         # Um unico lote de dados pode ter duas fontes. O backend usa a
         # mesma categoria "apuracao" para debitos e ajustes; para que
         # cada campo conserve sua fonte correta, registrar em etapas
         # atomicas NA COPIA, sem perder validacoes.
+        valores_primeira_etapa = {
+            **anteriores, "VL_TOT_DEBITOS": valores.pop("VL_TOT_DEBITOS"),
+        }
         parcial, _ = preparar_e110_lote_sem_pva(
             confirmacoes, previa_corrigida=dados,
-            valores={"VL_TOT_DEBITOS": valores.pop("VL_TOT_DEBITOS")},
+            valores=valores_primeira_etapa,
             referencias={"apuracao": referencia_debito},
             conferencia_documental_confirmada=True,
         )
         base = parcial
-        # A segunda passagem precisa explicitar o campo anteriormente
-        # documentado com o mesmo valor. O revisor de E110 nao permite
-        # omitir campo ja salvo (nem substitui a referencia fiscal).
+        # A segunda passagem preserva inclusive os cinco campos ja
+        # documentados do periodo, sem mexer em suas referencias.
         valores["VL_TOT_DEBITOS"] = parcial.campos_e110_documentados[
             "VL_TOT_DEBITOS"
         ]["valor"]
@@ -377,6 +387,13 @@ def registrar_propostas_apuracao(
         base = confirmacoes
         if registrar_debito:
             referencias["apuracao"] = referencia_debito
+    valores = {
+        **{
+            campo: item["valor"]
+            for campo, item in base.campos_e110_documentados.items()
+        },
+        **valores,
+    }
     nova, resultado = preparar_e110_lote_sem_pva(
         base, previa_corrigida=dados, valores=valores,
         referencias=referencias, conferencia_documental_confirmada=True,
