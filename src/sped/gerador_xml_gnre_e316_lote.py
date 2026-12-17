@@ -162,6 +162,8 @@ def preparar_importacao_e316_gnre_revisada(
         atual = ufs.get(uf)
         if not isinstance(atual, dict):
             raise ValueError(f"{uf}: UF ausente da declaracao DIFAL")
+        # Verificar apenas os registros ja existentes ANTES da importacao.
+        # A mesma UF pode ter dois grupos, p.ex. DIFAL e FCP em AL.
         if atual.get("e316"):
             raise ValueError(
                 f"{uf}: ja existem E316 na sessao; revisar antes de repetir o lote"
