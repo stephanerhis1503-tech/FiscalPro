@@ -18,6 +18,7 @@ from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pv
 from src.sped.gerador_xml_gnre_planilha import (
     preparar_conciliacao_gnre_planilha, formatar_conciliacao_gnre_planilha,
 )
+from src.sped.gerador_xml_gnre_e316_lote import preparar_importacao_e316_gnre_revisada
 from src.sped.gerador_xml_0005_pva import propor_complemento_0005_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
@@ -381,6 +382,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(
             acoes_difal, text="Conferir GNRE Excel (lote)",
             command=self.conferir_gnre_planilha,
+        ).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes_difal, text="Importar E316 revisado (lote)",
+            command=self.importar_e316_gnre_revisada_lote,
         ).pack(side=LEFT, padx=(7, 0))
 
         acoes_aplicabilidade = Frame(painel_avancado, bg=COR_FUNDO)
@@ -1972,6 +1977,72 @@ class JanelaGeradorSPEDXML(Toplevel):
             "As guias foram cruzadas com NF-e da previa. "
             "Nenhum E316, E310 ou pagamento foi registrado. "
             "Confira as divergencias na aba DIFAL antes de documentar obrigacoes.",
+            parent=self,
+        )
+
+    def importar_e316_gnre_revisada_lote(self) -> None:
+        """Registra E316 revisados por UF; exige planilha e confirmacao expressa."""
+        if self.previa is None or not getattr(self, "conciliacao_gnre", None):
+            messagebox.showwarning(
+                "Falta conciliacao GNRE",
+                "Primeiro importe a planilha de conciliacao GNRE desta sessao.",
+                parent=self,
+            )
+            return
+        arquivo = filedialog.askopenfilename(
+            parent=self, title="Selecione o E316 revisado por UF - NAO TRANSMITIR",
+            filetypes=[("Planilha E316 revisada", "*.xlsx")],
+        )
+        if not arquivo:
+            return
+        try:
+            dados = self._declaracoes_difal()
+            proposta, resumo = preparar_importacao_e316_gnre_revisada(
+                arquivo,
+                conciliacao=self.conciliacao_gnre,
+                declaracoes_atuais=dados,
+            )
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            messagebox.showerror("E316 nao importado", str(exc), parent=self)
+            return
+        total = str(resumo["total"]).replace(".", ",")
+        if not messagebox.askyesno(
+            "Confirmar obrigacoes E316 por UF",
+            f"{resumo['qtd_guias']} GNRE(s), {resumo['qtd_grupos']} grupo(s) "
+            f"e {len(resumo['ufs'])} UF(s) aprovados na planilha.\n"
+            f"Valor total: R$ {total}.\n\n"
+            "Confirma que COD_OR, COD_REC, MES_REF, vencimento e "
+            "a documentacao de cada grupo foram revisados?\n\n"
+            "Os E316 serao documentados apenas na memoria. "
+            "Nenhum pagamento, E310, credito ou transmissao sera presumido. "
+            "Nao repetir o lote para evitar duplicidade.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        chave = (self.previa.cnpj, self.previa.competencia)
+        anterior = self.difal_por_periodo.get(chave)
+        self.difal_por_periodo[chave] = proposta
+        try:
+            self._atualizar_memoria_difal()
+        except Exception as exc:
+            if anterior is None:
+                self.difal_por_periodo.pop(chave, None)
+            else:
+                self.difal_por_periodo[chave] = anterior
+            messagebox.showerror(
+                "E316 nao importado", f"Falha ao atualizar memoria: {exc}", parent=self,
+            )
+            return
+        self.status_var.set(
+            f"E316 revisados em memoria: {resumo['qtd_guias']} "
+            f"obrigacao(oes), {len(resumo['ufs'])} UF(s). "
+            "E310 e demais documentos continuam pendentes."
+        )
+        self.abas_resultados.select(self.aba_difal_resultados)
+        messagebox.showinfo(
+            "E316 documentados para revisao",
+            f"{resumo['qtd_guias']} E316 adicionados apenas na memoria. "
+            "A conciliacao final E310/E316 por UF ainda e obrigatoria.",
             parent=self,
         )
 
