@@ -278,6 +278,7 @@ def criar_correcoes_cst_d190_lote(
 def criar_correcoes_calculo_d190_lote(
     preview: object, *, referencia: str, justificativa: str,
     chaves_ja_conferidas: set[str] | frozenset[str] | None = None,
+    excluir_sem_credito: bool = False,
 ) -> list[dict[str, object]]:
     """CST 000, BC 100%, ICMS por aliquota do CT-e e reducao zero.
 
@@ -285,6 +286,8 @@ def criar_correcoes_calculo_d190_lote(
     Nao conclui apropriacao de credito no E110. Falhas interrompem TODO o
     lote sem registrar correcao parcial. CT-e cujas seis correcoes anteriores
     foram reaplicadas e verificadas podem ser ignorados sem recalculo.
+    Se explicitamente autorizado, CT-e SEM_CREDITO sao excluidos deste
+    calculo em lote e permanecem pendentes de tratamento fiscal individual.
     """
     dados = _objeto(preview)
     transportes = dados.get("transportes_d100") or []
@@ -301,6 +304,8 @@ def criar_correcoes_calculo_d190_lote(
         if chave in ignoradas:
             continue  # Seis correcoes ja conferidas; nao substituir evidencia.
         if doc.get("tratamento_credito") == "SEM_CREDITO":
+            if excluir_sem_credito:
+                continue  # Nao calcular nem preencher campos de CT-e sem credito.
             raise ValueError(
                 f"CT-e {chave}: marcado SEM_CREDITO; revisar classificacao "
                 "antes de escriturar base e imposto no D100/D190"
