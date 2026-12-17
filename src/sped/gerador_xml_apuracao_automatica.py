@@ -325,7 +325,11 @@ def registrar_propostas_apuracao(
     )
     if situacao["quantidade_bloqueadas"]:
         raise ValueError("Correcoes C/D bloqueadas; nao registrar propostas")
-    painel = preparar_apuracao_automatica(dados)
+    # Recalcular a proposta a partir da previa ORIGINAL. O painel aplica as
+    # correcoes C/D exatamente uma vez; passar 'dados' (ja corrigidos) causava
+    # reaplicacao, bloqueio falso e "Debito C100/C190 nao conciliado".
+    # 'dados' permanece a copia corrigida usada na gravacao documental E110.
+    painel = preparar_apuracao_automatica(preview)
     if (confirmacoes.cnpj_empresa, confirmacoes.competencia) != (
         painel["cnpj"], painel["competencia"]
     ):
