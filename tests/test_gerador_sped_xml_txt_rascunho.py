@@ -269,6 +269,35 @@ def test_pva_campos_obrigatorios_documentados_por_grupo_sem_zeros():
     assert "D100.IND_FRT" not in campos
 
 
+def test_pva_omite_cadastros_sem_referencia_sem_apagar_json():
+    from copy import deepcopy
+    p = previa()
+    p["participantes_0150"].append({
+        "COD_PART": "99999999000191", "NOME": "NAO REFERENCIADO",
+        "COD_PAIS": "1058", "CNPJ": "99999999000191",
+    })
+    p["produtos_0200"].append({
+        "COD_ITEM": "SEM-REFERENCIA", "DESCR_ITEM": "NAO EXPORTAR",
+        "UNID_INV": "UNID", "TIPO_ITEM": "00",
+    })
+    original = deepcopy(p)
+    texto = montar_rascunho_txt(p)
+    assert texto.count("|0150|") == 1
+    assert "|0150|99999999000191|" not in texto
+    assert texto.count("|0200|") == 1
+    assert "|0200|SEM-REFERENCIA|" not in texto
+    assert p == original
+
+
+def test_pva_nao_exporta_0200_se_unico_c170_foi_suprimido():
+    p = previa()
+    p["documentos"][0]["c100"]["IND_EMIT"] = "0"
+    texto = montar_rascunho_txt(p)
+    assert "|C170|" not in texto
+    assert "|0200|CAP-001|" not in texto
+    assert p["produtos_0200"][0]["COD_ITEM"] == "CAP-001"
+
+
 def test_pva_nao_exporta_c170_da_nfe_saida_emissao_propria():
     p = previa()
     p["documentos"][1]["c170"] = [{
