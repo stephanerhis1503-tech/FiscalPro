@@ -137,8 +137,11 @@ def _validar_itens(
     ):
         raise ValueError("Correcoes C/D de outro CNPJ, competencia ou origem")
     itens = dados.get("itens") or []
-    if not isinstance(itens, list) or len(itens) > 1000:
-        raise ValueError("Correcoes C/D precisam ser lista de ate 1000 itens")
+    # Cada CT-e pode requerer ate seis evidencias D100/D190.
+    # Lotes ampliados (ex.: 83 CT-e antigos + 136 novos) excedem mil
+    # registros sem qualquer irregularidade. Mantem limite de protecao.
+    if not isinstance(itens, list) or len(itens) > 5000:
+        raise ValueError("Correcoes C/D precisam ser lista de ate 5000 itens")
     vistos: set[tuple[str, str, int, str]] = set()
     validados: list[dict[str, object]] = []
     for n, raw in enumerate(itens, 1):
@@ -274,24 +277,29 @@ def criar_correcoes_cst_d190_lote(
 
 def criar_correcoes_calculo_d190_lote(
     preview: object, *, referencia: str, justificativa: str,
+    chaves_ja_conferidas: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, object]]:
     """CST 000, BC 100%, ICMS por aliquota do CT-e e reducao zero.
 
     Exige confirmacao do responsavel, consistencia XML e um D190 por CT-e.
     Nao conclui apropriacao de credito no E110. Falhas interrompem TODO o
-    lote sem registrar correcao parcial.
+    lote sem registrar correcao parcial. CT-e cujas seis correcoes anteriores
+    foram reaplicadas e verificadas podem ser ignorados sem recalculo.
     """
     dados = _objeto(preview)
     transportes = dados.get("transportes_d100") or []
     if not isinstance(transportes, list) or not transportes:
         raise ValueError("Nenhum CT-e na previa para calcular D190")
     correcoes: list[dict[str, object]] = []
+    ignoradas = chaves_ja_conferidas or set()
     for transporte in transportes:
         doc = _objeto(transporte)
         principal = _objeto(doc.get("d100") or {})
         chave = str(doc.get("chave") or principal.get("CHV_CTE") or "")
         if not re.fullmatch(r"\d{44}", chave):
             raise ValueError("CT-e sem chave de 44 digitos")
+        if chave in ignoradas:
+            continue  # Seis correcoes ja conferidas; nao substituir evidencia.
         if doc.get("tratamento_credito") == "SEM_CREDITO":
             raise ValueError(
                 f"CT-e {chave}: marcado SEM_CREDITO; revisar classificacao "
