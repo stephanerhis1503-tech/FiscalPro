@@ -180,10 +180,29 @@ def test_prechecagem_conta_vl_red_bc_somente_com_cst_reducao():
     dados = previa()
     diagnostico = diagnosticar_campos_txt_rascunho(dados)
     assert diagnostico["campos_a_conferir"]["C190.VL_RED_BC"] == 2
-    assert diagnostico["campos_a_conferir"]["D190.VL_RED_BC"] == 1
+    assert "D190.VL_RED_BC" not in diagnostico["campos_a_conferir"]
     assert diagnostico["apto_pva"] is False
     dados["transportes_d100"][0]["d190"][0]["CST_ICMS"] = "020"
     reduzido = diagnosticar_campos_txt_rascunho(dados)
+    assert reduzido["campos_a_conferir"]["D190.VL_RED_BC"] == 1
+
+
+def test_d190_sem_credito_nao_exige_reducao_sem_cst_020_070():
+    from src.sped.gerador_xml_txt_rascunho import diagnosticar_campos_txt_rascunho
+    p = previa()
+    transporte = p["transportes_d100"][0]
+    transporte["tratamento_credito"] = "SEM_CREDITO"
+    transporte["d100"].update({"VL_BC_ICMS": "", "VL_ICMS": ""})
+    transporte["d190"][0].update({
+        "CST_ICMS": "090", "ALIQ_ICMS": "", "VL_BC_ICMS": "",
+        "VL_ICMS": "", "VL_RED_BC": "",
+    })
+    diag = diagnosticar_campos_txt_rascunho(p)
+    for campo in ("D190.ALIQ_ICMS", "D190.VL_BC_ICMS", "D190.VL_ICMS", "D190.VL_RED_BC"):
+        assert campo not in diag["campos_a_conferir"]
+    assert diag["apto_pva"] is False
+    transporte["d190"][0]["CST_ICMS"] = "020"
+    reduzido = diagnosticar_campos_txt_rascunho(p)
     assert reduzido["campos_a_conferir"]["D190.VL_RED_BC"] == 1
 
 
