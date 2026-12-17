@@ -12,7 +12,7 @@ from src.sped.gerador_xml_gnre_planilha import (
 )
 
 CNPJ = "68119724000273"
-CHAVE = "352612" + CNPJ + "55" + "002" + "000000437" + "1" + "79628914"
+CHAVE = "35261268119724000273550020000004371796289145"
 assert len(CHAVE) == 44
 HEADER = (
     "CNPJ emitente", "UF", "Código GNRE", "Doc. de origem",
