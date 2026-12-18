@@ -3,7 +3,8 @@
 Nao usar o destaque de ICMS do XML como credito do tomador.
 O CST 090 sob enfoque do declarante depende de confirmacao fiscal
 expressa; esta funcao nunca muda a classificacao SEM_CREDITO,
-nem preenche E110. O RED_BC permanece vazio (CST diferente de 20/70).
+nem preenche E110. A reducao de base de calculo so e preenchida com 0,00 se
+  documentalmente inexistente; evita campo obrigatorio vazio no PVA.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ def preparar_correcao_d190_sem_credito_lote(
 
     Serve para CT-e tributado na emissao, mas SEM DIREITO A CREDITO na
     entrada conforme confirmacao fiscal: CST declarado 090, BC e ICMS
-    escrituraveis 0,00, reducao nao aplicavel (nao gerar VL_RED_BC).
+    escrituraveis 0,00, reducao de base comprovadamente zero.
     O ICMS do XML continua visivel e intacto na memoria de auditoria.
     """
     if cst_fiscal_confirmado != "090":
@@ -112,6 +113,7 @@ def preparar_correcao_d190_sem_credito_lote(
             ("D190", "CST_ICMS", "090", d190),
             ("D190", "VL_BC_ICMS", "0.00", d190),
             ("D190", "VL_ICMS", "0.00", d190),
+            ("D190", "VL_RED_BC", "0.00", d190),
             ("D100", "VL_BC_ICMS", "0.00", d100),
             ("D100", "VL_ICMS", "0.00", d100),
         )
