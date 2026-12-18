@@ -68,7 +68,7 @@ from src.sped.gerador_xml_conciliacao_bloco_e import diagnosticar_conciliacao_bl
 from src.sped.gerador_xml_painel_fechamento import consolidar_bloqueios_sped_xml, formatar_bloqueios_sped_xml
 from src.sped.gerador_xml_aplicabilidade_blocos import (analisar_aplicabilidade_blocos, formatar_painel_aplicabilidade, SITUACOES_POR_BLOCO, preparar_revisao_blocos_lote, preparar_indicadores_1010)
 from src.sped.gerador_xml_montagem_integrada import (diagnosticar_montagem_integrada, formatar_montagem_integrada)
-from src.sped.gerador_xml_exportacao_integral import preparar_exportacao_integral, formatar_pre_validacao_integral, salvar_txt_teste_pva
+from src.sped.gerador_xml_exportacao_integral import (preparar_exportacao_integral, formatar_pre_validacao_integral, salvar_txt_teste_pva, conferir_requisitos_teste_pva, formatar_requisitos_teste_pva)
 from src.sped.gerador_xml_auditoria_cde import auditar_registros_cde, formatar_auditoria_cde
 from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_previa_historica, formatar_auditoria_previa_historica)
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
@@ -186,7 +186,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(comandos, text="2. Conferir TXT corrigido no PVA",
                    command=self.importar_referencia_pva).pack(side=LEFT, padx=(6, 0))
         self.btn_txt = ttk.Button(
-            comandos, text="3. Gerar TXT de teste", command=self.exportar_txt_teste,
+            comandos, text="3. Testar no PVA (fluxo rapido)", command=self.iniciar_teste_pva_rapido,
             state="disabled",
         )
         self.btn_txt.pack(side=LEFT, padx=(6, 0))
@@ -4280,6 +4280,60 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         if self.previa is not None:
             self.gerar_previa()
+
+    def iniciar_teste_pva_rapido(self) -> None:
+        """Um clique: validar apenas requisitos do arquivo de teste e exportar.
+
+        Pendencias fiscais nao se confundem com impedimentos estruturais.
+        Nunca supor COD_FIN, 0005 ou qualquer valor tributario.
+        """
+        if self.previa is None:
+            messagebox.showwarning(
+                "Sem previa", "Gere ou retome a previa dos XMLs primeiro.",
+                parent=self,
+            )
+            return
+        try:
+            relatorio = preparar_exportacao_integral(self.previa)
+            requisitos = conferir_requisitos_teste_pva(self.previa, relatorio)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            messagebox.showerror("Teste PVA indisponivel", str(exc), parent=self)
+            return
+        self._set_texto_montagem_integrada(
+            formatar_requisitos_teste_pva(requisitos)
+        )
+        self.abas_resultados.select(self.aba_montagem_integrada)
+        if not requisitos["pode_gerar_txt_teste"]:
+            messagebox.showwarning(
+                "Apenas requisitos de exportacao",
+                "Ainda faltam estes requisitos para gerar o TXT de TESTE:\n\n"
+                + "\n".join(
+                    f"{i}. {acao}" for i, acao in
+                    enumerate(requisitos["acoes_para_exportar"], 1)
+                )
+                + "\n\nAs correcoes C/D ja aplicadas continuam preservadas. "
+                "Nao precisa preencher E310 ou E316 para realizar somente "
+                "o diagnostico no PVA.",
+                parent=self,
+            )
+            self.status_var.set(
+                "TXT teste: corrigir apenas os requisitos mostrados na aba Fechamento."
+            )
+            return
+        try:
+            # Impedir perda silenciosa das correcoes do usuario caso o
+            # aplicativo seja fechado logo depois de salvar o TXT.
+            self._salvar_progresso_atual()
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror(
+                "Backup da sessao falhou",
+                "Nao foi possivel guardar o progresso antes do teste: "
+                + str(exc)
+                + "\nO TXT nao foi gerado. Verifique o backup local.",
+                parent=self,
+            )
+            return
+        self.exportar_txt_teste()
 
     def exportar_txt_teste(self) -> None:
         """Gera arquivo de teste importavel no PVA, nao transmissivel."""
