@@ -280,7 +280,7 @@ def conferir_requisitos_teste_pva(
     else:
         if cod_fin not in ("0", "1"):
             acoes.append(
-                "Confirmar finalidade 0000 do periodo (original ou substituto), "
+                "Confirmar finalidade 0000.COD_FIN do periodo (original ou substituto), "
                 "somente conforme a situacao real perante a SEFAZ."
             )
     # Mesma verificacao de cadastro exigida na gravacao do TXT, sem
