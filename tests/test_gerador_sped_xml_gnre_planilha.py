@@ -72,7 +72,10 @@ def test_cruza_uma_guia_e_deixa_outra_em_revisao(tmp_path):
     assert retorno["por_uf"]["AL"]["total_difal"] == "9.45"
     assert retorno["documentacao_e316_validada"] is False
     assert retorno["pagamento_comprovado"] is False
-    assert "Nao" not in formatar_conciliacao_gnre_planilha(retorno)
+    painel = formatar_conciliacao_gnre_planilha(retorno)
+    assert "Guias em revisao (NAO importar E316): 1" in painel
+    assert "Guia nao comprova pagamento." in painel
+    assert "Nao assinar ou transmitir" in painel
     assert triagens == antes
 
 
