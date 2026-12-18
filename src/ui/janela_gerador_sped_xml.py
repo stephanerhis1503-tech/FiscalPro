@@ -1269,18 +1269,18 @@ class JanelaGeradorSPEDXML(Toplevel):
         except (ValueError, KeyError, TypeError) as exc:
             messagebox.showerror("Revisao CT-e", str(exc), parent=self)
             return
-        docs = "\\n".join(
+        docs = "\n".join(
             f"- CT-e {item['numero']}, CFOP {item['cfop']}, "
             f"ICMS XML R$ {item['icms_destacado_xml']}"
             for item in resumo["documentos"]
         )
         if not messagebox.askyesno(
             "D190 dos CT-e SEM CREDITO - CONFERENCIA FISCAL",
-            f"{resumo['quantidade_cte']} CT-e / {resumo['quantidade_campos']} campos:\\n"
-            + docs + "\\n\\n"
+            f"{resumo['quantidade_cte']} CT-e / {resumo['quantidade_campos']} campos:\n"
+            + docs + "\n\n"
             "Confirma para TODOS: enquadramento do tomador CST 090, "
             "base e ICMS de credito 0,00, reducao de BC 0,00, "
-            "sem direito a credito e XMLs fiscalmente conferidos?\\n"
+            "sem direito a credito e XMLs fiscalmente conferidos?\n"
             "O ICMS destacado no XML fica preservado para auditoria. "
             "NAO altera E110, XML ou credito. "
             "Se existir situacao diferente, escolha NAO e revise individualmente.",
