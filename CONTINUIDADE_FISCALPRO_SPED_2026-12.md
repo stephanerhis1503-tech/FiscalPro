@@ -1,0 +1,43 @@
+# FiscalPro — ponto de continuidade do Gerador SPED via XMLs
+Atualizado: 18/12/2026. Arquivo de acompanhamento; nao substitui evidencia fiscal.
+
+## Objetivo principal da usuaria
+Terminar rapidamente o gerador de EFD ICMS/IPI via XMLs da filial Rota Sportiva SP. Eliminar a necessidade de preencher campos e dezenas de planilhas manualmente; preferir TXT **somente para diagnostico no PVA**, sem assinar/transmitir, e separar pendencias documentais para fechamento posterior.
+
+## Repositorio/branch
+- GitHub: stephanerhis1503-tech/FiscalPro
+- Branch de desenvolvimento: `feature/gerador-sped-xml-etapa1`
+- Estabelecimento: Rota Sportiva, CNPJ 68.119.724/0002-73, UF SP
+- Competencia: 12/2026, MES INCOMPLETO ao dia 18/12.
+- Nao remover modulos aprovados nem sobrescrever dados do usuario. Nao presumir credito, CST, saldo, guia, zeros sem evidencia.
+
+## Estado atual observado no chat
+- Previas XML montadas: 1.925 linhas fiscais 0/C/D/E, 1.973 estruturais candidatas, 55 ocorrencias tecnicas (nao sao erros confirmados no PVA).
+- Correcoes documentadas C/D: **1.284 declaradas / 1.284 aplicadas / zero bloqueadas**.
+- Ultimo relatorio do PVA visto em conversa anterior: **39 erros** (20 campos de 5 D190 CT-e sem credito, 18 E310/E316, 1 E110/E116). Isso NAO equivale a validacao do TXT mais recente; o TXT corrigido do PVA ainda nao havia sido carregado na sessao atual.
+- Gerador ja tem botao `3. Gerar TXT de teste` que exporta estrutura para diagnostico PVA, com alerta para NAO assinar/transmitir. A interface mostra `2. Conferir TXT corrigido no PVA` e `Conferir fechamento`.
+- Ponto de atencao D190: 5 CT-e classificados sem credito com CST_ICMS, VL_BC_ICMS, VL_ICMS, VL_RED_BC sem conclusao fiscal. Nao copiar CST do XML sem validar; nao apropriar credito automaticamente.
+- E110/E116: ultimo PVA indicou debitos R$ 3.700,07, creditos R$ 698,27, imposto R$ 3.001,80 sem obrigacao E116 coerente. Credito pode incluir CT-e de NF-e cancelada; revisar antes de consolidar.
+
+## DIFAL/FCP dezembro
+- XMLs: DIFAL R$ 1.436,63 e FCP R$ 0,70 = R$ 1.437,33, *somas documentais, nao apuracao*.
+- 83 GNREs conciliadas e aprovadas por lote no E316 em memoria, R$ 958,74, 16 UFs, sem comprovacao de pagamento.
+- Diferenca indicativa XML x E316: R$ 478,59; 43 NF-e sem guia vinculada no lote e 13 GNREs adicionais em revisao (que nao devem ser duplicadas/importadas automaticamente).
+- E310 ainda nao revisado para **18 UFs**, mesmo nas 7 UFs com igualdade documental (AL, AM, DF, GO, MA, PA, PE).
+- 11 UFs com diferencas documentais: BA 74,25; CE 33,80; ES 79,40; MG 58,26; MS 26,00; MT 7,70; PB 16,90; PR 21,00; RJ 137,28; RS 17,00; SC 7,00. ES e PB sem E316 no lote. Nunca tratar diferenca como imposto automaticamente.
+- Fluxo implementado na branch: importar GNRE Excel para conciliacao, `Importar E316 revisado (lote)`, `Conferir E310 x E316 por UF`, `Importar E310 assistido (lote)`, com validacoes que bloqueiam valores nao comprovados. Testes adicionados no GitHub, sem afirmar sucesso do CI caso nao verificado.
+- Ultimo commit conhecido dessa serie: `3d8cd788` (testes E310 em lote).
+
+## SPED Fiscal novembro da MESMA filial recebido e lido
+- Arquivo enviado na conversa: `SpedEFD-68119724000273-162094570117-Remessa de arquivo original-nov.2026(2).txt`.
+- Identificacao 0000: CNPJ 68119724000273, periodo 01/11/2026–30/11/2026, IE 162094570117, SP, perfil B.
+- E300/E310 de novembro: MG 15,60; MS 13,00; RJ 10,40; RS 6,50. Em todos os quatro E310, saldos credores a transportar zerados. Isso documenta apenas as quatro UFs que aparecem no TXT; NAO comprova saldo zero nas 14 UFs sem E300/E310.
+- Novembro total DIFAL dessas UFs: R$ 45,50. E316 de novembro soma R$ 45,50, COD_OR 003, COD_REC 100102; NAO copiar codigos automaticamente para dezembro.
+- E110 de novembro sem saldo credor a transportar (0,00); isso nao confirma toda a apuracao de dezembro.
+- Confirmar se SPED novembro e ultimo arquivo entregue, sem retificacao posterior, antes de usar como evidencia definitiva.
+
+## Decisao de produto
+- Usuaria esta frustrada com a quantidade de etapas, planilhas e chats longos; **nao solicitar que preencha os 20 campos E310 por UF** sem necessidade.
+- Priorizar um caminho simples, reaproveitando o que ja foi validado, com TXT de diagnostico PVA e relatorio curto de excecoes. O fechamento fiscal definitivo e separado e precisa de documentacao.
+- A cada nova conversa, ler ESTE ARQUIVO no GitHub, conferir o estado real da branch e continuar do ultimo passo; nao exigir recapitulacao de meses.
+- Antes de novos commits, validar os testes e preservar 1.284 correcoes C/D e cadastros/dados existentes. O arquivo e um ponto de controle, nao prova que arquivos locais ou sessao UI estao persistidos.
