@@ -19,6 +19,10 @@ from src.sped.gerador_xml_gnre_planilha import (
     preparar_conciliacao_gnre_planilha, formatar_conciliacao_gnre_planilha,
 )
 from src.sped.gerador_xml_gnre_e316_lote import preparar_importacao_e316_gnre_revisada
+from src.sped.gerador_xml_conciliacao_e310_e316 import (
+    preparar_conferencia_e310_e316_por_uf,
+    formatar_conferencia_e310_e316_por_uf,
+)
 from src.sped.gerador_xml_0005_pva import propor_complemento_0005_pva
 from src.sped.gerador_xml_importacao_d190_pva import preparar_correcoes_d190_pva
 from src.sped.gerador_xml_e110_lote_pva import preparar_e110_lote_pva
@@ -386,6 +390,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(
             acoes_difal, text="Importar E316 revisado (lote)",
             command=self.importar_e316_gnre_revisada_lote,
+        ).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes_difal, text="Conferir E310 x E316 por UF",
+            command=self.conferir_e310_e316_por_uf,
         ).pack(side=LEFT, padx=(7, 0))
 
         acoes_aplicabilidade = Frame(painel_avancado, bg=COR_FUNDO)
@@ -2045,6 +2053,30 @@ class JanelaGeradorSPEDXML(Toplevel):
             "A conciliacao final E310/E316 por UF ainda e obrigatoria.",
             parent=self,
         )
+
+    def conferir_e310_e316_por_uf(self) -> None:
+        """Mostra diferencas documentais entre XMLs, E316 e E310 por UF."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Sem previa", "Gere a previa dos XMLs antes da conferencia.",
+                parent=self,
+            )
+            return
+        try:
+            resultado = preparar_conferencia_e310_e316_por_uf(
+                declaracoes=self._declaracoes_difal(),
+                triagens=self.previa.triagem_difal_nfe,
+                cnpj=self.previa.cnpj,
+                competencia=self.previa.competencia,
+            )
+            self._set_texto_difal(formatar_conferencia_e310_e316_por_uf(resultado))
+            self.abas_resultados.select(self.aba_difal_resultados)
+            self.status_var.set(
+                f"Conferencia DIFAL/E316 por UF: {len(resultado['por_uf'])} UF(s), "
+                "somente leitura, sem novas obrigacoes."
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("Conferencia E310/E316", str(exc), parent=self)
 
     def preencher_e310_uf(self) -> None:
         try:
