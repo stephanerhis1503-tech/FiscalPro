@@ -281,6 +281,9 @@ def test_pva_omite_cadastros_sem_referencia_sem_apagar_json():
         "COD_ITEM": "SEM-REFERENCIA", "DESCR_ITEM": "NAO EXPORTAR",
         "UNID_INV": "UNID", "TIPO_ITEM": "00",
     })
+    # O cadastro 0150 so deve ser exportado se COD_PART for realmente
+    # referenciado por um C100 ou D100. A amostra nao traz COD_PART.
+    p["documentos"][0]["c100"]["COD_PART"] = "11111111000191"
     original = deepcopy(p)
     texto = montar_rascunho_txt(p)
     assert texto.count("|0150|") == 1
