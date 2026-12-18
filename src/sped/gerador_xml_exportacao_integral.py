@@ -334,6 +334,89 @@ def formatar_requisitos_teste_pva(resumo: Mapping[str, object]) -> str:
     return "\n".join(linhas)
 
 
+
+def diagnosticar_apuracoes_omitidas_txt(
+    previa: object, linhas: list[str] | tuple[str, ...],
+) -> dict[str, object]:
+    """Compara a memoria da sessao ao TXT, sem importar nem criar impostos.
+
+    A validacao do PVA pode atualizar a apuracao dentro do seu banco
+    de trabalho. Este diagnostico descreve SOMENTE o TXT serializado.
+    """
+    dados = _dados(previa)
+    contagem = Counter(
+        linha.split("|")[1] for linha in linhas
+        if isinstance(linha, str) and linha.startswith("|")
+    )
+    memoria = dados.get("confirmacoes_difal_por_uf") or {}
+    ufs = memoria.get("ufs") or {} if isinstance(memoria, Mapping) else {}
+    if not isinstance(ufs, Mapping):
+        raise ValueError("Memoria DIFAL por UF invalida")
+    qtd_e316_memoria = 0
+    ufs_pendentes_e310 = 0
+    for uf, item in ufs.items():
+        if not isinstance(item, Mapping):
+            raise ValueError(f"Memoria DIFAL da UF {uf} invalida")
+        guias = item.get("e316") or []
+        if not isinstance(guias, list):
+            raise ValueError(f"Memoria E316 da UF {uf} invalida")
+        qtd_e316_memoria += sum(
+            isinstance(guia, Mapping) and guia.get("documentacao_validada") is True
+            for guia in guias
+        )
+        if item.get("revisado") is not True:
+            ufs_pendentes_e310 += 1
+    itens_e110 = [str(linha) for linha in linhas if str(linha).startswith("|E110|")]
+    campos_e110_vazios = sum(
+        campo == ""
+        for linha in itens_e110
+        for campo in linha.split("|")[2:-1]
+    )
+    difal_omitidos = max(qtd_e316_memoria - contagem["E316"], 0)
+    observacoes = [
+        "CONFERENCIA DE EXPORTACAO: TXT x MEMORIA DA SESSAO (SOMENTE LEITURA)",
+        f"C101 no TXT: {contagem['C101']}; E300: {contagem['E300']}; "
+        f"E310: {contagem['E310']}; E316: {contagem['E316']}.",
+        f"E316 documentados em memoria: {qtd_e316_memoria}. "
+        f"Documentados nao exportados: {difal_omitidos}.",
+        f"UFs sem revisao final do E310 na memoria: {ufs_pendentes_e310}.",
+        f"E110 no TXT: {contagem['E110']}; "
+        f"campos vazios nos E110: {campos_e110_vazios}; "
+        f"E116 no TXT: {contagem['E116']}.",
+    ]
+    if difal_omitidos:
+        observacoes.append(
+            "Os E316 documentados nao foram apagados; o exportador so inclui "
+            "E316 quando o E310 da UF esta completo e revisado. "
+            "NAO reimporte as guias: confira as apuracoes E310 e as "
+            "obrigacoes que faltam documentar."
+        )
+    if contagem["C101"] and not contagem["E300"]:
+        observacoes.append(
+            "ATENCAO: existe C101, mas nenhum E300/E310 no arquivo. "
+            "Se o PVA exibir E310, sua apuracao nao foi serializada "
+            "neste TXT; conferir o estado salvo dentro do PVA."
+        )
+    if itens_e110 and campos_e110_vazios:
+        observacoes.append(
+            "E110 parcial: o PVA pode preencher ou calcular campos em "
+            "seu ambiente; nao inferir credito, saldos ou valores "
+            "a recolher a partir do relatorio do PVA."
+        )
+    observacoes.append(
+        "Nenhum lancamento foi criado. Nao assinar nem transmitir o TXT parcial."
+    )
+    return {
+        "documentados_e316_memoria": qtd_e316_memoria,
+        "e316_exportados": contagem["E316"],
+        "e316_nao_exportados": difal_omitidos,
+        "ufs_e310_pendentes": ufs_pendentes_e310,
+        "e110_campos_vazios": campos_e110_vazios,
+        "e116_exportados": contagem["E116"],
+        "observacoes": observacoes,
+    }
+
+
 def salvar_txt_teste_pva(previa: object, destino: str | Path) -> tuple[Path, Path]:
     """Exporta SOMENTE a estrutura candidata para testar importacao no PVA.
 
@@ -419,6 +502,8 @@ def salvar_txt_teste_pva(previa: object, destino: str | Path) -> tuple[Path, Pat
         "nao comprova correção tributaria.",
         "Importe, tente validar e salve o relatorio de erros e advertencias.",
         "PVA pode rejeitar o arquivo antes de qualquer validacao fiscal.",
+        "",
+        *diagnosticar_apuracoes_omitidas_txt(previa, linhas)["observacoes"],
         "",
         formatar_pre_validacao_integral(relatorio),
     ]
