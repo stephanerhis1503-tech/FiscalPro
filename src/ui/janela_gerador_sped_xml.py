@@ -55,6 +55,7 @@ from src.sped.gerador_xml_autosessao import (salvar_progresso, recuperar_progres
 from src.sped.gerador_xml_competencia_mensal import preparar_cadastro_mes_seguinte
 from src.sped.gerador_xml_cte import TRATAMENTOS_CREDITO_CTE, sugerir_ctes_credito_a_conferir
 from src.sped.gerador_xml_credito_cte import montar_painel_conferencia_cte
+from src.sped.gerador_xml_conciliacao_creditos_e110 import auditar_origens_credito_e110, formatar_auditoria_origens_credito_e110
 from src.sped.gerador_xml_difal import formatar_painel_difal_nfe
 from src.sped.gerador_xml_e300_e310_e316 import (modelo_conferencia_difal, preparar_e300_e310_e316, formatar_painel_e300, CAMPOS_E310, CODIGOS_E316)
 from src.sped.gerador_xml_frete_ml import conciliar_fretes_ml, formatar_painel_fretes_ml
@@ -309,6 +310,7 @@ class JanelaGeradorSPEDXML(Toplevel):
 
         grupo_avancado(aba_icms, "Apuracao do ICMS proprio", [
             ("Apuracao automatica ICMS (painel)", self.abrir_apuracao_automatica, None),
+            ("Investigar R$ 3,13 CT-e/E110", self.conferir_origens_credito_e110, None),
             ("Auditar ICMS entradas (lote)", self.abrir_auditoria_entradas, None),
             ("E110 sem PVA (lote)", self.revisar_e110_local_lote, None),
             ("E110 do PVA (lote)", self.revisar_e110_pva_lote, None),
@@ -3305,6 +3307,45 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"{resumo['contagem']['com_inconsistencias']} com inconsistencias. "
             "Nenhum credito apropriado."
         )
+
+    def conferir_origens_credito_e110(self) -> None:
+        """Exibe fontes C190/D190 e o credito condicionado; sem lancamentos."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Sem previa", "Retome a previa para conferir os creditos.",
+                parent=self,
+            )
+            return
+        try:
+            resultado = auditar_origens_credito_e110(self.previa)
+        except (ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("Auditoria dos creditos E110", str(exc), parent=self)
+            return
+        janela = Toplevel(self)
+        janela.title("FiscalPro - Origem dos creditos E110 (somente leitura)")
+        janela.geometry("1080x740")
+        janela.minsize(750, 520)
+        janela.transient(self)
+        quadro = ttk.Frame(janela, padding=10)
+        quadro.pack(fill=BOTH, expand=True)
+        ttk.Label(
+            quadro,
+            text="Auditoria ICMS por CT-e / NF-e - sem lancamentos no E110",
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        area = ttk.Frame(quadro)
+        area.pack(fill=BOTH, expand=True)
+        texto = Text(area, wrap="word", font=("Consolas", 10))
+        barra = ttk.Scrollbar(area, command=texto.yview)
+        texto.configure(yscrollcommand=barra.set)
+        texto.pack(side=LEFT, fill=BOTH, expand=True)
+        barra.pack(side=RIGHT, fill=Y)
+        texto.insert("1.0", formatar_auditoria_origens_credito_e110(resultado))
+        texto.configure(state="disabled")
+        ttk.Button(
+            quadro, text="Fechar", command=janela.destroy,
+        ).pack(anchor="e", pady=(8, 0))
+        janela.bind("<Escape>", lambda _event: janela.destroy())
 
     def abrir_apuracao_automatica(self) -> None:
         """Demonstra o ICMS calculavel e registra apenas propostas aprovadas."""
