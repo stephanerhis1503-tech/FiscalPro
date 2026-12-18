@@ -19,6 +19,7 @@ from src.sped.gerador_xml_gnre_planilha import (
     preparar_conciliacao_gnre_planilha, formatar_conciliacao_gnre_planilha,
 )
 from src.sped.gerador_xml_gnre_e316_lote import preparar_importacao_e316_gnre_revisada
+from src.sped.gerador_xml_e310_simples_lote import preparar_e310_simplificado_lote
 from src.sped.gerador_xml_conciliacao_e310_e316 import (
     preparar_conferencia_e310_e316_por_uf,
     formatar_conferencia_e310_e316_por_uf,
@@ -394,6 +395,10 @@ class JanelaGeradorSPEDXML(Toplevel):
         ttk.Button(
             acoes_difal, text="Conferir E310 x E316 por UF",
             command=self.conferir_e310_e316_por_uf,
+        ).pack(side=LEFT, padx=(7, 0))
+        ttk.Button(
+            acoes_difal, text="Importar E310 assistido (lote)",
+            command=self.importar_e310_assistido_lote,
         ).pack(side=LEFT, padx=(7, 0))
 
         acoes_aplicabilidade = Frame(painel_avancado, bg=COR_FUNDO)
@@ -2077,6 +2082,74 @@ class JanelaGeradorSPEDXML(Toplevel):
             )
         except (ValueError, TypeError, KeyError) as exc:
             messagebox.showerror("Conferencia E310/E316", str(exc), parent=self)
+
+    def importar_e310_assistido_lote(self) -> None:
+        """Registra E310 simplificado somente com confirmacoes por UF no Excel."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "Faltam XMLs", "Gere a previa dos XMLs antes do E310 em lote.",
+                parent=self,
+            )
+            return
+        arquivo = filedialog.askopenfilename(
+            parent=self,
+            title="E310 revisado por UF - SOMENTE CONFERENCIA / NAO TRANSMITIR",
+            filetypes=[("Modelo E310 revisado", "*.xlsx")],
+        )
+        if not arquivo:
+            return
+        try:
+            dados = self._declaracoes_difal()
+            proposta, resumo = preparar_e310_simplificado_lote(
+                arquivo,
+                cnpj=self.previa.cnpj,
+                competencia=self.previa.competencia,
+                uf_origem=self.previa.uf,
+                triagens=self.previa.triagem_difal_nfe,
+                declaracoes_atuais=dados,
+            )
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            messagebox.showerror("E310 em lote nao importado", str(exc), parent=self)
+            return
+        total = str(resumo["total_recolher_e310"]).replace(".", ",")
+        uf_texto = ", ".join(resumo["ufs_aprovadas"])
+        if not messagebox.askyesno(
+            "Confirmacao fiscal de E310 por UF",
+            f"{resumo['quantidade_ufs_aprovadas']} UF(s): {uf_texto}\\n"
+            f"Recolhimento declarado: R$ {total}.\\n\\n"
+            "Confirma documentalmente que todos os XMLs/eventos foram revisados, "
+            "o saldo anterior e zero, nao ha outros creditos, deducoes "
+            "ou ajustes e os E316 estao corretos?\\n\\n"
+            "Zeros serao lancados SOMENTE nos campos dessas UFs em nome "
+            "dessa confirmacao. NAO serao presumidos pagamentos. "
+            "A EFD permanece nao transmissivel.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        chave = (self.previa.cnpj, self.previa.competencia)
+        anterior = self.difal_por_periodo.get(chave)
+        self.difal_por_periodo[chave] = proposta
+        try:
+            self._atualizar_memoria_difal()
+        except Exception as exc:
+            if anterior is None:
+                self.difal_por_periodo.pop(chave, None)
+            else:
+                self.difal_por_periodo[chave] = anterior
+            messagebox.showerror("E310 em lote nao aplicado", str(exc), parent=self)
+            return
+        self.status_var.set(
+            f"E310 documentado para {resumo['quantidade_ufs_aprovadas']} UF(s). "
+            "Outras UFs permanecem pendentes; nao transmitir."
+        )
+        self.abas_resultados.select(self.aba_difal_resultados)
+        messagebox.showinfo(
+            "E310 em lote registrado para conferencia",
+            f"{resumo['quantidade_ufs_aprovadas']} UF(s) com E310 documentado. "
+            "Revise os candidatos na aba DIFAL e teste no PVA apenas quando "
+            "as demais pendencias documentais forem resolvidas.",
+            parent=self,
+        )
 
     def preencher_e310_uf(self) -> None:
         try:
