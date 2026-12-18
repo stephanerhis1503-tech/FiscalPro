@@ -53,3 +53,17 @@ Terminar rapidamente o gerador de EFD ICMS/IPI via XMLs da filial Rota Sportiva 
 - PASSO SEGUINTE: importar o arquivo de teste especifico numa escrituracao de teste do PVA, sem sobrescrever outra escrituracao sem backup; executar NOVA validacao e exportar relatorio com horario posterior a importacao. Comparar somente erros realmente gerados pelo arquivo atual.
 - Nao reimportar GNRE nem E316; E316 documentados em memoria nao saem no TXT de teste enquanto E310 nao for revisado, o que e intencional. Nao preencher automaticamente valores para eliminar erros.
 - Foi feita alteracao na UI em commit `30831ebc`: fluxo de quatro botoes e ferramentas avancadas por abas. A usuaria confirmou a tela nova e gerou TXT pelo fluxo rapido.
+
+
+## PVA 18/12/2026 09:14 - arquivo de TESTE corretamente revalidado
+- Nova validacao de 6 paginas traz **30 erros**, e nao os 39 da sessao anterior:
+  20 x campos D190 de cinco CT-e SEM_CREDITO (CST, base, ICMS e reducao vazios);
+  1 x ausencia E300 para 18 UFs de DIFAL com C101;
+  9 x E110 (8 campos obrigatorios nao informados, mais credito esperado 698,27).
+- A soma R$698,27 vem de R$665,87 em D190 preenchidos de CT-e e R$32,40 em C190 entradas CFOP 2202. **E uma igualdade exigida pelo PVA, nao prova de direito a credito**, precisa reconciliação antes de confirmar E110.
+- O TXT atual tem E300/E310/E316 ausentes porque apuracao DIFAL da memoria nao foi revisada; NAO produzir E310 ficticio ou inferir COD_REC / pagamento.
+- Previas JSON de dezembro fornecidas na conversa (montadas): 219 CT-e, 214 CREDITO_A_CONFERIR e **5 SEM_CREDITO**. NF-e 579.
+- Os cinco CT-e SEM_CREDITO: 71840774 (DIFAL CFOP2353, ICMS XML 3,13), 97172203 (1353, 5,73), 161631374 (1353, 3,13), 97589343 (2353, 3,13), 71979707 (2353, 3,13). Destaque somado R$18,25, **sem direito a credito segundo classificacao ja documentada**, mas precisa verificar enquadramento fiscal do tomador para preencher D190.
+- Desenvolvido fluxo assistido `Revisar 5 CT-e sem credito (lote)` em Ferramentas avancadas > CT-e e C/D; altera exclusivamente campos D190 (CST090 sob confirmacao fiscal, base zero, ICMS zero, reducao zero) e D100 (base/ICMS zero) na copia documental, apos questionamento e referencia, sem mexer na memoria XML ou no E110, e resguarda as 1.284 correcoes C/D. **NAO afirmar que CST 090 e sempre valido: requer confirmacao fiscal.** Em caso de regime/operacao diferente, corrigir individualmente.
+- Codigos: `src/sped/gerador_xml_d190_sem_credito_lote.py` (commits 92001d9 e 7112181), UI `src/ui/janela_gerador_sped_xml.py` (19e577b), testes `tests/test_gerador_sped_xml_d190_sem_credito_lote.py` (ac3b6b4). Testes CI ainda nao confirmados.
+- Prioridade: primeiro corrigir somente D190 com revisao fiscal, revalidar PVA, depois E110 e DIFAL (nao repetir dezenas de planilhas).
