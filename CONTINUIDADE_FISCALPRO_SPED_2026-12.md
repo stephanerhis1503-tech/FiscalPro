@@ -41,3 +41,15 @@ Terminar rapidamente o gerador de EFD ICMS/IPI via XMLs da filial Rota Sportiva 
 - Priorizar um caminho simples, reaproveitando o que ja foi validado, com TXT de diagnostico PVA e relatorio curto de excecoes. O fechamento fiscal definitivo e separado e precisa de documentacao.
 - A cada nova conversa, ler ESTE ARQUIVO no GitHub, conferir o estado real da branch e continuar do ultimo passo; nao exigir recapitulacao de meses.
 - Antes de novos commits, validar os testes e preservar 1.284 correcoes C/D e cadastros/dados existentes. O arquivo e um ponto de controle, nao prova que arquivos locais ou sessao UI estao persistidos.
+
+## Validacao 18/12/2026 - arquivo TXT realmente enviado
+- Arquivo da usuaria: `TESTE_PVA_NAO_TRANSMITIR_68119724000273_12-2026  4.txt` (1973 linhas, terminacoes CRLF).
+- Conferencia do TXT feita diretamente no arquivo enviado, nao inferida da previa:
+  - `C100=579`, `C101=125`, `C190=566`, `D100=219`, `D190=219`.
+  - `E100=1`, `E110=1`, `E116=0`, `E300=0`, `E310=0`, `E316=0`.
+  - `E110` atual: `|E110|3700,07||0,00|0,00|||0,00|0,00|0,00||||||` (DEBITOS 3.700,07, creditos/recolher ainda nao documentados). O valor antigo 3.001,80 do PDF do PVA NAO esta no TXT.
+  - 5 `D190` seguem com quatro campos vazios cada (CST_ICMS, VL_BC_ICMS, VL_ICMS, VL_RED_BC), nas linhas TXT 1718, 1766, 1768, 1836, 1910, CT-e frete VL_OPR R$ 26,05, CFOP 1353/2353. Os 20 erros D190 do PDF coincidem com estas linhas do TXT.
+- Relatorio PVA de **18/12/2026 as 08:53** tinha 39 erros: 18 E310/E316, 20 D190, 1 E110/E116. O PDF diz `Estado da escrituracao sem vinculo com arquivo`; apresentava E310 e E110 total credito 698,27 / recolher 3001,80 que nao existem no TXT de teste enviado posteriormente. Portanto PDF **nao valida esse TXT exatamente como exportado**; PVA possivelmente manteve/gerou apuracao de sessao anterior. Nao tentar corrigir os 18 E310 deste PDF no novo TXT sem revalidacao.
+- PASSO SEGUINTE: importar o arquivo de teste especifico numa escrituracao de teste do PVA, sem sobrescrever outra escrituracao sem backup; executar NOVA validacao e exportar relatorio com horario posterior a importacao. Comparar somente erros realmente gerados pelo arquivo atual.
+- Nao reimportar GNRE nem E316; E316 documentados em memoria nao saem no TXT de teste enquanto E310 nao for revisado, o que e intencional. Nao preencher automaticamente valores para eliminar erros.
+- Foi feita alteracao na UI em commit `30831ebc`: fluxo de quatro botoes e ferramentas avancadas por abas. A usuaria confirmou a tela nova e gerou TXT pelo fluxo rapido.
