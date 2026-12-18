@@ -74,6 +74,7 @@ from src.sped.gerador_xml_auditoria_previa_historica import (auditar_arquivo_pre
 from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_correcoes, formatar_consolidacao_cde
 from src.sped.gerador_xml_triagem_pendencias import formatar_triagem_prioritaria_efd
 from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, criar_correcoes_cst_d190_lote, criar_correcoes_calculo_d190_lote, aplicar_correcoes_cde, validar_correcoes_cde)
+from src.sped.gerador_xml_d190_sem_credito_lote import preparar_correcao_d190_sem_credito_lote
 from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
@@ -297,6 +298,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             ("Corrigir C190/D100/D190", self.corrigir_cde, None),
             ("CST 000 CT-e (lote)", self.confirmar_cst_d190_lote, None),
             ("Calcular BC/ICMS D190 (lote)", self.calcular_d190_lote, None),
+            ("Revisar 5 CT-e sem credito (lote)", self.revisar_cte_sem_credito_lote, None),
             ("Importar D190 do PVA (lote)", self.importar_d190_pva_lote, None),
             ("Retirar ultima correcao C/D", self.retirar_correcao_cde, None),
         ])
@@ -1245,6 +1247,83 @@ class JanelaGeradorSPEDXML(Toplevel):
             )
         except (ValueError, KeyError, TypeError) as exc:
             messagebox.showerror("Calculo D190 nao aplicado", str(exc), parent=self)
+
+    def revisar_cte_sem_credito_lote(self) -> None:
+        """Conferencia fiscal dos D190 sem credito, sem tocar no E110."""
+        if self.previa is None:
+            messagebox.showwarning(
+                "CT-e pendente", "Retome a sessao e confira os XMLs antes.",
+                parent=self,
+            )
+            return
+        try:
+            declaracoes = self._declaracoes_cde()
+            origem = _dados(self.previa)
+            propostas, resumo = preparar_correcao_d190_sem_credito_lote(
+                origem,
+                referencia="Conferencia preliminar 12/2026",  # Apenas diagnostico inicial.
+                justificativa="CT-e sem credito: enquadramento do tomador a validar",
+                cst_fiscal_confirmado="090",
+                correcoes_existentes=declaracoes["itens"],
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Revisao CT-e", str(exc), parent=self)
+            return
+        docs = "\\n".join(
+            f"- CT-e {item['numero']}, CFOP {item['cfop']}, "
+            f"ICMS XML R$ {item['icms_destacado_xml']}"
+            for item in resumo["documentos"]
+        )
+        if not messagebox.askyesno(
+            "D190 dos CT-e SEM CREDITO - CONFERENCIA FISCAL",
+            f"{resumo['quantidade_cte']} CT-e / {resumo['quantidade_campos']} campos:\\n"
+            + docs + "\\n\\n"
+            "Confirma para TODOS: enquadramento do tomador CST 090, "
+            "base e ICMS de credito 0,00, reducao de BC 0,00, "
+            "sem direito a credito e XMLs fiscalmente conferidos?\\n"
+            "O ICMS destacado no XML fica preservado para auditoria. "
+            "NAO altera E110, XML ou credito. "
+            "Se existir situacao diferente, escolha NAO e revise individualmente.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        referencia = simpledialog.askstring(
+            "Documento fiscal de suporte",
+            "Informe a referencia da revisao fiscal (minimo 8 caracteres):",
+            parent=self,
+        )
+        if referencia is None:
+            return
+        try:
+            propostas, resumo = preparar_correcao_d190_sem_credito_lote(
+                origem, referencia=referencia,
+                justificativa="Revisao fiscal CT-e tributado sem direito a credito da filial",
+                cst_fiscal_confirmado="090",
+                correcoes_existentes=declaracoes["itens"],
+            )
+            novos = {**declaracoes, "itens": [*declaracoes["itens"], *propostas]}
+            validar_correcoes_cde(
+                cnpj=self.previa.cnpj, competencia=self.previa.competencia,
+                declaracoes=novos,
+            )
+            # Verificar TODO o lote na memoria clonada antes de gravar.
+            _, diagnostico = aplicar_correcoes_cde(origem, novos)
+            if diagnostico["quantidade_bloqueadas"]:
+                raise ValueError(
+                    f"{diagnostico['quantidade_bloqueadas']} campos bloqueados; "
+                    "nenhuma correcao foi incorporada"
+                )
+            declaracoes.update(novos)
+            self._atualizar_auditoria_cde()
+            self._salvar_progresso_atual()
+            messagebox.showinfo(
+                "D190 documentados",
+                f"{len(propostas)} campos registrados, sem alterar XML ou E110. "
+                "Gere novo TXT de teste e valide no PVA.",
+                parent=self,
+            )
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            messagebox.showerror("D190 nao atualizado", str(exc), parent=self)
 
     def importar_d190_pva_lote(self) -> None:
         """Registra correcoes documentais por chave; nao reconhece credito."""
