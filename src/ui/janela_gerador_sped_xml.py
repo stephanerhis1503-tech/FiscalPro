@@ -178,240 +178,177 @@ class JanelaGeradorSPEDXML(Toplevel):
         fontes.columnconfigure(0, weight=1)
         fontes.columnconfigure(1, minsize=190)
 
-        # Comandos principais sempre visiveis; o resto fica em painel rolavel.
-        comandos = Frame(self, bg=COR_FUNDO)
-        comandos.pack(fill=X, padx=12, pady=(7, 2))
-        ttk.Button(comandos, text="1. Gerar previa / conferir XMLs",
-                   command=self.gerar_previa).pack(side=LEFT)
-        ttk.Button(comandos, text="2. Conferir TXT corrigido no PVA",
-                   command=self.importar_referencia_pva).pack(side=LEFT, padx=(6, 0))
-        self.btn_txt = ttk.Button(
-            comandos, text="3. Testar no PVA (fluxo rapido)", command=self.iniciar_teste_pva_rapido,
-            state="disabled",
+        # A rotina da usuaria deve caber em quatro acoes claras.
+        # Todos os comandos tecnicos anteriores continuam no painel avancado.
+        botoes_estilo = ttk.Style(self)
+        botoes_estilo.configure(
+            "FiscalPro.Gerador.Passo.TButton",
+            padding=(9, 10), font=("Segoe UI", 10, "bold"),
         )
-        self.btn_txt.pack(side=LEFT, padx=(6, 0))
-        ttk.Button(comandos, text="Ferramentas e correcoes...",
-                   command=self._abrir_ferramentas_avancadas).pack(side=LEFT, padx=(6, 0))
+        fluxo = ttk.LabelFrame(self, text="3. Fluxo rapido para testar no PVA", padding=(8, 8))
+        fluxo.pack(fill=X, padx=12, pady=(7, 2))
+        ttk.Button(
+            fluxo, text="1. Conferir XMLs", command=self.gerar_previa,
+            style="FiscalPro.Gerador.Passo.TButton",
+        ).grid(row=0, column=0, padx=4, sticky="ew")
+        self.btn_txt = ttk.Button(
+            fluxo, text="2. Gerar TXT de teste", command=self.iniciar_teste_pva_rapido,
+            style="FiscalPro.Gerador.Passo.TButton", state="disabled",
+        )
+        self.btn_txt.grid(row=0, column=1, padx=4, sticky="ew")
+        ttk.Button(
+            fluxo, text="3. Conferir TXT do PVA", command=self.importar_referencia_pva,
+            style="FiscalPro.Gerador.Passo.TButton",
+        ).grid(row=0, column=2, padx=4, sticky="ew")
+        self.btn_montagem_integrada = ttk.Button(
+            fluxo, text="4. Ver pendencias", command=self.conferir_montagem_integrada,
+            style="FiscalPro.Gerador.Passo.TButton", state="disabled",
+        )
+        self.btn_montagem_integrada.grid(row=0, column=3, padx=4, sticky="ew")
+        for coluna in range(4):
+            fluxo.columnconfigure(coluna, weight=1)
+        ttk.Label(
+            fluxo,
+            text="TXT de teste = diagnostico no PVA. Nao assinar ou transmitir "
+                 "antes de concluir a competencia e a revisao fiscal.",
+        ).grid(row=1, column=0, columnspan=4, sticky="w", padx=5, pady=(6, 0))
 
-        comandos_sec = Frame(self, bg=COR_FUNDO)
-        comandos_sec.pack(fill=X, padx=12, pady=(1, 3))
-        ttk.Button(comandos_sec, text="Retomar sessao JSON",
-                   command=self.retomar_teste_json).pack(side=LEFT)
-        ttk.Button(comandos_sec, text="Iniciar proximo mes",
-                   command=self.iniciar_proximo_mes).pack(side=LEFT, padx=(6, 0))
+        apoio = Frame(self, bg=COR_FUNDO)
+        apoio.pack(fill=X, padx=12, pady=(2, 5))
+        ttk.Button(
+            apoio, text="Retomar sessao", command=self.retomar_teste_json,
+        ).pack(side=LEFT)
         self.btn_exportar = ttk.Button(
-            comandos_sec, text="Exportar previa JSON", command=self.exportar_json,
-            state="disabled",
+            apoio, text="Salvar previa JSON", command=self.exportar_json, state="disabled",
         )
         self.btn_exportar.pack(side=LEFT, padx=(6, 0))
-        self.btn_montagem_integrada = ttk.Button(
-            comandos_sec, text="Conferir fechamento",
-            command=self.conferir_montagem_integrada, state="disabled",
-        )
-        self.btn_montagem_integrada.pack(side=LEFT, padx=(6, 0))
-        ttk.Button(comandos_sec, text="4. Importar DIFAL revisado (lote)",
-                   command=self.importar_difal_pva_lote).pack(side=LEFT, padx=(6, 0))
-        ttk.Button(comandos_sec, text="0005 do PVA",
-                   command=self.importar_0005_pva).pack(side=LEFT, padx=(6, 0))
-        ttk.Button(comandos_sec, text="5. Cadastro / E116 do PVA",
-                   command=self.importar_cadastro_e116_pva_lote).pack(side=LEFT, padx=(6, 0))
-        ttk.Button(comandos_sec, text="6. Blocos G/H/K/1 (PVA)",
-                   command=self.revisar_blocos_pva_lote).pack(side=LEFT, padx=(6, 0))
-        ttk.Label(
-            comandos_sec, text="TXT do PVA: somente referencia, nunca importacao automatica de tributos."
-        ).pack(side=LEFT, padx=(10, 0))
+        ttk.Button(
+            apoio, text="Iniciar proximo mes", command=self.iniciar_proximo_mes,
+        ).pack(side=LEFT, padx=(6, 0))
+        ttk.Button(
+            apoio, text="Ferramentas avancadas...",
+            command=self._abrir_ferramentas_avancadas,
+        ).pack(side=LEFT, padx=(6, 0))
 
-        # Janela avancada independente, com rolagem - evita ocultar as abas.
+        # Cada ferramenta tecnica possui uma categoria e continua disponivel.
+        # Nao remover botoes, confirmacoes nem referencias usadas por outros metodos.
         self.janela_ferramentas = Toplevel(self)
-        self.janela_ferramentas.title("FiscalPro - Ferramentas avancadas do Gerador SPED")
-        self.janela_ferramentas.geometry("1100x650")
+        self.janela_ferramentas.title("FiscalPro - Ferramentas avancadas do SPED")
+        self.janela_ferramentas.geometry("1060x620")
         self.janela_ferramentas.withdraw()
-        self.janela_ferramentas.protocol("WM_DELETE_WINDOW", self.janela_ferramentas.withdraw)
-        base_avancada = Frame(self.janela_ferramentas, bg=COR_FUNDO)
-        base_avancada.pack(fill=BOTH, expand=True)
-        canvas_avancado = Canvas(base_avancada, bg=COR_FUNDO, highlightthickness=0)
-        barra_avancada = ttk.Scrollbar(
-            base_avancada, orient="vertical", command=canvas_avancado.yview
+        self.janela_ferramentas.protocol(
+            "WM_DELETE_WINDOW", self.janela_ferramentas.withdraw,
         )
-        canvas_avancado.configure(yscrollcommand=barra_avancada.set)
-        canvas_avancado.pack(side=LEFT, fill=BOTH, expand=True)
-        barra_avancada.pack(side=RIGHT, fill=Y)
-        painel_avancado = Frame(canvas_avancado, bg=COR_FUNDO)
-        item_canvas = canvas_avancado.create_window(
-            (0, 0), window=painel_avancado, anchor="nw"
-        )
-        painel_avancado.bind(
-            "<Configure>",
-            lambda _ev: canvas_avancado.configure(scrollregion=canvas_avancado.bbox("all")),
-        )
-        canvas_avancado.bind(
-            "<Configure>",
-            lambda ev: canvas_avancado.itemconfigure(item_canvas, width=ev.width),
-        )
-        Label(
-            painel_avancado,
-            text="Ferramentas avancadas | selecione e confira cada operacao",
-            bg=COR_PRIMARIA, fg="white", font=("Segoe UI", 12, "bold"),
-        ).pack(fill=X, padx=12, pady=(8, 8), ipady=7)
-        acoes = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes.pack(fill=X, padx=12, pady=(6, 2))
-        ttk.Button(
-            acoes, text="Confirmar saldo anterior", command=self.confirmar_saldo_anterior,
-        ).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes, text="Importar cadastro EFD", command=self.importar_cadastro_efd,
-        ).pack(side=LEFT, padx=(7, 0))
+        abas_tecnicas = ttk.Notebook(self.janela_ferramentas)
+        abas_tecnicas.pack(fill=BOTH, expand=True, padx=10, pady=10)
+        aba_docs = Frame(abas_tecnicas, bg=COR_FUNDO)
+        aba_cte = Frame(abas_tecnicas, bg=COR_FUNDO)
+        aba_icms = Frame(abas_tecnicas, bg=COR_FUNDO)
+        aba_difal = Frame(abas_tecnicas, bg=COR_FUNDO)
+        aba_pva = Frame(abas_tecnicas, bg=COR_FUNDO)
+        abas_tecnicas.add(aba_docs, text="Documentos e cadastros")
+        abas_tecnicas.add(aba_cte, text="CT-e e C/D")
+        abas_tecnicas.add(aba_icms, text="ICMS / E110 / E116")
+        abas_tecnicas.add(aba_difal, text="DIFAL e GNRE")
+        abas_tecnicas.add(aba_pva, text="Retorno PVA e blocos")
 
-        ttk.Button(
-            acoes, text="Importar conciliação ML (Excel)",
-            command=self.importar_conciliacao_frete_ml,
-        ).pack(side=LEFT, padx=(7, 0))
+        def grupo_avancado(aba, titulo, definicoes):
+            """Grade de tres colunas; comandos preservados e sem corte horizontal."""
+            quadro = ttk.LabelFrame(aba, text=titulo, padding=(8, 8))
+            quadro.pack(fill=X, padx=10, pady=(10, 3))
+            for indice, (texto, comando, identificador) in enumerate(definicoes):
+                botao = ttk.Button(
+                    quadro, text=texto, command=comando,
+                    state="disabled" if identificador else "normal",
+                )
+                botao.grid(
+                    row=indice // 3, column=indice % 3,
+                    sticky="ew", padx=4, pady=4,
+                )
+                if identificador:
+                    setattr(self, identificador, botao)
+            for coluna in range(3):
+                quadro.columnconfigure(coluna, weight=1)
 
-        acoes_finalidade = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_finalidade.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(
-            acoes_finalidade, text="Confirmar finalidade 0000 (original)",
-            command=self.confirmar_finalidade_efd,
-        ).pack(side=LEFT)
+        grupo_avancado(aba_docs, "Cadastro e fontes complementares", [
+            ("Confirmar saldo anterior", self.confirmar_saldo_anterior, None),
+            ("Importar cadastro EFD", self.importar_cadastro_efd, None),
+            ("Conciliação Mercado Livre (Excel)", self.importar_conciliacao_frete_ml, None),
+            ("Confirmar finalidade 0000", self.confirmar_finalidade_efd, None),
+            ("Reaproveitar 0200 do mes anterior", self.reaproveitar_0200_anterior, None),
+            ("Unidade 0190 (UNID)", self.confirmar_descricao_unid, "btn_descricao_unid"),
+        ])
+        grupo_avancado(aba_docs, "NF-e, transferencias e datas", [
+            ("Confirmar data de entrada", self.confirmar_data_entrada, "btn_data"),
+            ("Datas NF-e por CFOP/dia (lote)", self.confirmar_datas_nfe_lote, "btn_datas_nfe_lote"),
+            ("Confirmar revenda NF-e 329", self.confirmar_revenda_transferencia, "btn_revenda_transferencia"),
+            ("Credito da transferencia", self.confirmar_credito_transferencia, "btn_credito_transf"),
+            ("Auditar previa JSON antiga", self.auditar_json_historico, None),
+        ])
 
-        # Separar as acoes em linhas: nenhuma acao critica pode ficar
-        # escondida fora da largura minima da janela (980 px).
-        acoes_documentos = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_documentos.pack(fill=X, padx=12, pady=(1, 2))
-        self.btn_data = ttk.Button(
-            acoes_documentos, text="Confirmar data de entrada",
-            command=self.confirmar_data_entrada, state="disabled",
-        )
-        self.btn_data.pack(side=LEFT)
-        self.btn_credito_transf = ttk.Button(
-            acoes_documentos, text="Credito da transferencia",
-            command=self.confirmar_credito_transferencia, state="disabled",
-        )
-        self.btn_credito_transf.pack(side=LEFT, padx=(7, 0))
-        self.btn_credito_cte = ttk.Button(
-            acoes_documentos, text="Classificar credito CT-e",
-            command=self.classificar_credito_cte, state="disabled",
-        )
-        self.btn_credito_cte.pack(side=LEFT, padx=(7, 0))
-        self.btn_custeio_cte = ttk.Button(
-            acoes_documentos, text="Custeio frete CT-e",
-            command=self.confirmar_custeio_frete_cte, state="disabled",
-        )
-        self.btn_custeio_cte.pack(side=LEFT, padx=(7, 0))
-
-        acoes_lote = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_lote.pack(fill=X, padx=12, pady=(1, 2))
-        self.btn_datas_cte_lote = ttk.Button(
-            acoes_lote, text="Sugerir datas CT-e do XML (lote)",
-            command=self.confirmar_datas_cte_lote, state="disabled",
-        )
-        self.btn_datas_cte_lote.pack(side=LEFT)
-        self.btn_datas_nfe_lote = ttk.Button(
-            acoes_lote, text="Revisar datas NF-e por CFOP/dia (lote)",
-            command=self.confirmar_datas_nfe_lote, state="disabled",
-        )
-        self.btn_datas_nfe_lote.pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes_lote, text="Conciliar datas CT-e com PVA (lote)",
-            command=self.conciliar_datas_cte_pva_lote,
-        ).pack(side=LEFT, padx=(7, 0))
-        self.btn_revenda_transferencia = ttk.Button(
-            acoes_lote, text="Confirmar revenda NF-e 329",
-            command=self.confirmar_revenda_transferencia, state="disabled",
-        )
-        self.btn_revenda_transferencia.pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes_lote, text="Reaproveitar 0200 do mes anterior (lote)",
-            command=self.reaproveitar_0200_anterior,
-        ).pack(side=LEFT, padx=(7, 0))
-        # A linha anterior ja ocupa a largura de janelas menores. Estes
-        # controles devem ficar numa linha propria, nao invisiveis fora
-        # da borda direita do painel avancado.
-        acoes_lote_credito = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_lote_credito.pack(fill=X, padx=12, pady=(1, 2))
-        self.btn_cte_credito_lote = ttk.Button(
-            acoes_lote_credito, text="CT-e: credito a conferir (lote)",
-            command=self.classificar_ctes_credito_lote, state="disabled",
-        )
-        self.btn_cte_credito_lote.pack(side=LEFT)
-        self.btn_descricao_unid = ttk.Button(
-            acoes_lote_credito, text="Confirmar unidade 0190 (UNID)",
-            command=self.confirmar_descricao_unid, state="disabled",
-        )
-        self.btn_descricao_unid.pack(side=LEFT, padx=(7, 0))
-
-        acoes_cde = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_cde.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(acoes_cde, text="Corrigir campo C190/D100/D190 (documentado)", command=self.corrigir_cde).pack(side=LEFT)
-        ttk.Button(acoes_cde, text="CST 000 nos CT-e (confirmar lote)", command=self.confirmar_cst_d190_lote).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_cde, text="Calcular BC/ICMS D190 (lote)", command=self.calcular_d190_lote).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_cde, text="Importar D190 do PVA (lote)",
-                   command=self.importar_d190_pva_lote).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_cde, text="Retirar ultima correcao C/D", command=self.retirar_correcao_cde).pack(side=LEFT, padx=(7, 0))
-
-        ttk.Button(
-            acoes_cde, text="Auditar previa JSON antiga (somente leitura)",
-            command=self.auditar_json_historico,
-        ).pack(side=LEFT, padx=(7, 0))
-
-        acoes_e110 = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_e110.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(acoes_e110, text="Apuracao automatica ICMS (painel)",
-                   command=self.abrir_apuracao_automatica).pack(side=LEFT)
-        ttk.Button(acoes_e110, text="Auditar ICMS entradas (lote)",
-                   command=self.abrir_auditoria_entradas).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_e110, text="E110 sem PVA: revisar 11 campos (lote)",
-                   command=self.revisar_e110_local_lote).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_e110, text="E110 do PVA: revisar 11 campos (lote)",
-                   command=self.revisar_e110_pva_lote).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_e110, text="Informar campo E110 documentado", command=self.confirmar_campo_e110).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_e110, text="Retirar comprovacao E110", command=self.remover_campo_e110).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes_e110, text="Conciliar E110 (transferencia/documentos)",
-            command=self.confirmar_conciliacoes_e110,
-        ).pack(side=LEFT, padx=(7, 0))
-
-        acoes_bloco_e = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_bloco_e.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(acoes_bloco_e, text="Adicionar E111", command=self.adicionar_e111).pack(side=LEFT)
-        ttk.Button(acoes_bloco_e, text="Adicionar E116", command=self.adicionar_e116).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_bloco_e, text="Revisar ajustes E111", command=self.revisar_e111).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_bloco_e, text="Revisar obrigações E116", command=self.revisar_e116).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_bloco_e, text="Excluir último lançamento E", command=self.excluir_ultimo_bloco_e).pack(side=LEFT, padx=(7, 0))
-
-        acoes_difal = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_difal.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(acoes_difal, text="Preencher campo E310 por UF", command=self.preencher_e310_uf).pack(side=LEFT)
-        ttk.Button(acoes_difal, text="Adicionar guia E316 por UF", command=self.adicionar_e316_uf).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_difal, text="Revisar DIFAL/FCP por UF", command=self.revisar_difal_uf).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes_difal, text="Conferir GNRE Excel (lote)",
-            command=self.conferir_gnre_planilha,
-        ).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes_difal, text="Importar E316 revisado (lote)",
-            command=self.importar_e316_gnre_revisada_lote,
-        ).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes_difal, text="Conferir E310 x E316 por UF",
-            command=self.conferir_e310_e316_por_uf,
-        ).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(
-            acoes_difal, text="Importar E310 assistido (lote)",
-            command=self.importar_e310_assistido_lote,
-        ).pack(side=LEFT, padx=(7, 0))
-
-        acoes_aplicabilidade = Frame(painel_avancado, bg=COR_FUNDO)
-        acoes_aplicabilidade.pack(fill=X, padx=12, pady=(1, 2))
-        ttk.Button(acoes_aplicabilidade, text="Revisar G/H/K/1 em conjunto", command=self.revisar_aplicabilidade_lote).pack(side=LEFT)
-        ttk.Button(acoes_aplicabilidade, text="Revisar blocos individualmente", command=self.revisar_aplicabilidade).pack(side=LEFT, padx=(7, 0))
-        ttk.Button(acoes_aplicabilidade, text="Conferir indicadores 1010", command=self.conferir_indicadores_1010).pack(side=LEFT, padx=(7, 0))
-
-
+        grupo_avancado(aba_cte, "Conferencia de CT-e e frete", [
+            ("Classificar credito CT-e", self.classificar_credito_cte, "btn_credito_cte"),
+            ("Custeio frete CT-e", self.confirmar_custeio_frete_cte, "btn_custeio_cte"),
+            ("Datas CT-e do XML (lote)", self.confirmar_datas_cte_lote, "btn_datas_cte_lote"),
+            ("Conciliar datas CT-e com PVA", self.conciliar_datas_cte_pva_lote, None),
+            ("Credito CT-e a conferir (lote)", self.classificar_ctes_credito_lote, "btn_cte_credito_lote"),
+        ])
+        grupo_avancado(aba_cte, "Correcoes C/D documentadas", [
+            ("Corrigir C190/D100/D190", self.corrigir_cde, None),
+            ("CST 000 CT-e (lote)", self.confirmar_cst_d190_lote, None),
+            ("Calcular BC/ICMS D190 (lote)", self.calcular_d190_lote, None),
+            ("Importar D190 do PVA (lote)", self.importar_d190_pva_lote, None),
+            ("Retirar ultima correcao C/D", self.retirar_correcao_cde, None),
+        ])
         ttk.Label(
-            painel_avancado,
-            text="CST e base de CT-e nao significam credito automatico. Confira o direito ao credito.",
-        ).pack(anchor="w", padx=12, pady=(5, 10))
+            aba_cte,
+            text="Conferir o tratamento fiscal: CST e base CT-e nao geram credito automaticamente.",
+        ).pack(anchor="w", padx=16, pady=(8, 2))
+
+        grupo_avancado(aba_icms, "Apuracao do ICMS proprio", [
+            ("Apuracao automatica ICMS (painel)", self.abrir_apuracao_automatica, None),
+            ("Auditar ICMS entradas (lote)", self.abrir_auditoria_entradas, None),
+            ("E110 sem PVA (lote)", self.revisar_e110_local_lote, None),
+            ("E110 do PVA (lote)", self.revisar_e110_pva_lote, None),
+            ("Informar campo E110", self.confirmar_campo_e110, None),
+            ("Retirar comprovacao E110", self.remover_campo_e110, None),
+            ("Conciliar E110 e documentos", self.confirmar_conciliacoes_e110, None),
+        ])
+        grupo_avancado(aba_icms, "Ajustes e obrigacoes (Bloco E)", [
+            ("Adicionar E111", self.adicionar_e111, None),
+            ("Adicionar E116", self.adicionar_e116, None),
+            ("Revisar ajustes E111", self.revisar_e111, None),
+            ("Revisar obrigacoes E116", self.revisar_e116, None),
+            ("Excluir ultimo lancamento E", self.excluir_ultimo_bloco_e, None),
+        ])
+
+        grupo_avancado(aba_difal, "Conferencia em lote (preferencial)", [
+            ("Conferir GNRE Excel", self.conferir_gnre_planilha, None),
+            ("Importar E316 revisado", self.importar_e316_gnre_revisada_lote, None),
+            ("Conferir E310 x E316 por UF", self.conferir_e310_e316_por_uf, None),
+            ("Importar E310 assistido", self.importar_e310_assistido_lote, None),
+        ])
+        grupo_avancado(aba_difal, "Revisao individual (somente excecoes)", [
+            ("Preencher campo E310", self.preencher_e310_uf, None),
+            ("Adicionar guia E316", self.adicionar_e316_uf, None),
+            ("Revisar DIFAL/FCP por UF", self.revisar_difal_uf, None),
+        ])
+
+        grupo_avancado(aba_pva, "Complementos a partir do TXT do PVA", [
+            ("Importar DIFAL revisado", self.importar_difal_pva_lote, None),
+            ("Complemento 0005 do PVA", self.importar_0005_pva, None),
+            ("Cadastro / E116 do PVA", self.importar_cadastro_e116_pva_lote, None),
+            ("Blocos G/H/K/1 do PVA", self.revisar_blocos_pva_lote, None),
+        ])
+        grupo_avancado(aba_pva, "Aplicabilidade dos blocos", [
+            ("Revisar G/H/K/1 em conjunto", self.revisar_aplicabilidade_lote, None),
+            ("Revisar blocos individualmente", self.revisar_aplicabilidade, None),
+            ("Conferir indicadores 1010", self.conferir_indicadores_1010, None),
+        ])
+        ttk.Label(
+            aba_pva,
+            text="TXT do PVA e fonte de comparacao. Nao presumir ajustes nem creditos.",
+        ).pack(anchor="w", padx=16, pady=(8, 2))
 
         Label(
             self, textvariable=self.resumo_var, bg=COR_CARD, fg=COR_TEXTO,
