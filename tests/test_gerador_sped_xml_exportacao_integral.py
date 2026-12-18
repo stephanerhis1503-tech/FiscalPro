@@ -255,3 +255,45 @@ def test_fechamento_reconta_d190_apos_correcoes_documentadas():
     # A correcao nao altera dados originais de XML na previa.
     assert p["transportes_d100"][0]["d190"][0]["CST_ICMS"].startswith("REVISAR")
     assert "1 aplicadas" in formatar_pre_validacao_integral(depois)
+
+def test_pva_rapido_separa_campos_fiscais_de_requisitos_exportacao():
+    from src.sped.gerador_xml_exportacao_integral import (
+        conferir_requisitos_teste_pva, formatar_requisitos_teste_pva,
+    )
+    p = declaracoes(previa())
+    p["confirmacoes_apuracao"] = {
+        "cnpj_empresa": p["cnpj"], "competencia": p["competencia"],
+        "origem": "DECLARADO_PELO_USUARIO", "cod_fin_efd": "0",
+        "origem_cod_fin_efd": "DECLARADO_PELO_USUARIO",
+        "efd_anterior_recepcionada": False,
+    }
+    p["cadastro_preliminar"]["dados_complementares"] = {
+        "nome_fantasia": "EMPRESA TESTE",
+        "cep": "01001000", "logradouro": "RUA TESTE",
+        "numero": "12", "bairro": "CENTRO",
+        "fone": "", "fax": "", "email": "",
+    }
+    original = deepcopy(p)
+    rel = preparar_exportacao_integral(p)
+    diagnostico = conferir_requisitos_teste_pva(p, rel)
+    assert diagnostico["pode_gerar_txt_teste"] is True
+    assert diagnostico["acoes_para_exportar"] == []
+    assert diagnostico["apto_transmitir"] is False
+    assert diagnostico["pendencias_fiscais_nao_bloqueiam_teste"] > 0
+    assert "NAO TRANSMITIR" in formatar_requisitos_teste_pva(diagnostico)
+    assert p == original
+
+
+def test_pva_rapido_aponta_somente_cod_fin_0005_e_estrutura():
+    from src.sped.gerador_xml_exportacao_integral import (
+        conferir_requisitos_teste_pva,
+    )
+    p = previa()
+    inicial = deepcopy(p)
+    resultado = conferir_requisitos_teste_pva(p)
+    assert resultado["pode_gerar_txt_teste"] is False
+    texto = "\n".join(resultado["acoes_para_exportar"])
+    assert "estrutura" in texto.lower() or "Montagem integral" in texto
+    assert "COD_FIN" in texto
+    assert "0005" in texto
+    assert p == inicial
