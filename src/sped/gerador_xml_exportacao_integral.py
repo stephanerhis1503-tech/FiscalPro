@@ -250,6 +250,90 @@ def formatar_pre_validacao_integral(relatorio: Mapping[str, object]) -> str:
 
 
 
+def conferir_requisitos_teste_pva(
+    previa: object, relatorio: Mapping[str, object] | None = None,
+) -> dict[str, object]:
+    """Pre-check rapido para gerar um TXT DE TESTE; nao homologa impostos.
+
+    Diferencia impedimentos de exportacao (0000/0005/estrutura) das
+    pendencias fiscais que o usuario analisara separadamente no PVA.
+    Nao modifica a previa nem presume valores.
+    """
+    dados = _dados(previa)
+    rel = relatorio if relatorio is not None else preparar_exportacao_integral(previa)
+    acoes: list[str] = []
+    if not rel.get("estruturalmente_montado"):
+        motivos = rel.get("motivos_estrutura") or []
+        acoes.append(
+            "Montagem integral ainda incompleta: "
+            + ("; ".join(str(x) for x in motivos[:3])
+               if motivos else "conferir blocos auxiliares G/H/K/1 e estrutura.")
+        )
+    try:
+        cod_fin = obter_cod_fin_efd_confirmado(
+            dados.get("confirmacoes_apuracao"),
+            cnpj=str(dados.get("cnpj") or ""),
+            competencia=str(dados.get("competencia") or ""),
+        )
+    except ValueError as exc:
+        acoes.append(f"0000.COD_FIN invalido: {exc}")
+    else:
+        if cod_fin not in ("0", "1"):
+            acoes.append(
+                "Confirmar finalidade 0000 do periodo (original ou substituto), "
+                "somente conforme a situacao real perante a SEFAZ."
+            )
+    # Mesma verificacao de cadastro exigida na gravacao do TXT, sem
+    # aceitar 0005 de outro periodo nem inventar dados faltantes.
+    from src.sped.gerador_xml_0005_pva import validar_0005_complementar
+    cadastro = dados.get("cadastro_preliminar") or {}
+    complementares = cadastro.get("dados_complementares") or {}
+    try:
+        faltantes_0005 = validar_0005_complementar(complementares)
+    except (TypeError, ValueError) as exc:
+        acoes.append(f"0005: dados complementares invalidos ({exc}).")
+    else:
+        if faltantes_0005:
+            acoes.append(
+                "Revisar o 0005 (cadastro complementar): "
+                + ", ".join(str(x) for x in faltantes_0005[:8])
+                + "."
+            )
+    return {
+        "pode_gerar_txt_teste": not acoes,
+        "acoes_para_exportar": acoes,
+        "correcoes_cde_aplicadas": int(rel.get("correcoes_cde_aplicadas") or 0),
+        "correcoes_cde_bloqueadas": int(rel.get("correcoes_cde_bloqueadas") or 0),
+        "pendencias_fiscais_nao_bloqueiam_teste": int(rel.get("total_pendencias") or 0),
+        "apto_transmitir": False,
+    }
+
+
+def formatar_requisitos_teste_pva(resumo: Mapping[str, object]) -> str:
+    linhas = [
+        "FISCALPRO - PREPARACAO PARA TESTE NO PVA (NAO TRANSMITIR)",
+        f"Correcoes C/D reaproveitadas: {resumo['correcoes_cde_aplicadas']} "
+        f"aplicadas / {resumo['correcoes_cde_bloqueadas']} bloqueadas.",
+        f"Apontamentos tributarios para conferencia posterior: "
+        f"{resumo['pendencias_fiscais_nao_bloqueiam_teste']}.",
+    ]
+    if resumo["acoes_para_exportar"]:
+        linhas.extend((
+            "",
+            "ANTES DE GERAR O TXT DE TESTE, RESOLVER APENAS:",
+            *(f"{i}. {acao}" for i, acao in
+              enumerate(resumo["acoes_para_exportar"], 1)),
+        ))
+    else:
+        linhas.append("Estrutura, COD_FIN e 0005 preparados para exportacao de teste.")
+    linhas.extend((
+        "",
+        "Os apontamentos fiscais nao foram apagados nem homologados.",
+        "Arquivo exclusivamente para diagnostico PVA. NAO ASSINAR/NÃO TRANSMITIR.",
+    ))
+    return "\n".join(linhas)
+
+
 def salvar_txt_teste_pva(previa: object, destino: str | Path) -> tuple[Path, Path]:
     """Exporta SOMENTE a estrutura candidata para testar importacao no PVA.
 
