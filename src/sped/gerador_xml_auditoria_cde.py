@@ -215,12 +215,26 @@ def auditar_registros_cde(previa: Mapping[str, object]) -> dict[str, object]:
             anotar("D100", "REGISTRO_INVALIDO", "", "", "D100 nao e objeto.")
             continue
         chave = str(d100.get("CHV_CTE") or doc.get("chave") or "")
-        necessario(d100, ("IND_OPER", "IND_EMIT", "COD_PART", "COD_MOD",
-                           "COD_SIT", "NUM_DOC", "CHV_CTE", "DT_DOC",
-                           "TP_CTE", "COD_MUN_ORIG", "COD_MUN_DEST"),
-                   "D100", chave)
+        cancelado = d100.get("COD_SIT") in {"02", "03"}
+        campos_identificacao = (
+            ("IND_OPER", "IND_EMIT", "COD_MOD", "COD_SIT", "SER", "NUM_DOC", "CHV_CTE")
+            if cancelado else
+            ("IND_OPER", "IND_EMIT", "COD_PART", "COD_MOD", "COD_SIT", "NUM_DOC",
+             "CHV_CTE", "DT_DOC", "TP_CTE", "COD_MUN_ORIG", "COD_MUN_DEST")
+        )
+        necessario(d100, campos_identificacao, "D100", chave)
         if not _ausente(d100.get("CHV_CTE")) and not _CHAVE.fullmatch(str(d100["CHV_CTE"])):
             anotar("D100", "CHAVE_INVALIDA", chave, "CHV_CTE", "Chave CT-e nao possui 44 digitos.")
+        if cancelado:
+            permitidos = set(campos_identificacao) | {"REG", "SUB"}
+            for campo, valor in d100.items():
+                if campo not in permitidos and valor not in (None, ""):
+                    anotar("D100", "CANCELADO_COM_CAMPO_INFORMADO", chave, campo,
+                           "D100 cancelado exige campos nao identificadores vazios.")
+            if doc.get("d190") != []:
+                anotar("D100", "CANCELADO_COM_FILHOS", chave, "COD_SIT",
+                       "CT-e cancelado nao deve gerar D190.")
+            continue
         if not _ausente(d100.get("DT_DOC")) and not _data_valida(d100["DT_DOC"]):
             anotar("D100", "DATA_INVALIDA", chave, "DT_DOC", "DT_DOC deve ser data real DDMMAAAA.")
         participante = str(d100.get("COD_PART") or "")
@@ -370,3 +384,4 @@ def formatar_auditoria_cde(relatorio: Mapping[str, object]) -> str:
         linhas.append("Sem achados nesta auditoria parcial; nao equivale a validacao do PVA.")
     linhas.append("Rever documentos, regras fiscais e apuracoes no PVA antes de transmitir.")
     return "\n".join(linhas)
+

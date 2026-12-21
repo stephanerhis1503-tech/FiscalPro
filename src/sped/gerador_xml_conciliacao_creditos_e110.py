@@ -91,6 +91,7 @@ def auditar_origens_credito_e110(preview: object) -> dict[str, object]:
     soma_d190_potencial = Decimal("0.00")
     quantidade_cte = 0
     sem_credito = 0
+    cancelados = []
     situacoes: Counter[str] = Counter()
     alertas: list[dict[str, str]] = []
     valor_alertas = Decimal("0.00")
@@ -103,8 +104,21 @@ def auditar_origens_credito_e110(preview: object) -> dict[str, object]:
         quantidade_cte += 1
         triagem = por_chave[chave]
         situacao = str(triagem.get("situacao") or "")
-        situacoes[situacao] += 1
         grupos = transporte.get("d190") or []
+        if (transporte.get("d100") or {}).get("COD_SIT") in {"02", "03"}:
+            if grupos:
+                raise ValueError(f"CT-e {chave[-12:]} cancelado possui D190 indevido")
+            situacoes["CANCELADO_DOCUMENTADO"] += 1
+            cancelados.append({
+                "chave": chave,
+                "numero": str((transporte.get("d100") or {}).get("NUM_DOC") or ""),
+                "icms_xml": str(transporte.get("icms_destacado_xml") or ""),
+                "referencia": str((transporte.get("cancelamento_cte_aplicado") or {}).get("referencia") or ""),
+            })
+            # Ausencia de D190 e exigida para o cancelado. Seu destaque
+            # original continua auditavel, sem compor soma nem potencial.
+            continue
+        situacoes[situacao] += 1
         if not grupos:
             raise ValueError(f"CT-e {chave[-12:]} sem D190")
         icms_d190 = sum((
@@ -139,6 +153,8 @@ def auditar_origens_credito_e110(preview: object) -> dict[str, object]:
         "correcoes_bloqueadas": correcoes["quantidade_bloqueadas"],
         "quantidade_cte": quantidade_cte,
         "cte_sem_credito": sem_credito,
+        "cte_cancelados": len(cancelados),
+        "ctes_cancelados_documentados": cancelados,
         "situacoes_cte": dict(situacoes),
         "icms_c190_entradas": f"{icms_entradas:.2f}",
         "entradas_por_cfop": {k: f"{v:.2f}" for k, v in sorted(entradas_por_cfop.items())},
@@ -182,7 +198,8 @@ def formatar_auditoria_origens_credito_e110(dados: Mapping[str, object]) -> str:
         "6) Soma documental C190 entradas + potencial CT-e: "
         f"R$ {_fmt(Decimal(dados['total_potencial_entradas_mais_cte']))}",
         f"CT-e analisados: {dados['quantidade_cte']}; "
-        f"declarados SEM_CREDITO: {dados['cte_sem_credito']}",
+        f"declarados SEM_CREDITO: {dados['cte_sem_credito']}; "
+        f"cancelados documentados: {dados.get('cte_cancelados', 0)}",
         "",
         "CT-e com ICMS em D190 mas fora da triagem POTENCIAL_CONDICIONADO:",
     ))
@@ -196,11 +213,20 @@ def formatar_auditoria_origens_credito_e110(dados: Mapping[str, object]) -> str:
             )
     else:
         linhas.append("  Nenhum CT-e desse grupo possui VL_ICMS positivo em D190.")
+    if dados.get("ctes_cancelados_documentados"):
+        linhas.extend(("", "CT-e cancelados documentados, sem valores no D100 e sem D190:"))
+        for item in dados["ctes_cancelados_documentados"]:
+            linhas.append(
+                f"  CT-e {item['numero']} | ICMS original XML R$ {item['icms_xml']} | "
+                f"chave {item['chave']} | {item['referencia']}"
+            )
     linhas.extend((
         "",
         "Lancar credito exige exame fiscal do tomador, operacao, custos e "
         "cancelamentos. O PVA conferir somas nao comprova direito ao credito.",
-        "Nenhum campo E110, D190, XML ou status de CT-e foi modificado.",
+        "Esta consulta nao altera a sessao. Correcoes e cancelamentos ja "
+        "documentados foram considerados somente em copia; E110 e XML preservados.",
         "NAO ASSINAR OU TRANSMITIR a EFD parcial.",
     ))
     return "\n".join(linhas)
+

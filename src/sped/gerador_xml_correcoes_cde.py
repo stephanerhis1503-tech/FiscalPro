@@ -406,11 +406,17 @@ def aplicar_correcoes_cde(
             "chave": chave, "registro": registro, "campo": campo,
             "valor_corrigido": item["valor_corrigido"],
         })
+    # O cancelamento comprovado atua depois das ancoras e correcoes. Assim,
+    # mantem o historico C/D e nao converte cancelamento em CST sem credito.
+    from src.sped.gerador_xml_cancelamento_cte import aplicar_cancelamentos_cte
+    copia, cancelamentos = aplicar_cancelamentos_cte(copia)
     return copia, {
         "tipo": "CORRECOES_CDE_PRELIMINARES_NAO_TRANSMITIR",
         "total_declaradas": len(itens),
         "quantidade_aplicadas": len(aplicadas),
         "quantidade_bloqueadas": len(bloqueadas),
         "aplicadas": aplicadas, "bloqueadas": bloqueadas,
+        "cancelamentos_cte": cancelamentos,
         "apto_pva": False, "apto_transmitir": False,
     }
+

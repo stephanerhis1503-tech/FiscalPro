@@ -11,6 +11,7 @@ import re
 
 from src.sped.gerador_xml_apuracao import ConferenciaICMS
 from src.sped.gerador_xml_previa import PreviaSpedXML
+from src.sped.gerador_xml_cancelamento_cte import aplicar_cancelamentos_cte
 
 
 @dataclass(frozen=True)
@@ -185,7 +186,17 @@ def diagnosticar_pre_fechamento(
                 "Conferir ficha tributaria e cadastro de estoque.")
     d.blocos_conferidos["C"] = "PREVIA_NAO_VALIDADA"
 
+    cancelados_cte: set[str] = set()
+    if getattr(previa, "cancelamentos_cte_documentados", {}):
+        _, cancelamentos = aplicar_cancelamentos_cte({
+            "cnpj": previa.cnpj, "competencia": previa.competencia,
+            "transportes_d100": [asdict(doc) for doc in previa.transportes_d100],
+            "cancelamentos_cte_documentados": previa.cancelamentos_cte_documentados,
+        })
+        cancelados_cte = {item["chave"] for item in cancelamentos["aplicadas"]}
     for doc in previa.transportes_d100:
+        if doc.chave in cancelados_cte:
+            continue
         if not doc.d100.get("DT_A_P"):
             incluir("CTE_SEM_DATA", "D100",
                     "Data de aquisicao/prestacao do CT-e nao confirmada",
@@ -237,3 +248,4 @@ def diagnosticar_pre_fechamento(
     incluir("PVA_PENDENTE", "Geral", "Arquivo completo nao gerado nem validado no PVA",
             "Liberar somente apos gerar a EFD integral e corrigir erros de validacao.")
     return d
+

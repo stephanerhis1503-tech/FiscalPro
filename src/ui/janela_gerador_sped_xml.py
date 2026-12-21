@@ -6,6 +6,7 @@ Integracao independente do SPED Inteligente para evitar regressao.
 from __future__ import annotations
 
 from datetime import datetime
+from copy import deepcopy
 import json
 import hashlib
 from pathlib import Path
@@ -76,6 +77,7 @@ from src.sped.gerador_xml_consolidacao_cde import consolidar_auditoria_com_corre
 from src.sped.gerador_xml_triagem_pendencias import formatar_triagem_prioritaria_efd
 from src.sped.gerador_xml_correcoes_cde import (CAMPOS_CORRIGIVEIS, criar_correcao_cde, criar_correcoes_cst_d190_lote, criar_correcoes_calculo_d190_lote, aplicar_correcoes_cde, validar_correcoes_cde)
 from src.sped.gerador_xml_d190_sem_credito_lote import preparar_correcao_d190_sem_credito_lote
+from src.sped.gerador_xml_cancelamento_cte import importar_cancelamento_cte_documentado
 from src.sped.gerador_xml_txt_rascunho import _dados
 from src.sped.gerador_xml_catalogo import (
     codigos_revenda_transferencia, aplicar_tipos_item_confirmados,
@@ -124,6 +126,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         self.difal_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self.aplicabilidade_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self.correcoes_cde_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
+        self.cancelamentos_cte_por_periodo: dict[tuple[str, str], dict[str, object]] = {}
         self._criar_interface()
         self._ultimo_progresso_hash: str | None = None
         self._restaurando_progresso = False
@@ -294,6 +297,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             ("Datas CT-e do XML (lote)", self.confirmar_datas_cte_lote, "btn_datas_cte_lote"),
             ("Conciliar datas CT-e com PVA", self.conciliar_datas_cte_pva_lote, None),
             ("Credito CT-e a conferir (lote)", self.classificar_ctes_credito_lote, "btn_cte_credito_lote"),
+            ("Importar cancelamento CT-e", self.importar_cancelamento_cte, None),
         ])
         grupo_avancado(aba_cte, "Correcoes C/D documentadas", [
             ("Corrigir C190/D100/D190", self.corrigir_cde, None),
@@ -2429,27 +2433,34 @@ class JanelaGeradorSPEDXML(Toplevel):
         except ValueError as exc:
             messagebox.showerror("Exclusao invalida", str(exc), parent=self)
 
-    def gerar_previa(self) -> None:
+    def gerar_previa(self) -> bool:
         if not self.fontes:
             messagebox.showwarning("XMLs nao selecionados", "Adicione XMLs, ZIPs ou pastas.", parent=self)
-            return
+            return False
         if not self.uf_var.get():
             messagebox.showwarning("UF obrigatoria", "Selecione a UF do estabelecimento.", parent=self)
-            return
+            return False
         self.status_var.set("Conferindo documentos, chaves e valores...")
         self.update_idletasks()
         try:
+            chave_periodo = (
+                "".join(c for c in self.cnpj_var.get() if c.isdigit()),
+                self.competencia_var.get().strip(),
+            )
             resultado = montar_previa_sped_xml(
                 self.fontes, self.cnpj_var.get(), self.competencia_var.get(),
                 self.uf_var.get(), self.datas_entrada,
                 self.classificacoes_credito_cte,
                 self.custeio_frete_cte_declarado,
+                cancelamentos_cte_documentados=self.cancelamentos_cte_por_periodo.get(
+                    chave_periodo, {},
+                ),
             )
         except (ValueError, OSError) as exc:
             self._invalidar_previa()
             self.status_var.set("Erro na conferencia.")
             messagebox.showerror("Nao foi possivel gerar a previa", str(exc), parent=self)
-            return
+            return False
         self.previa = resultado
         self._aplicar_confirmacoes_na_previa()
         if self.planilha_fretes_ml:
@@ -2487,7 +2498,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         except ValueError as exc:
             self._invalidar_previa()
             messagebox.showerror("Classificacao de produtos invalida", str(exc), parent=self)
-            return
+            return False
         self.btn_descricao_unid.configure(
             state="normal" if any(u.get("UNID") == "UNID" for u in resultado.unidades_0190)
             else "disabled"
@@ -2512,6 +2523,12 @@ class JanelaGeradorSPEDXML(Toplevel):
         cde_corrigida, status_cde = aplicar_correcoes_cde(
             _dados(resultado), resultado.correcoes_cde_documentadas,
         )
+        ctes_cancelados = {
+            cte["chave"]: cte
+            for cte in cde_corrigida.get("transportes_d100") or []
+            if (cte.get("d100") or {}).get("COD_SIT") == "02"
+        }
+        total_d190_exigidos = len(resultado.transportes_d100) - len(ctes_cancelados)
         campos_d190 = ("CST_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC")
         d190_conferidos = sum(
             bool(cte.get("d190"))
@@ -2527,7 +2544,9 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"Correcoes C/D aplicadas: {status_cde['quantidade_aplicadas']} | "
             f"Bloqueadas: {status_cde['quantidade_bloqueadas']}\n"
             f"CT-e com campos D190 criticos informados: {d190_conferidos}/"
-            f"{len(resultado.transportes_d100)}\n"
+            f"{total_d190_exigidos}\n"
+            f"CT-e com cancelamento documentado: {len(ctes_cancelados)} "
+            "(D100 cancelado, sem valores e sem D190).\n"
             "O resumo de trajetos abaixo reflete a ORIGEM XML antes das "
             "correcoes; nao repetir ajustes documentados. "
             "Credito E110 permanece pendente de conferencia.\n"
@@ -2552,7 +2571,9 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self.btn_cte_credito_lote.configure(
             state="normal" if sugerir_ctes_credito_a_conferir(
-                resultado.inventario.documentos, self.classificacoes_credito_cte,
+                [doc for doc in resultado.inventario.documentos
+                 if doc.chave not in ctes_cancelados],
+                self.classificacoes_credito_cte,
             ) else "disabled"
         )
         self._linhas_documentos = []
@@ -2565,10 +2586,17 @@ class JanelaGeradorSPEDXML(Toplevel):
                 transporte = next((t for t in resultado.transportes_d100 if t.chave == doc.chave), None)
                 if transporte is not None and transporte.d190:
                     cfops = transporte.d190[0]["CFOP"] + " (sugerido)"
+            situacao_exibida = doc.situacao
+            valor_exibido = doc.valor
+            if doc.chave in ctes_cancelados:
+                # A linha representa a memoria fiscal; o inventario/XML
+                # permanece disponivel para auditoria sem ser alterado.
+                situacao_exibida = "CANCELADO DOCUMENTADO"
+                cfops, dt_es, valor_exibido = "-", "-", "-"
             self._linhas_documentos.append((
                 doc.chave, doc.modelo, (
                     doc.direcao, doc.numero, emissao, dt_es, cfops,
-                    doc.valor, doc.situacao, doc.chave,
+                    valor_exibido, situacao_exibida, doc.chave,
                 ),
             ))
         self._aplicar_filtro_documentos()
@@ -2582,7 +2610,9 @@ class JanelaGeradorSPEDXML(Toplevel):
                 resumo.get("documentos_saida", 0),
                 resumo.get("valor_saidas_xml", "0.00"),
                 registros.get("C100", 0), registros.get("C170", 0), registros.get("C190", 0),
-                registros.get("D100", 0), registros.get("D190", 0),
+                len(cde_corrigida.get("transportes_d100") or []),
+                sum(len(cte.get("d190") or [])
+                    for cte in cde_corrigida.get("transportes_d100") or []),
             )
         )
         pend = resultado.pendencias
@@ -2680,6 +2710,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             "TXT desabilitado ate validacao integral."
         )
         self._atualizar_botao_data()
+        return True
 
     def _limpar_filtro_documentos(self) -> None:
         """Restaura a lista completa, sem modificar a sessao fiscal."""
@@ -2719,7 +2750,11 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         chave = self.tabela.selection()[0]
         doc = next((item for item in self.previa.inventario.documentos if item.chave == chave), None)
-        entrada = doc is not None and doc.direcao == "ENTRADA"
+        cancelado = chave in {
+            item["chave"]
+            for item in self.previa.cancelamentos_cte_documentados.get("itens", [])
+        }
+        entrada = doc is not None and doc.direcao == "ENTRADA" and not cancelado
         transferencia = (
             entrada and doc.modelo == "55"
             and doc.cfop_entrada_sugerido == "2152"
@@ -2885,8 +2920,13 @@ class JanelaGeradorSPEDXML(Toplevel):
         """Marca CT-e nao classificados para revisao, sem apropriar credito."""
         if self.previa is None:
             return
+        cancelados = {
+            item["chave"]
+            for item in self.previa.cancelamentos_cte_documentados.get("itens", [])
+        }
         propostas = sugerir_ctes_credito_a_conferir(
-            self.previa.inventario.documentos, self.classificacoes_credito_cte,
+            [doc for doc in self.previa.inventario.documentos if doc.chave not in cancelados],
+            self.classificacoes_credito_cte,
         )
         if not propostas:
             messagebox.showinfo(
@@ -4019,6 +4059,106 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.tabela.exists(chave):
             self.tabela.selection_set(chave)
 
+    def importar_cancelamento_cte(self) -> None:
+        """Mescla uma evidencia de cancelamento, preservando a sessao fiscal."""
+        if self.previa is None or not self.fontes:
+            messagebox.showwarning(
+                "Previa necessaria",
+                "Retome a sessao e gere a previa dos XMLs antes de importar o cancelamento.",
+                parent=self,
+            )
+            return
+        chave_periodo = (self.previa.cnpj, self.previa.competencia)
+        if chave_periodo != (
+            "".join(c for c in self.cnpj_var.get() if c.isdigit()),
+            self.competencia_var.get().strip(),
+        ):
+            messagebox.showwarning(
+                "Estabelecimento ou periodo alterado",
+                "Gere novamente a previa antes de importar o cancelamento.", parent=self,
+            )
+            return
+        nome = filedialog.askopenfilename(
+            parent=self, title="Importar cancelamento CT-e documentado",
+            filetypes=[("Cancelamento CT-e documentado", "*.json")],
+        )
+        if not nome:
+            return
+        try:
+            origem = _dados(self.previa)
+            novos = importar_cancelamento_cte_documentado(origem, nome)
+            anteriores = origem.get("cancelamentos_cte_documentados") or {}
+            if novos == anteriores:
+                messagebox.showinfo(
+                    "Cancelamento ja registrado",
+                    "Esta evidencia de cancelamento ja esta registrada na sessao atual.",
+                    parent=self,
+                )
+                return
+            # A importacao valida empresa, periodo, chave e contexto na previa
+            # atual antes de tocar em qualquer declaracao da sessao.
+            candidata = {**origem, "cancelamentos_cte_documentados": novos}
+            _, diagnostico = aplicar_correcoes_cde(
+                candidata, candidata.get("correcoes_cde_documentadas"),
+            )
+            if diagnostico["quantidade_bloqueadas"]:
+                raise ValueError(
+                    "Existem correcoes C/D bloqueadas. Revise a auditoria antes "
+                    "de importar o cancelamento; as declaracoes atuais foram preservadas."
+                )
+            chaves_anteriores = {item["chave"] for item in anteriores.get("itens", [])}
+            incluidos = [
+                item for item in diagnostico["cancelamentos_cte"]["aplicadas"]
+                if item["chave"] not in chaves_anteriores
+            ]
+            if not incluidos:
+                raise ValueError("A importacao nao identificou um novo cancelamento aplicavel")
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            messagebox.showerror("Cancelamento nao importado", str(exc), parent=self)
+            return
+
+        estado_anterior = deepcopy(self.cancelamentos_cte_por_periodo.get(chave_periodo))
+        previa_anterior = self.previa
+        self.cancelamentos_cte_por_periodo[chave_periodo] = deepcopy(novos)
+        try:
+            if not self.gerar_previa():
+                raise ValueError("Nao foi possivel atualizar a previa com o cancelamento")
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            if estado_anterior is None:
+                self.cancelamentos_cte_por_periodo.pop(chave_periodo, None)
+            else:
+                self.cancelamentos_cte_por_periodo[chave_periodo] = estado_anterior
+            self.previa = previa_anterior
+            messagebox.showerror(
+                "Cancelamento nao aplicado",
+                str(exc) + "\nAs declaracoes anteriores foram preservadas. Gere a previa novamente.",
+                parent=self,
+            )
+            return
+        try:
+            self._salvar_progresso_atual()
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            self.status_var.set("Cancelamento registrado nesta sessao; backup pendente.")
+            messagebox.showwarning(
+                "Backup do cancelamento pendente",
+                "O cancelamento foi registrado nesta sessao, mas o backup falhou.\n"
+                "Use Salvar previa JSON antes de fechar.\n\n" + str(exc), parent=self,
+            )
+            return
+        numeros = ", ".join(item["numero"] for item in incluidos)
+        self.status_var.set(
+            f"Cancelamento documentado registrado: CT-e {numeros}. Progresso salvo."
+        )
+        messagebox.showinfo(
+            "Cancelamento CT-e importado",
+            f"CT-e: {numeros}\n"
+            "D100 registrado como cancelado, sem valores monetarios e sem D190.\n"
+            f"Correcoes C/D preservadas: {diagnostico['total_declaradas']}.\n"
+            "Progresso salvo. XMLs e valores declarados no E110 foram preservados.\n\n"
+            "Confira os totais atualizados em ICMS / E110 / E116.",
+            parent=self,
+        )
+
     def classificar_credito_cte(self) -> None:
         """Registro da decisao do usuario, sem assumir credito fiscal."""
         if self.previa is None or not self.tabela.selection():
@@ -4137,6 +4277,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             "confirmacoes_aplicabilidade": self.aplicabilidade_por_periodo.get(chave, {}),
             "confirmacoes_difal_por_uf": self.difal_por_periodo.get(chave, {}),
             "correcoes_cde_documentadas": self.correcoes_cde_por_periodo.get(chave, {}),
+            "cancelamentos_cte_documentados": self.cancelamentos_cte_por_periodo.get(chave, {}),
             "datas_entrada": self.datas_entrada,
             "classificacoes_credito_cte": self.classificacoes_credito_cte,
             "custeio_frete_cte_declarado": self.custeio_frete_cte_declarado,
@@ -4201,6 +4342,10 @@ class JanelaGeradorSPEDXML(Toplevel):
             self.difal_por_periodo[chave_periodo] = dict(estado.confirmacoes_difal_por_uf)
         if estado.correcoes_cde_documentadas.get("itens"):
             self.correcoes_cde_por_periodo[chave_periodo] = dict(estado.correcoes_cde_documentadas)
+        cancelamentos = getattr(estado, "cancelamentos_cte_documentados", {})
+        # A retomada deve respeitar inclusive um snapshot sem cancelamentos.
+        # Nao herdar silenciosamente evidencias de outra sessao da janela.
+        self.cancelamentos_cte_por_periodo[chave_periodo] = deepcopy(cancelamentos)
         self.datas_entrada.update(estado.datas_entrada)
         self.classificacoes_credito_cte.update(estado.classificacoes_credito_cte)
         self.custeio_frete_cte_declarado.update(estado.custeio_frete_cte_declarado)
@@ -4497,3 +4642,4 @@ class JanelaGeradorSPEDXML(Toplevel):
             f"Arquivo salvo em:\n{salvo}\n\nNAO e um SPED TXT para o PVA.",
             parent=self,
         )
+

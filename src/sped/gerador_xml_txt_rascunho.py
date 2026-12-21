@@ -18,6 +18,7 @@ from src.sped.gerador_xml_estrutura_efd import diagnosticar_estrutura_efd
 from src.sped.gerador_xml_blocos_estrutura import montar_blocos_auxiliares_candidatos
 from src.sped.gerador_xml_e111_e116 import preparar_e111_e116
 from src.sped.gerador_xml_apuracao import obter_cod_fin_efd_confirmado
+from src.sped.gerador_xml_cancelamento_cte import aplicar_cancelamentos_cte
 from src.sped.gerador_xml_bloco_e import (
     CAMPOS_E110_SAIDA, montar_memoria_e110_rascunho,
 )
@@ -96,6 +97,9 @@ def _dados(preview) -> Mapping[str, object]:
         "produtos_0200": preview.produtos_0200,
         "documentos": [asdict(x) for x in preview.documentos],
         "transportes_d100": [asdict(x) for x in preview.transportes_d100],
+        "triagem_creditos_cte": getattr(preview, "triagem_creditos_cte", []),
+        "resumo_creditos_cte": getattr(preview, "resumo_creditos_cte", {}),
+        "cancelamentos_cte_documentados": getattr(preview, "cancelamentos_cte_documentados", {}),
         # O resumo e a conciliacao C/D tambem alimentam a triagem. Nao
         # descartar estes campos ao converter uma PreviaSpedXML em dicionario:
         # isso fazia o relatorio mostrar 0 NF-e/CT-e pendentes indevidamente.
@@ -175,6 +179,8 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
     do tomador; a ausencia e um bloqueio, nunca autorizacao para supor 0.
     """
     p = _dados(preview)
+    if p.get("cancelamentos_cte_documentados"):
+        p, _ = aplicar_cancelamentos_cte(p)
     documentos = p.get("documentos") or []
     transportes = p.get("transportes_d100") or []
     faltantes: dict[str, int] = {}
@@ -225,6 +231,8 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
         if not isinstance(transporte, Mapping):
             continue
         d100 = transporte.get("d100") or {}
+        if d100.get("COD_SIT") in {"02", "03"}:
+            continue
         valor = d100.get("IND_FRT")
         if valor is None or not str(valor).strip() or str(valor).startswith("REVISAR"):
             nome = "D100.IND_FRT"
@@ -250,6 +258,8 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
         if not isinstance(transporte, Mapping):
             raise ValueError("CT-e malformado na previa")
         d100 = transporte.get("d100") or {}
+        if d100.get("COD_SIT") in {"02", "03"}:
+            continue
         for chave in ("TP_CTE", "COD_MUN_ORIG", "COD_MUN_DEST"):
             if not str(d100.get(chave) or "").strip():
                 nome = f"D100.{chave}"
@@ -297,6 +307,8 @@ def diagnosticar_campos_txt_rascunho(preview) -> dict[str, object]:
 def montar_rascunho_txt(preview) -> str:
     """Gera TXT de auditoria 0000/0,C,D: impossivel confundir com EFD assinavel."""
     p = _dados(preview)
+    if p.get("cancelamentos_cte_documentados"):
+        p, _ = aplicar_cancelamentos_cte(p)
     if p.get("tipo") != "PREVIA_NAO_TRANSMITIR" or p.get("apto_gerar_txt") is not False:
         raise ValueError("Somente previa preliminar e explicitamente nao transmissivel")
     cnpj = str(p.get("cnpj", ""))
@@ -589,3 +601,4 @@ def salvar_rascunho_txt(preview, destino: str | Path) -> Path:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     caminho.write_bytes(texto.encode("utf-8"))
     return caminho
+

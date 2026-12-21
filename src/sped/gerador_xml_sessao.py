@@ -6,7 +6,7 @@ Nao modifica EFD, TXT, credenciais, banco de dados ou os proprios XMLs.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 import json
@@ -21,6 +21,7 @@ from src.sped.gerador_xml_aplicabilidade_blocos import analisar_aplicabilidade_b
 from src.sped.gerador_xml_e300_e310_e316 import preparar_e300_e310_e316
 from src.sped.gerador_xml_correcoes_cde import validar_correcoes_cde
 from src.sped.gerador_xml_reaproveitar_0200 import validar_reaproveitamento_0200
+from src.sped.gerador_xml_cancelamento_cte import validar_cancelamentos_cte
 
 
 @dataclass
@@ -42,6 +43,7 @@ class EstadoTesteXML:
     confirmacoes: ConfirmacoesICMSXML
     cadastro: CadastroEFDPreliminar | None
     formato_origem: str
+    cancelamentos_cte_documentados: dict[str, object] = field(default_factory=dict)
 
 
 def _data_do_sped(texto: str) -> str:
@@ -156,6 +158,10 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
     correcoes_cde_documentadas = validar_correcoes_cde(
         cnpj=cnpj, competencia=competencia,
         declaracoes=payload.get("correcoes_cde_documentadas"),
+    )
+    cancelamentos_cte_documentados = validar_cancelamentos_cte(
+        cnpj=cnpj, competencia=competencia,
+        declaracoes=payload.get("cancelamentos_cte_documentados"),
     )
 
     classificacoes_credito_cte: dict[str, str] = {}
@@ -279,4 +285,6 @@ def carregar_estado_teste(arquivo: str | Path) -> EstadoTesteXML:
         correcoes_cde_documentadas=correcoes_cde_documentadas,
         confirmacoes=confirmacoes, cadastro=cadastro,
         formato_origem=str(tipo),
+        cancelamentos_cte_documentados=cancelamentos_cte_documentados,
     )
+

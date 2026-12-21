@@ -22,6 +22,9 @@ from src.sped.gerador_xml_cte import PreviaCTe, criar_previa_cte, conciliar_ctes
 from src.sped.gerador_xml_credito_cte import analisar_credito_cte, resumir_creditos_cte
 from src.sped.gerador_xml_difal import triar_difal_nfe, resumir_difal_nfe
 from src.sped.gerador_xml_frete_ml import extrair_ids_envio_nfe
+from src.sped.gerador_xml_cancelamento_cte import (
+    validar_cancelamentos_cte, aplicar_cancelamentos_cte,
+)
 
 CENTAVO = Decimal("0.01")
 
@@ -212,6 +215,7 @@ class PreviaSpedXML:
     confirmacoes_difal_por_uf: dict[str, object] = field(default_factory=dict)
     confirmacoes_aplicabilidade: dict[str, object] = field(default_factory=dict)
     correcoes_cde_documentadas: dict[str, object] = field(default_factory=dict)
+    cancelamentos_cte_documentados: dict[str, object] = field(default_factory=dict)
     diagnostico_fechamento: dict[str, object] = field(default_factory=dict)
     cadastro_preliminar: dict[str, object] = field(default_factory=dict)
 
@@ -256,6 +260,7 @@ class PreviaSpedXML:
                 "confirmacoes_difal_por_uf": self.confirmacoes_difal_por_uf,
                 "confirmacoes_aplicabilidade": self.confirmacoes_aplicabilidade,
                 "correcoes_cde_documentadas": self.correcoes_cde_documentadas,
+                "cancelamentos_cte_documentados": self.cancelamentos_cte_documentados,
                 "diagnostico_fechamento": self.diagnostico_fechamento,
                 "cadastro_preliminar": self.cadastro_preliminar,
             }, indent=2, ensure_ascii=False), encoding="utf-8",
@@ -271,6 +276,7 @@ def montar_previa_sped_xml(
     datas_entrada_confirmadas: Mapping[str, str] | None = None,
     creditos_cte_classificados: Mapping[str, str] | None = None,
     custeio_frete_cte_declarado: Mapping[str, str] | None = None,
+    cancelamentos_cte_documentados: Mapping[str, object] | None = None,
 ) -> PreviaSpedXML:
     """Monta memoria preliminar C100/C170/C190 e cadastros para conferencia.
 
@@ -285,6 +291,10 @@ def montar_previa_sped_xml(
     previa = PreviaSpedXML(
         inventario.cnpj_empresa, competencia, inventario.uf_estabelecimento,
         inventario, pendencias=list(inventario.pendencias),
+    )
+    previa.cancelamentos_cte_documentados = validar_cancelamentos_cte(
+        cnpj=previa.cnpj, competencia=previa.competencia,
+        declaracoes=cancelamentos_cte_documentados,
     )
     participantes: dict[str, dict[str, str]] = {}
     unidades: dict[str, dict[str, str]] = {}
@@ -602,6 +612,26 @@ def montar_previa_sped_xml(
         )
         for cte in previa.transportes_d100 if cte.chave in documentos_cte
     ]
+    if previa.cancelamentos_cte_documentados["itens"]:
+        # Valida identidade e ancoras contra os XMLs atuais. A previa bruta
+        # permanece intacta para preservar as correcoes C/D ja documentadas.
+        _, cancelamentos = aplicar_cancelamentos_cte({
+            "cnpj": previa.cnpj, "competencia": previa.competencia,
+            "transportes_d100": [asdict(cte) for cte in previa.transportes_d100],
+            "cancelamentos_cte_documentados": previa.cancelamentos_cte_documentados,
+        })
+        por_chave_cancelada = {item["chave"]: item for item in cancelamentos["aplicadas"]}
+        for analise in analises_credito:
+            evidencia = por_chave_cancelada.get(analise.chave)
+            if evidencia:
+                analise.situacao = "CANCELADO_DOCUMENTADO"
+                analise.credito_potencial = None
+                analise.verificacoes_pendentes.clear()
+                analise.impedimentos_ou_alertas = [
+                    "Cancelamento do proprio CT-e comprovado em consulta: "
+                    "D100 cancelado, sem valores e sem D190."
+                ]
+                analise.informacoes_declaradas.append(evidencia["referencia"])
     previa.triagem_creditos_cte = [analise.como_dict() for analise in analises_credito]
     previa.resumo_creditos_cte = resumir_creditos_cte(analises_credito)
     previa.custeio_frete_cte_declarado = {
@@ -678,3 +708,4 @@ def montar_previa_sped_xml(
         "Conferir dados cadastrais, regime/perfil do estabelecimento, inventario e obrigacoes acessorias.",
     ]
     return previa
+
