@@ -15,7 +15,7 @@ from tkinter import (
     BooleanVar, StringVar, Text, Toplevel, filedialog, messagebox, simpledialog, ttk,
 )
 
-from src.sped.gerador_xml_importacao_difal_pva import preparar_proposta_difal_pva
+from src.sped.gerador_xml_importacao_difal_pva import (preparar_proposta_difal_pva, preparar_rascunho_e310_pva)
 from src.sped.gerador_xml_gnre_planilha import (
     preparar_conciliacao_gnre_planilha, formatar_conciliacao_gnre_planilha,
 )
@@ -343,6 +343,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         ])
 
         grupo_avancado(aba_pva, "Complementos a partir do TXT do PVA", [
+            ("Rascunho E310 do PVA (sem aprovar)", self.importar_rascunho_e310_pva, None),
             ("Importar DIFAL revisado", self.importar_difal_pva_lote, None),
             ("Complemento 0005 do PVA", self.importar_0005_pva, None),
             ("Cadastro / E116 do PVA", self.importar_cadastro_e116_pva_lote, None),
@@ -767,6 +768,73 @@ class JanelaGeradorSPEDXML(Toplevel):
         )
         self.abas_resultados.select(self.aba_montagem_integrada)
         self.conferir_montagem_integrada()
+
+    def importar_rascunho_e310_pva(self) -> None:
+        """Restaura E310 do PVA na sessao em modo rascunho, sem lancar E316."""
+        if self.previa is None or self.referencia_pva is None:
+            messagebox.showwarning(
+                "Faltam fontes",
+                "Retome a sessao XML e use '3. Conferir TXT do PVA' antes deste comando.",
+                parent=self,
+            )
+            return
+        ref = self.referencia_pva
+        if (ref.cnpj, ref.competencia, ref.uf) != (
+            self.previa.cnpj, self.previa.competencia, self.previa.uf,
+        ):
+            messagebox.showerror(
+                "Referencia divergente",
+                "O TXT do PVA pertence a outra filial, UF ou competencia.",
+                parent=self,
+            )
+            return
+        try:
+            dados = self._declaracoes_difal()
+            proposta, resumo = preparar_rascunho_e310_pva(ref, dados)
+        except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            messagebox.showerror("E310 rascunho nao importado", str(exc), parent=self)
+            return
+        if not messagebox.askyesno(
+            "Restaurar E310 do PVA - APENAS RASCUNHO",
+            f"Copiar E310 de {len(resumo['ufs_rascunho'])} UFs para revisao?"
+            "\n\nIND_MOV=0 com movimento sera proposto como 1 em: "
+            + (", ".join(resumo["indicadores_propostos_1"]) or "nenhuma")
+            + "\nUFs sem E316 na sessao: "
+            + (", ".join(resumo["ufs_sem_e316"]) or "nenhuma")
+            + "\n\nNENHUMA UF sera marcada como revisada. "
+            "Nenhum E316, E116, credito ou pagamento sera criado. "
+            "Nao assinar nem transmitir.",
+            default="no", icon="warning", parent=self,
+        ):
+            return
+        chave = (self.previa.cnpj, self.previa.competencia)
+        anterior = self.difal_por_periodo.get(chave)
+        self.difal_por_periodo[chave] = proposta
+        try:
+            self._atualizar_memoria_difal()
+            self._salvar_progresso_atual()
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            if anterior is None:
+                self.difal_por_periodo.pop(chave, None)
+            else:
+                self.difal_por_periodo[chave] = anterior
+            self._atualizar_memoria_difal()
+            messagebox.showerror(
+                "E310 rascunho nao salvo", str(exc), parent=self,
+            )
+            return
+        self.abas_resultados.select(self.aba_difal_resultados)
+        self.status_var.set(
+            f"E310: {len(resumo['ufs_rascunho'])} UF(s) como rascunho PVA; "
+            "nenhum lancamento aprovado. Conferir E310 x E316 por UF."
+        )
+        messagebox.showinfo(
+            "E310 copiado apenas para revisao",
+            f"Rascunho de {len(resumo['ufs_rascunho'])} UF(s) salvo.\n"
+            "Confirme depois os valores, codigos e guias reais no painel DIFAL.\n"
+            "Nao assinar ou transmitir.",
+            parent=self,
+        )
 
     def importar_difal_pva_lote(self) -> None:
         """Importa exclusivamente apuracao DIFAL e guias, apos revisao completa."""
