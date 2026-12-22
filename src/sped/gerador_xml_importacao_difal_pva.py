@@ -15,6 +15,121 @@ from src.sped.gerador_xml_e300_e310_e316 import (
 from src.sped.gerador_xml_referencia_pva import ReferenciaPVA
 
 
+
+def preparar_rascunho_e310_pva(
+    referencia: ReferenciaPVA,
+    declaracoes_atuais: Mapping[str, object],
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Copia E310 do PVA para RASCUNHO; nao aprova E310 nem cria E116/E316.
+
+    Preserva as guias previamente revisadas e rejeita sobrescrever qualquer
+    apuracao ja preenchida. O PVA calcula valores que exigem revisao fiscal.
+    """
+    identidade = (
+        declaracoes_atuais.get("cnpj_empresa"),
+        declaracoes_atuais.get("competencia"),
+        declaracoes_atuais.get("uf_origem"),
+        declaracoes_atuais.get("origem"),
+    )
+    if identidade != (
+        referencia.cnpj, referencia.competencia, referencia.uf,
+        "DECLARADO_PELO_USUARIO",
+    ):
+        raise ValueError("TXT PVA e previa de CNPJ, competencia ou UF diferentes")
+    if not referencia.ufs:
+        raise ValueError("TXT do PVA sem registros E300/E310")
+    declaracoes = deepcopy(dict(declaracoes_atuais))
+    destinos = declaracoes.get("ufs")
+    if not isinstance(destinos, dict) or set(destinos) != set(referencia.ufs):
+        raise ValueError("UFs do PVA e da previa XML divergentes; nao mesclar periodos")
+
+    def numero(valor: object, nome: str) -> Decimal:
+        try:
+            valor_texto = str(valor).strip().replace(",", ".")
+            resultado = Decimal(valor_texto)
+        except (ValueError, ArithmeticError) as exc:
+            raise ValueError(f"{nome}: valor E310 invalido") from exc
+        if (not resultado.is_finite() or resultado < 0
+                or resultado != resultado.quantize(Decimal("0.01"))):
+            raise ValueError(f"{nome}: valor negativo ou com mais de 2 decimais")
+        return resultado
+
+    movimentos = (
+        "VL_TOT_DEBITOS_DIFAL", "VL_OUT_DEB_DIFAL",
+        "VL_TOT_CREDITOS_DIFAL", "VL_OUT_CRED_DIFAL",
+        "VL_TOT_DEB_FCP", "VL_OUT_DEB_FCP",
+        "VL_TOT_CRED_FCP", "VL_OUT_CRED_FCP",
+    )
+    indicadores_propostos: list[str] = []
+    ufs_sem_e316: list[str] = []
+    divergencias_e316: list[str] = []
+    for uf, origem in sorted(referencia.ufs.items()):
+        if uf == referencia.uf:
+            raise ValueError("E310 de UF de origem exige revisao especifica")
+        item = destinos[uf]
+        if not isinstance(item, dict):
+            raise ValueError(f"{uf}: declaracao atual invalida")
+        anterior = item.get("e310") or {}
+        if (item.get("revisado") is True
+                or not isinstance(anterior, Mapping)
+                or any(str(valor or "").strip() for valor in anterior.values())):
+            raise ValueError(f"{uf}: E310 ja preenchido; nao sobrescrever")
+        if len(origem.get("e310", [])) != 1:
+            raise ValueError(f"{uf}: esperado exatamente um registro E310 no PVA")
+        campos = origem["e310"][0].get("campos")
+        if not isinstance(campos, Mapping) or set(campos) != {
+            "IND_MOV_FCP_DIFAL", *CAMPOS_E310,
+        }:
+            raise ValueError(f"{uf}: E310 do PVA incompleto")
+        indicador = str(campos["IND_MOV_FCP_DIFAL"]).strip()
+        if indicador not in ("0", "1"):
+            raise ValueError(f"{uf}: IND_MOV_FCP_DIFAL invalido")
+        numericos = {
+            campo: numero(campos[campo], f"{uf}.{campo}")
+            for campo in CAMPOS_E310
+        }
+        if indicador == "0" and any(numericos[campo] > 0 for campo in movimentos):
+            # Ajuste de indicador proposto por movimento documental; NAO e
+            # autorizacao de recolhimento, credito, saldo nem E316.
+            indicador = "1"
+            indicadores_propostos.append(uf)
+        e310 = {
+            "IND_MOV_FCP_DIFAL": indicador,
+            **{campo: str(campos[campo]).strip() for campo in CAMPOS_E310},
+        }
+        guias = item.get("e316") or []
+        if not isinstance(guias, list):
+            raise ValueError(f"{uf}: E316 preexistente invalido")
+        total_e316 = sum(
+            (numero(g["VL_OR"], f"{uf}.E316") for g in guias),
+            Decimal("0.00"),
+        )
+        recolher = sum(
+            (numericos[campo] for campo in (
+                "VL_RECOL_DIFAL", "DEB_ESP_DIFAL",
+                "VL_RECOL_FCP", "DEB_ESP_FCP",
+            )), Decimal("0.00"),
+        )
+        if not guias:
+            ufs_sem_e316.append(uf)
+        elif total_e316 != recolher:
+            divergencias_e316.append(uf)
+        item["e310"] = e310
+        item["revisado"] = False
+        item["documentos_conciliados"] = False
+        item["origem_e310_rascunho"] = "TXT_PVA_NAO_HOMOLOGADO"
+        # NAO modificar a lista E316, os codigos nem as referencias.
+
+    return declaracoes, {
+        "ufs_rascunho": sorted(referencia.ufs),
+        "indicadores_propostos_1": indicadores_propostos,
+        "ufs_sem_e316": ufs_sem_e316,
+        "ufs_e316_divergentes": divergencias_e316,
+        "apto_transmitir": False,
+        "aprovacoes_efetuadas": 0,
+    }
+
+
 def preparar_proposta_difal_pva(
     referencia: ReferenciaPVA, declaracoes_atuais: Mapping[str, object],
     *, triagens: list[Mapping[str, object]] | None = None,
