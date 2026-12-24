@@ -34,7 +34,10 @@ jobs:
         shell: pwsh
         run: |
           python -m compileall -q src/sped tools/abrir_gerador_sped_xml_release.py
-          python -m pytest -q tests/test_gerador_sped_xml_*.py tests/test_gerador_xml_referencia_pva.py
+          $tests = @(Get-ChildItem tests -Filter 'test_gerador_sped_xml_*.py' | ForEach-Object { $_.FullName })
+          $tests += (Resolve-Path 'tests/test_gerador_xml_referencia_pva.py').Path
+          python -m pytest -q @tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/abrir_gerador_sped_xml_release.py --smoke
       - name: Gerar EXE isolado
         shell: pwsh
