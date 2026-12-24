@@ -45,6 +45,7 @@ from .janela_configurador_olist import JanelaConfiguradorOlist
 from .janela_calculo_icms_st import JanelaCalculoICMSSTMG
 from .janela_difal_fcp import JanelaDIFALFCP
 from .janela_sped_inteligente import JanelaSPEDInteligente
+from .janela_gerador_sped_xml import JanelaGeradorSPEDXML
 from .janela_xml_icms_st import JanelaXMLICMSST
 from .janela_analise_lote import JanelaAnaliseTributariaLote
 from .janela_auditoria_cadastros_xml import JanelaAuditoriaCadastrosXML
@@ -301,6 +302,12 @@ class JanelaPrincipal:
             command=self.abrir_ficha_tributaria,
             style="Secondary.TButton",
         ).grid(row=0, column=3, sticky="ew", padx=(5, 0), pady=2)
+        ttk.Button(
+            frame,
+            text="Gerador SPED por XML (previa)",
+            command=self.abrir_gerador_sped_xml,
+            style="Secondary.TButton",
+        ).grid(row=1, column=0, columnspan=2, sticky="ew", padx=(0, 5), pady=(5, 2))
 
     def criar_resultado(self):
         frame = ttk.LabelFrame(
@@ -950,6 +957,10 @@ class JanelaPrincipal:
 
     def abrir_sped_inteligente(self):
         JanelaSPEDInteligente(self.janela)
+
+    def abrir_gerador_sped_xml(self):
+        """Abre o gerador experimental sem alterar o SPED Inteligente."""
+        JanelaGeradorSPEDXML(self.janela)
 
     def abrir_simulador_tributario(self):
         JanelaSimuladorTributario(self.janela)
