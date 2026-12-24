@@ -1,0 +1,75 @@
+name: FiscalPro SPED XML - instalador isolado (teste)
+
+on:
+  push:
+    branches:
+      - release/teste-gerador-sped-pva-20261224
+  pull_request:
+    paths:
+      - 'tools/abrir_gerador_sped_xml_release.py'
+      - 'instalador/FiscalPro_SPED_XML_Teste.iss'
+      - '.github/workflows/windows-installer-sped-xml.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  instalador-teste:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@v4
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Instalar dependencias
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest pyinstaller
+      - name: Testes automatizados e isolamento
+        shell: pwsh
+        run: |
+          python -m compileall -q src/sped tools/abrir_gerador_sped_xml_release.py
+          python -m pytest -q tests/test_gerador_sped_xml_*.py tests/test_gerador_xml_referencia_pva.py
+          python tools/abrir_gerador_sped_xml_release.py --smoke
+      - name: Gerar EXE isolado
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name FiscalPro_SPED_Teste --paths . --distpath dist_sped_teste --workpath build/sped_teste_work --specpath build/sped_teste_spec --icon assets/fiscalpro.ico --add-data "assets;assets" --add-data "templates;templates" --collect-submodules src.sped --collect-submodules src.ui --collect-all reportlab tools/abrir_gerador_sped_xml_release.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Instalar Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Gerar instalador separado
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe nao encontrado" }
+          & $iscc "instalador\FiscalPro_SPED_XML_Teste.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Testar instalacao sem alterar FiscalPro principal
+        shell: pwsh
+        run: |
+          $setup = Resolve-Path "instalador\saida_sped_teste\FiscalPro_SPED_XML_Teste_Setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "FiscalPro_SPED_Teste_Instalacao"
+          & $setup /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="$dir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Join-Path $dir "FiscalPro_SPED_Teste.exe"
+          if (-not (Test-Path $exe)) { throw "Executavel instalado nao encontrado" }
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke' -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) { throw "Smoke de instalacao falhou: $($process.ExitCode)" }
+          if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "FiscalPro_SPED_Teste\perfil_isolado"))) {
+            throw "Perfil local isolado nao foi criado"
+          }
+      - name: Publicar artefato de teste
+        uses: actions/upload-artifact@v4
+        with:
+          name: FiscalPro_SPED_XML_Teste_Setup
+          path: instalador/saida_sped_teste/FiscalPro_SPED_XML_Teste_Setup.exe
+          retention-days: 14
+          if-no-files-found: error
