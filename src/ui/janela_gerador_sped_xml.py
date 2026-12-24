@@ -774,7 +774,7 @@ class JanelaGeradorSPEDXML(Toplevel):
         if self.previa is None or self.referencia_pva is None:
             messagebox.showwarning(
                 "Faltam fontes",
-                "Retome a sessao XML e use '3. Conferir TXT do PVA' antes deste comando.",
+                "Retome a sessao XML e use '2. Conferir TXT corrigido no PVA' antes deste comando.",
                 parent=self,
             )
             return
@@ -809,6 +809,7 @@ class JanelaGeradorSPEDXML(Toplevel):
             return
         chave = (self.previa.cnpj, self.previa.competencia)
         anterior = self.difal_por_periodo.get(chave)
+        memoria_anterior = deepcopy(self.previa.confirmacoes_difal_por_uf)
         self.difal_por_periodo[chave] = proposta
         try:
             self._atualizar_memoria_difal()
@@ -818,7 +819,7 @@ class JanelaGeradorSPEDXML(Toplevel):
                 self.difal_por_periodo.pop(chave, None)
             else:
                 self.difal_por_periodo[chave] = anterior
-            self._atualizar_memoria_difal()
+            self.previa.confirmacoes_difal_por_uf = memoria_anterior
             messagebox.showerror(
                 "E310 rascunho nao salvo", str(exc), parent=self,
             )
