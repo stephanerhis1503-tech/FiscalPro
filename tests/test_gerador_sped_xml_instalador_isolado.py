@@ -24,6 +24,7 @@ def test_perfil_sped_isolado_sem_alterar_banco_principal(tmp_path, monkeypatch):
 def test_launcher_nao_importa_main_principal():
     texto = (Path(__file__).resolve().parents[1]
              / "tools" / "abrir_gerador_sped_xml_release.py").read_text(encoding="utf-8")
-    assert "from tools.abrir_gerador_sped_xml_teste import" in texto
+    assert "def verificar_dependencias()" in texto
+    assert "def abrir_tela()" in texto
     assert "import main" not in texto
     assert "contas_pagar.db" not in texto
