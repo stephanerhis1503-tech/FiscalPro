@@ -42,7 +42,7 @@ jobs:
       - name: Gerar EXE isolado
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --windowed --onedir --name FiscalPro_SPED_Teste --paths . --distpath dist_sped_teste --workpath build/sped_teste_work --specpath build/sped_teste_spec --icon assets/fiscalpro.ico --add-data "assets;assets" --add-data "templates;templates" --collect-submodules src.sped --collect-submodules src.ui --collect-all reportlab tools/abrir_gerador_sped_xml_release.py
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name FiscalPro_SPED_Teste --paths . --distpath dist_sped_teste --workpath build/sped_teste_work --specpath . --icon assets/fiscalpro.ico --add-data "assets;assets" --add-data "templates;templates" --collect-submodules src.sped --collect-submodules src.ui --collect-all reportlab tools/abrir_gerador_sped_xml_release.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Instalar Inno Setup
         shell: pwsh
