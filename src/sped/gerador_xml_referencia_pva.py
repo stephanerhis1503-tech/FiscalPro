@@ -591,7 +591,7 @@ def formatar_conferencia_e110_d190_pva(
             else:
                 conferidos += 1
     linhas += [
-        f"D190 sem diferencas nem campos ausentes: {conferidos}",
+        f"D190 sem diferencas nos campos comparados: {conferidos}",
         f"D190/grupos com diferencas a revisar: {revisar}",
         f"D190/grupos sem divergencia mas incompletos em ambos: {ausentes_em_ambos}",
         "Campos ausentes nas duas fontes nao sao divergencia, "
