@@ -159,8 +159,12 @@ def recuperar_progresso(
             "Os dados permanecem guardados, mas nao serao aplicados "
             "automaticamente a fontes diferentes."
         )
-    if caminho.name != caminho_progresso(
+    nome_esperado = caminho_progresso(
         estado.cnpj, estado.competencia, estado.uf, base=caminho.parent
-    ).name:
+    ).name
+    # O Windows acrescenta "(1)", "(2)" ao baixar/copiar um backup.
+    # A identidade real ja foi validada no conteudo e nos hashes das fontes.
+    nome_base = Path(nome_esperado).stem
+    if not re.fullmatch(rf"{re.escape(nome_base)}(?:\(\d+\))?\.json", caminho.name):
         raise ValueError("Checkpoint com nome de outro estabelecimento/periodo")
     return estado, fontes

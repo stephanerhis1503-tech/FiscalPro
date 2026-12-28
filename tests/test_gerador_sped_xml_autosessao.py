@@ -110,3 +110,26 @@ def test_checkpoint_guarda_referencias_sem_copiar_xml(tmp_path: Path):
     assert "contem-dados-xml-nao-copiar" not in salvo.read_text(encoding="utf-8")
     assert len(data["impressao_fontes"]) == 1
     assert "documentos" not in data
+
+
+def test_checkpoint_copia_numerada_restaurada_sem_perder_correcoes(tmp_path: Path):
+    xml = tmp_path / "fonte.xml"
+    xml.write_text("<fonte />", encoding="utf-8")
+    original = salvar_progresso(_dados(), [str(xml)], base=tmp_path / "backup")
+    copia = original.with_name(original.stem + "(1).json")
+    copia.write_bytes(original.read_bytes())
+    estado, fontes = recuperar_progresso(copia)
+    assert estado.cnpj == CNPJ
+    assert len(estado.correcoes_cde_documentadas["itens"]) == 1
+    assert fontes == [str(xml.resolve())]
+
+
+def test_checkpoint_copia_numerada_nao_ignora_xml_alterado(tmp_path: Path):
+    xml = tmp_path / "fonte.xml"
+    xml.write_text("<fonte />", encoding="utf-8")
+    original = salvar_progresso(_dados(), [str(xml)], base=tmp_path / "backup")
+    copia = original.with_name(original.stem + "(2).json")
+    copia.write_bytes(original.read_bytes())
+    xml.write_text("<fonte alterada='sim' />", encoding="utf-8")
+    with pytest.raises(ValueError, match="alterados"):
+        recuperar_progresso(copia)

@@ -523,6 +523,7 @@ def formatar_conferencia_e110_d190_pva(
         linhas.append(f"CHAVES D190 sem CT-e XML: {len(nao_encontrados)}")
     conferidos = 0
     revisar = 0
+    ausentes_em_ambos = 0
     for chave, grupos in sorted(referencia.d190_por_chave.items()):
         doc = de_xml.get(chave)
         if doc is None:
@@ -540,6 +541,7 @@ def formatar_conferencia_e110_d190_pva(
             continue
         for pos, (pva, xml) in enumerate(zip(grupos, cands), start=1):
             alterados: list[str] = []
+            campos_ausentes: list[str] = []
             campos = (
                 "CST_ICMS", "CFOP", "ALIQ_ICMS", "VL_OPR",
                 "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC",
@@ -549,6 +551,11 @@ def formatar_conferencia_e110_d190_pva(
                 valor_pva = str(pva.get(campo, "") or "").strip()
                 if valor_xml.startswith(("REVISAR", "PENDENTE", "NAO_CLASSIFICADO")):
                     valor_xml = ""
+                if not valor_xml and not valor_pva:
+                    # Dois vazios nao divergem; permanecem incompletos e
+                    # exigem revisao separada, sem simular valor fiscal.
+                    campos_ausentes.append(campo)
+                    continue
                 try:
                     if campo in ("ALIQ_ICMS", "VL_OPR", "VL_BC_ICMS", "VL_ICMS", "VL_RED_BC"):
                         igual = (
@@ -569,11 +576,26 @@ def formatar_conferencia_e110_d190_pva(
                 revisar += 1
                 linhas.append(f"CT-e {chave} | D190 {pos}: {len(alterados)} campo(s) distintos")
                 linhas.extend("  " + campo for campo in alterados)
+                if campos_ausentes:
+                    linhas.append(
+                        "  Campos ausentes no XML e no PVA: "
+                        + ", ".join(campos_ausentes)
+                    )
+            elif campos_ausentes:
+                ausentes_em_ambos += 1
+                linhas.append(
+                    f"CT-e {chave} | D190 {pos}: sem divergencia, "
+                    "mas com campos ausentes no XML e no PVA: "
+                    + ", ".join(campos_ausentes)
+                )
             else:
                 conferidos += 1
     linhas += [
         f"D190 sem diferencas nos campos comparados: {conferidos}",
         f"D190/grupos com diferencas a revisar: {revisar}",
+        f"D190/grupos sem divergencia mas incompletos em ambos: {ausentes_em_ambos}",
+        "Campos ausentes nas duas fontes nao sao divergencia, "
+        "mas nao comprovam a escrituracao: revisar tratamento fiscal.",
         "Diferença de campo nao demonstra direito a credito; "
         "conferir CT-e, tomador, CFOP, tributacao e comprovantes.",
         "E110 de referencia nao preenche memoria, saldos anteriores ou "

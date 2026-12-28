@@ -4480,7 +4480,6 @@ class JanelaGeradorSPEDXML(Toplevel):
             cnpj_atual = re.sub(r"\D", "", self.cnpj_var.get())
             competencia_atual = self.competencia_var.get().strip()
             uf_atual = self.uf_var.get().strip().upper()
-            # Nao misturar dados ja vinculados a XMLs de outra empresa ou periodo.
             bloqueado = bool(self.fontes or self.previa is not None)
             if (
                 (cnpj_atual and cnpj_atual != estado.cnpj) or
@@ -4494,21 +4493,69 @@ class JanelaGeradorSPEDXML(Toplevel):
         except (OSError, ValueError, TypeError, KeyError) as exc:
             messagebox.showerror("Nao foi possivel retomar o teste", str(exc), parent=self)
             return
-        self._aplicar_estado_restaurado(estado)
-        if self.previa is not None:
-            self.gerar_previa()  # Reprocessa os XMLs originais; nao confia em valores da previa antiga.
+
+        # Se o JSON e um checkpoint completo, recuperar tambem as fontes
+        # originais, desde que o hash de cada arquivo/pasta seja IDENTICO.
+        # A previa JSON simples nao contem fontes e nao habilita TXT por si.
+        fontes_checkpoint: list[str] = []
+        aviso_fontes = ""
+        if estado.formato_origem == "SESSAO_GERADOR_SPED_XML" and not self.fontes:
+            try:
+                _, fontes_checkpoint = recuperar_progresso(nome)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                aviso_fontes = str(exc)
+
+        self._restaurando_progresso = True
+        try:
+            self._aplicar_estado_restaurado(estado)
+            if fontes_checkpoint:
+                self.fontes = list(fontes_checkpoint)
+                self.lista_fontes.delete(0, END)
+                for fonte in fontes_checkpoint:
+                    self.lista_fontes.insert(END, fonte)
+            # Mesmo se o usuario selecionou as fontes MANUALMENTE antes
+            # do JSON, recompor a previa. Antes, a condicao testava
+            # apenas self.previa e uma sessao vazia nunca era reconstruida.
+            if self.fontes:
+                if not self.gerar_previa():
+                    self.status_var.set(
+                        "Declaracoes do JSON recuperadas, mas a previa XML falhou. "
+                        "Confira as fontes sem apagar o backup original."
+                    )
+                    return
+                qtd = len(estado.correcoes_cde_documentadas.get("itens", []))
+                self.status_var.set(
+                    f"Sessao {estado.competencia} remontada; {qtd} "
+                    "correcao(oes) C/D declaradas. Confira aplicadas/bloqueadas."
+                )
+                messagebox.showinfo(
+                    "Sessao e XMLs recuperados",
+                    f"CNPJ {estado.cnpj} | {estado.competencia}\n"
+                    f"{len(self.fontes)} fonte(s) XML/ZIP na previa.\n"
+                    f"{qtd} correcao(oes) C/D recuperadas do JSON.\n\n"
+                    "Confira o painel C/D: quantidade APLICADA e BLOQUEADA "
+                    "antes de acrescentar XMLs novos. "
+                    "Credito, E310/E316 e transmissao nao foram aprovados.",
+                    parent=self,
+                )
+                return
+        finally:
+            self._restaurando_progresso = False
+
+        # Sem fontes nao ha previa: declarar o motivo, nunca fingir que
+        # a restauracao integral ocorreu ou habilitar a exportacao.
+        qtd = len(estado.correcoes_cde_documentadas.get("itens", []))
         self.status_var.set(
-            "Sessao retomada: cadastro/datas/valores informados recuperados. "
-            "XMLs devem ser conferidos novamente. TXT indisponivel."
+            f"JSON lido: {qtd} correcao(oes) C/D em memoria, mas sem fontes XML."
         )
-        messagebox.showinfo(
-            "Sessao de conferencia retomada",
-            f"Empresa: {estado.cnpj}, competencia: {estado.competencia}\n"
-            f"Datas confirmadas: {len(estado.datas_entrada)}\n"
-            f"Saldo anterior informado: {estado.confirmacoes.saldo_credor_anterior_informado or 'PENDENTE'}\n"
-            f"Creditos transferidos declarados: {len(estado.confirmacoes.creditos_transferencia_por_chave)}\n"
-            f"Classificacoes CT-e recuperadas: {len(estado.classificacoes_credito_cte)}\n\n"
-            "Apenas dados declarados foram recuperados. Nao e SPED TXT.",
+        messagebox.showwarning(
+            "Declaracoes recuperadas - XMLs ainda faltando",
+            f"{qtd} correcao(oes) C/D foram lidas do JSON, mas o gerador "
+            "nao pode montar a previa sem os XMLs/ZIPs originais.\n\n"
+            + (f"Motivo: {aviso_fontes}\n\n" if aviso_fontes else "")
+            + "Adicione os arquivos e pastas originais com 'Adicionar XML/ZIP' "
+            "ou 'Adicionar pasta' e clique em '1. Conferir XMLs'. "
+            "Nao substitua nem apague o checkpoint. Nao transmitir.",
             parent=self,
         )
 
