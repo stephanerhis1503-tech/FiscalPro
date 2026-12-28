@@ -165,6 +165,6 @@ def recuperar_progresso(
     # O Windows acrescenta "(1)", "(2)" ao baixar/copiar um backup.
     # A identidade real ja foi validada no conteudo e nos hashes das fontes.
     nome_base = Path(nome_esperado).stem
-    if not re.fullmatch(rf"{re.escape(nome_base)}(?:\\(\\d+\\))?\\.json", caminho.name):
+    if not re.fullmatch(rf"{re.escape(nome_base)}(?:\(\d+\))?\.json", caminho.name):
         raise ValueError("Checkpoint com nome de outro estabelecimento/periodo")
     return estado, fontes
