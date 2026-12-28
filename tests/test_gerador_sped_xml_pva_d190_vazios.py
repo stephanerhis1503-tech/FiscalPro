@@ -53,4 +53,4 @@ def test_divergencia_numerica_real_permanece_sinalizada():
 def test_valores_numericos_equivalentes_nao_divergem():
     texto = _comparar("12.00", "12,00")
     assert "D190/grupos com diferencas a revisar: 0" in texto
-    assert "D190 sem diferencas nem campos ausentes: 1" in texto
+    assert "D190 sem diferencas nos campos comparados: 1" in texto
