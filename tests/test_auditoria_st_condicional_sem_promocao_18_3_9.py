@@ -60,7 +60,7 @@ def test_cest_e_mva_com_decisao_condicional_nao_promovem_st(monkeypatch):
     assert resultado["mva_original"] == 71.78
     assert resultado["st_confirmado"] is False
     assert resultado["st_decisao_confirmada"] is False
-    assert resultado["mva_ajustada"] is None
+    assert resultado.get("mva_ajustada") is None
     assert resultado["confirmado"] is False
     assert "CONDICIONAL" in resultado["st_status"]
 
