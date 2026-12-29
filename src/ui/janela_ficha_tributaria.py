@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tkinter as tk
+import re
 import threading
 import webbrowser
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -2528,7 +2529,7 @@ class JanelaFichaTributaria(tk.Toplevel):
         consulta = ttk.LabelFrame(self, text="1. Produto e operação", padding=(10, 7))
         consulta.pack(fill=tk.X, padx=14, pady=(8, 5))
 
-        ttk.Label(consulta, text="NCM ou descrição do produto  •  Enter = analisar", font=("Segoe UI", 9, "bold")).grid(
+        ttk.Label(consulta, text="NCM ou descrição do produto (ou NCM | descrição)  •  Enter = analisar", font=("Segoe UI", 9, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 2)
         )
         self.entry_pesquisa = ttk.Entry(consulta, textvariable=self.pesquisa_var, font=("Segoe UI", 11))
@@ -2840,10 +2841,27 @@ class JanelaFichaTributaria(tk.Toplevel):
             text="★ Remover favorito" if favorito else "☆ Favoritar NCM"
         )
 
+    @staticmethod
+    def _ncm_com_descricao_explicita(termo: str) -> Optional[Tuple[str, str]]:
+        """Aceita NCM conhecido e descricao real sem recorrer a busca semantica.
+
+        O separador | distingue esta entrada de pesquisas livres, que seguem
+        exigindo escolha do usuario. Nao aprova NCM/CEST nem altera cadastros.
+        """
+        texto = str(termo or "").strip()
+        encontrado = re.fullmatch(r"(\d{8})\s*\|\s*(\S.*?)\s*", texto)
+        if not encontrado:
+            return None
+        return encontrado.group(1), encontrado.group(2).strip()
+
     def _resolver_ncm(self) -> str:
         termo = self.pesquisa_var.get().strip()
         if not termo:
             raise ValueError("Informe o NCM ou a descrição do produto.")
+
+        consulta_explicita = self._ncm_com_descricao_explicita(termo)
+        if consulta_explicita:
+            return FichaTributariaRepository.normalizar_ncm(consulta_explicita[0])
 
         digitos = "".join(c for c in termo if c.isdigit())
         if len(digitos) == 8 and not any(c.isalpha() for c in termo):
@@ -2983,7 +3001,12 @@ class JanelaFichaTributaria(tk.Toplevel):
             self.dados_ficha = FichaTributariaRepository.carregar_ficha(ncm, empresa=empresa)
             dados_gerais_consulta = self.dados_ficha.get("dados_gerais", {})
             descricao_cadastro = str(dados_gerais_consulta.get("descricao") or "").strip()
-            if any(c.isalpha() for c in termo_pesquisado):
+            consulta_explicita = self._ncm_com_descricao_explicita(termo_pesquisado)
+            if consulta_explicita:
+                # NCM definido pelo usuario, descricao comercial passada ao motor.
+                # Nenhuma classificacao fiscal e aprovada por esse atalho.
+                self.descricao_consulta_atual = consulta_explicita[1]
+            elif any(c.isalpha() for c in termo_pesquisado):
                 # A descrição digitada representa o produto concreto e é mais
                 # adequada para testar aderência à descrição legal do CEST.
                 self.descricao_consulta_atual = termo_pesquisado
