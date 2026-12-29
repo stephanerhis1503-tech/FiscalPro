@@ -211,8 +211,9 @@ class ICMSSTMGService:
         if re.search(r"\b(SUP|SUPORTE|CAPA|CARCACA|MIOLO|CILINDRO|AVULSA|AVULSO)\b", texto):
             return False
         return bool(re.match(
-            r"^(?:CHAVE\s+(?:DE\s+)?IGN(?:ICAO)?\b|"
+            r"^(?:CHAVE\s+(?:DE\s+)?(?:IGN(?:ICAO)?|LUZ)\b|"
             r"INT(?:ER)?\s+(?:FR|FREIO|PART|PARTIDA|TRAS|TRASEIRO)\b|"
+            r"INTERRUP(?:TOR)?\s+(?:FR|FREIO|PART|PARTIDA|TRAS|TRASEIRO)\b|"
             r"INTERRUPTOR\b)", texto
         ))
 
@@ -406,7 +407,7 @@ class ICMSSTMGService:
             "BIZ", "CG ", "TITAN", "FAN", "BROS", "POP ", "XRE", "CB ",
             "CBR", "CBX", "FAZER", "FACTOR", "YBR", "LANDER", "CROSSER",
             "XTZ", "YS ", "NXR", "NX ", "PCX", "LEAD", "SAHARA",
-            "TWISTER", "FALCON", "ELITE", "INTRUDER", "NMAX", "YES", "XLR",
+            "TWISTER", "TORNADO", "FALCON", "ELITE", "INTRUDER", "NMAX", "YES", "XLR",
         )
         interruptor = cls._descricao_indica_interruptor(descricao)
         componente = any(pista in f"{texto} " for pista in componentes) or interruptor
