@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - fix/st-mg-interruptores-descricao-comercial-pr36-20261229
+      - fix/ficha-ncm-descricao-explicita-pr36-20261229
     paths:
       - src/services/icms_mg_lote_integracao_service.py
       - src/services/icms_st_mg_service.py
       - src/ui/janela_ficha_tributaria.py
       - tests/test_ficha_consulta_ncm_descricao_pr36.py
-      - tests/test_st_mg_interruptores_comerciais_pr36.py
+      - tests/test_st_mg_interruptores_comerciais_pr35.py
       - tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py
       - TESTAR_AUDITORIA_PR36.bat
       - .github/workflows/windows-auditoria-pr36-portatil.yml
@@ -37,7 +37,7 @@ jobs:
         run: |
           python -m compileall -q src/services/icms_mg_lote_integracao_service.py src/services/icms_st_mg_service.py src/ui/janela_ficha_tributaria.py
           if ($LASTEXITCODE -ne 0) { throw "Falha de sintaxe" }
-          python -m pytest -q tests/test_st_mg_interruptores_comerciais_pr36.py tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py tests/test_st_descricao_mva_preservacao.py tests/test_referencias_auditoria_sped.py
+          python -m pytest -q tests/test_ficha_consulta_ncm_descricao_pr36.py tests/test_st_mg_interruptores_comerciais_pr35.py tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py tests/test_st_descricao_mva_preservacao.py tests/test_referencias_auditoria_sped.py
           if ($LASTEXITCODE -ne 0) { throw "Testes falharam" }
       - name: Empacotar versao portatil isolada
         shell: pwsh
