@@ -264,7 +264,14 @@ class ICMSMGLoteIntegracaoService:
         # pode ser confirmada mesmo quando a UF de origem não integra o acordo.
         # Nesse caso, o ponto pendente é quem recolhe (remetente, destinatário ou
         # responsável por regime especial), e não o enquadramento do produto.
-        st_enquadrado_mg = bool(resultado.get("cest") and resultado.get("mva_original") is not None)
+        # CEST/MVA também podem estar presentes em candidatos condicionais.
+        # Nunca promover a incidência de ST quando o motor detalhado ainda
+        # exige revisão de NCM, descrição, segmento ou finalidade do item.
+        st_enquadrado_mg = bool(
+            resultado.get("cest")
+            and resultado.get("mva_original") is not None
+            and resultado.get("st_decisao_confirmada")
+        )
         responsabilidade_confirmada = bool(resultado.get("st_confirmado"))
         if st_enquadrado_mg and not bool(resultado.get("st_confirmado")):
             resultado["st_confirmado"] = True
