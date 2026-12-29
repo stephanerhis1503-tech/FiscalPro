@@ -337,6 +337,55 @@ class PISCOFINSMonofasicoService:
                 codigo_legal=enquadramento["codigo_legal"],
             ).para_dict()
 
+        # 18.3.9 / PR37 — o Anexo I da Lei 10.485/2002 alcança
+        # 8536.50.90 SOMENTE no Ex TIPI 01 (interruptor de 24 V, proprio
+        # para onibus ou caminhoes). Chave de luz de motocicleta com
+        # aplicacao identificada nao satisfaz essa descricao. NCM isolado
+        # e CEST automotivo nao autorizam CST 04 ou aliquota zero.
+        if codigo == "85365090" and cls._indica_motocicleta(contexto, descricao_normalizada):
+            if cls._normalizar_ex(ex_tipi) == "01":
+                # O cadastro do EX contradiz a descricao/aplicacao concreta:
+                # nao concluir nem monofasico nem enquadramento definitivo.
+                return ResultadoPISCOFINSMonofasico(
+                    ncm=codigo,
+                    status="REVISAR INCOMPATIBILIDADE EX TIPI",
+                    confirmado=False,
+                    enquadramento="ANEXO I — EX TIPI CONFLITANTE",
+                    descricao_legal=enquadramento["descricao"],
+                    fundamento=fundamento,
+                    artigo="Anexo I — NCM 8536.50.90 Ex 01",
+                    observacao=(
+                        "O Ex 01 exige interruptor de 24 V proprio para onibus ou caminhoes, "
+                        "mas o produto foi identificado como peca de motocicleta. "
+                        "Revise o EX cadastrado, a descricao e a aplicacao; "
+                        "nao aplicar CST 04/aliquota zero por esse NCM."
+                    ),
+                    exige_revisao=True,
+                    codigo_legal=enquadramento["codigo_legal"],
+                ).para_dict()
+            return ResultadoPISCOFINSMonofasico(
+                ncm=codigo,
+                status="NÃO ENQUADRADO",
+                confirmado=False,
+                enquadramento="ANEXO I — FORA DO EX TIPI 01",
+                descricao_legal=enquadramento["descricao"],
+                fundamento=fundamento,
+                artigo="Anexo I — NCM 8536.50.90 Ex 01",
+                observacao=(
+                    "Chave/interruptor de motocicleta identificado pela descricao ou "
+                    "aplicacao informada. O Ex 01 da TIPI exige interruptor de "
+                    "24 V proprio para onibus ou caminhoes. Esta aplicacao em moto "
+                    "nao e contemplada por esse Ex da Lei 10.485/2002. "
+                    "Nao aplicar CST 04 ou aliquota zero monofasica; "
+                    "conferir separadamente a tributacao normal da operacao "
+                    "e eventuais outras excecoes."
+                ),
+                exige_revisao=False,
+                codigo_legal=enquadramento["codigo_legal"],
+                exclusao_confirmada=True,
+                destinacao_identificada="MOTOCICLETA (87.11)",
+            ).para_dict()
+
         # 17.8.83 — o item 11 do Anexo II não abrange qualquer válvula 84811000.
         # A própria descrição legal exige que a válvula seja própria para as máquinas/
         # veículos ali enumerados (84.29, 8433... e 87.01 a 87.06). Motocicletas da
