@@ -38,8 +38,8 @@ def _mes(valor: str) -> str:
     texto = str(valor or "").strip()
     if len(texto) >= 7 and texto[4] == "-":
         return texto[:7]
-    if len(texto) == 7 and texto[2] == "/":
-        return texto[3:] + "-" + texto[:2]
+    if len(texto) >= 10 and texto[2] == "/" and texto[5] == "/":
+        return texto[6:10] + "-" + texto[3:5]
     return ""
 
 
@@ -283,6 +283,10 @@ class AuditoriaCadastrosSaidasService:
             f"{resultado.documentos_ignorados_outros_emitentes} documento(s) de outros emitentes ignorados."
         )
         resultado.observacoes.append(
+            "O XML importado nao prova por si so a inexistencia de cancelamento posterior; "
+            "validar eventos de autorizacao, cancelamento e inutilizacao na fonte oficial."
+        )
+        resultado.observacoes.append(
             "Cadastro 0200 da EFD nao inclui necessariamente todos os produtos do ERP; "
             "ausencia de item no 0200 e aviso, nao erro de cadastro confirmado."
         )
@@ -304,6 +308,10 @@ class AuditoriaCadastrosSaidasService:
             if not data:
                 resultado.observacoes.append(
                     f"NF {d.numero}: data de emissao nao disponivel no lote; vigencia da regra exige validacao."
+                )
+            if d.protocolo_status and d.protocolo_status not in {"100", "150"}:
+                resultado.observacoes.append(
+                    f"NF {d.numero}: protocolo cStat={d.protocolo_status}; validar situacao antes de concluir."
                 )
             for item in d.itens:
                 resultado.itens += 1
@@ -362,6 +370,10 @@ class AuditoriaCadastrosSaidasService:
                     avisar("CADASTRO/SAIDA", "REVISAR", "CEST", cest, "7 digitos",
                            "CEST no XML nao tem sete digitos.",
                            "Conferir cadastro e XML da propria venda.")
+                if d.protocolo_status and d.protocolo_status not in {"100", "150"}:
+                    avisar("SAIDA/DOCUMENTO", "REVISAR", "Protocolo", d.protocolo_status,
+                           "Autorizacao da NF-e", "Protocolo importado nao indica autorizacao 100/150.",
+                           "Consultar situacao fiscal e eventos antes de avaliar a tributacao.")
                 # Contexto da propria venda; outras operacoes permanecem sem regra.
                 revenda = cfop in CFOPS_REVENDA
                 contribuinte = (
