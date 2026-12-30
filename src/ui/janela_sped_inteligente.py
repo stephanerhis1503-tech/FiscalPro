@@ -43,6 +43,7 @@ class JanelaSPEDInteligente(Toplevel):
         self.analise_chaves_cte = None
         self.importacao_nfe_xml = None
         self.auditoria_tributaria = None
+        self.auditoria_cadastros_saidas = None
         self.preparacao_correcao_tributaria = None
         self.analise_estorno_icms = None
         self.analise_danfe_icms = None
@@ -187,6 +188,22 @@ class JanelaSPEDInteligente(Toplevel):
             command=self.salvar_relatorio_tributario, state="disabled",
         )
         self.btn_relatorio_tributario.grid(row=0, column=3, sticky="ew", padx=(7, 0))
+        self.btn_auditoria_cadastros_saidas = ttk.Button(
+            aba_comandos_aud,
+            text="🔎 Auditar cadastros e SAÍDAS",
+            command=self.executar_auditoria_cadastros_saidas, state="disabled",
+        )
+        self.btn_auditoria_cadastros_saidas.grid(
+            row=4, column=0, columnspan=3, sticky="ew", pady=(7, 0)
+        )
+        self.btn_exportar_auditoria_saidas = ttk.Button(
+            aba_comandos_aud,
+            text="📊 Excel cadastros / SAÍDAS",
+            command=self.exportar_auditoria_cadastros_saidas, state="disabled",
+        )
+        self.btn_exportar_auditoria_saidas.grid(
+            row=4, column=3, columnspan=2, sticky="ew", padx=(7, 0), pady=(7, 0)
+        )
         self.btn_preparar_tributaria = ttk.Button(
             aba_comandos_aud, text="🧭 Preparar correções",
             command=self.preparar_correcoes_tributarias, state="disabled",
@@ -1291,6 +1308,7 @@ class JanelaSPEDInteligente(Toplevel):
             self.preparacao_assistida = None
             self.analise_chaves_cte = None
             self.auditoria_tributaria = None
+            self.auditoria_cadastros_saidas = None
             self.importacao_nfe_xml = None
             self.preparacao_correcao_tributaria = None
             self.analise_estorno_icms = None
@@ -1333,6 +1351,8 @@ class JanelaSPEDInteligente(Toplevel):
             self.btn_relatorio_pva.configure(state="disabled")
             self.btn_relatorio_pva_aba.configure(state="disabled")
             self.btn_auditar_tributacao.configure(state="normal")
+            self.btn_auditoria_cadastros_saidas.configure(state="normal")
+            self.btn_exportar_auditoria_saidas.configure(state="disabled")
             eh_fiscal = bool(
                 self.resultado
                 and self.resultado.estatisticas.tipo_sped == "EFD ICMS/IPI (Fiscal)"
@@ -1777,6 +1797,8 @@ class JanelaSPEDInteligente(Toplevel):
                 fontes, self._atualizar_progresso
             )
             self.auditoria_tributaria = None
+            self.auditoria_cadastros_saidas = None
+            self.btn_exportar_auditoria_saidas.configure(state="disabled")
             self.auditoria_difal = None
             self.preparacao_correcao_tributaria = None
             self._limpar_auditoria_tributaria()
@@ -1854,6 +1876,77 @@ class JanelaSPEDInteligente(Toplevel):
             self.btn_excel_difal,
         ):
             botao.configure(state="disabled")
+
+    def executar_auditoria_cadastros_saidas(self):
+        """Auditar somente documentos emitidos pelo CNPJ proprio, sem gravacao."""
+        if self.resultado is None:
+            messagebox.showwarning(
+                "FiscalPro", "Abra o SPED Fiscal da empresa.", parent=self
+            )
+            return
+        if self.importacao_nfe_xml is None:
+            messagebox.showwarning(
+                "FiscalPro",
+                "Importe o ZIP/XML das VENDAS emitidas pela propria empresa. "
+                "Notas de fornecedores nao entram nesta auditoria.",
+                parent=self,
+            )
+            return
+        from src.services.empresas_regimes_service import EmpresasRegimesService
+        empresa = self.resultado.estatisticas.empresa
+        regime = EmpresasRegimesService.resolver_regime_sped(
+            empresa, self.resultado.estatisticas.cnpj
+        )
+        if not regime:
+            regime = self.aud_regime_var.get().strip()
+        try:
+            self.auditoria_cadastros_saidas = self.motor.auditar_cadastros_saidas(
+                {"empresa": empresa, "regime": regime}
+            )
+            r = self.auditoria_cadastros_saidas
+            self.btn_exportar_auditoria_saidas.configure(state="normal")
+            self.lbl_status.config(
+                text=f"Auditoria de SAIDAS: {r.documentos} NF-e, "
+                     f"{r.documentos_nfce} NFC-e, {r.itens} itens, "
+                     f"{len(r.achados)} apontamentos."
+            )
+            messagebox.showinfo(
+                "FiscalPro - Cadastros e Saidas",
+                "AUDITORIA DE SAIDAS - SOMENTE LEITURA\\n\\n"
+                f"Empresa: {r.empresa}\\nRegime: {r.regime}\\n"
+                f"NF-e proprias: {r.documentos}\\n"
+                f"NFC-e proprias: {r.documentos_nfce}\\n"
+                f"Itens: {r.itens}\\n"
+                f"Apontamentos: {len(r.achados)}\\n"
+                f"Sem regra operacional: {r.itens_sem_regra}\\n\\n"
+                "Clique em Excel cadastros / SAIDAS para ver os casos. "
+                "Nada foi alterado no SPED ou no banco.",
+                parent=self,
+            )
+        except Exception as erro:
+            self.auditoria_cadastros_saidas = None
+            self.btn_exportar_auditoria_saidas.configure(state="disabled")
+            messagebox.showerror("FiscalPro - Auditoria de saidas", str(erro), parent=self)
+
+    def exportar_auditoria_cadastros_saidas(self):
+        if self.auditoria_cadastros_saidas is None:
+            return
+        caminho = filedialog.asksaveasfilename(
+            title="Exportar auditoria de cadastros e SAIDAS",
+            defaultextension=".xlsx",
+            initialfile="FISCALPRO_AUDITORIA_CADASTROS_SAIDAS.xlsx",
+            filetypes=[("Planilha Excel", "*.xlsx")],
+            parent=self,
+        )
+        if not caminho:
+            return
+        try:
+            destino = self.auditoria_cadastros_saidas.exportar_excel(caminho)
+            messagebox.showinfo(
+                "FiscalPro", f"Auditoria exportada: {destino}", parent=self
+            )
+        except Exception as erro:
+            messagebox.showerror("FiscalPro", str(erro), parent=self)
 
     def executar_auditoria_tributaria(self):
         if self.resultado is None:
