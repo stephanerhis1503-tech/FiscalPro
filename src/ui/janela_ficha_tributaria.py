@@ -3258,7 +3258,7 @@ class JanelaFichaTributaria(tk.Toplevel):
         if piscofins_confirmado and "MONOFÁSICO" in status_pisco.upper():
             valor_pisco = "Monofásico • 0% / 0%"
         elif monofasico_excluido:
-            valor_pisco = "NÃO MONOFÁSICO • aplicação em moto"
+            valor_pisco = "NÃO MONOFÁSICO • fora do EX TIPI"
         elif pisco_condicional_ex:
             valor_pisco = "CONDICIONAL • confirmar EX TIPI"
         else:
