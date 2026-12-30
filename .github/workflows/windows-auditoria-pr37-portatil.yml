@@ -1,0 +1,96 @@
+name: FiscalPro PR37 - Auditoria ST - Teste Portatil
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/piscofins-ex01-moto-pr37-20261229
+    paths:
+      - src/services/icms_mg_lote_integracao_service.py
+      - src/services/icms_st_mg_service.py
+      - src/ui/janela_ficha_tributaria.py
+      - src/services/piscofins_monofasico_service.py
+      - tests/test_piscofins_85365090_ex01_motocicleta_pr37.py
+      - tests/test_ficha_consulta_ncm_descricao_pr37.py
+      - tests/test_st_mg_interruptores_comerciais_pr35.py
+      - tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py
+      - TESTAR_AUDITORIA_PR37.bat
+      - .github/workflows/windows-auditoria-pr37-portatil.yml
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Instalar dependencias
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements.txt pytest pyinstaller pillow
+          python -m pip install "cryptography==46.0.3"
+      - name: Validar motor ST e auditoria
+        shell: pwsh
+        run: |
+          python -m compileall -q src/services/icms_mg_lote_integracao_service.py src/services/icms_st_mg_service.py src/ui/janela_ficha_tributaria.py src/services/piscofins_monofasico_service.py
+          if ($LASTEXITCODE -ne 0) { throw "Falha de sintaxe" }
+          python -m pytest -q tests/test_piscofins_85365090_ex01_motocicleta_pr37.py tests/test_ficha_consulta_ncm_descricao_pr36.py tests/test_st_mg_interruptores_comerciais_pr35.py tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py tests/test_st_descricao_mva_preservacao.py tests/test_referencias_auditoria_sped.py
+          if ($LASTEXITCODE -ne 0) { throw "Testes falharam" }
+      - name: Empacotar versao portatil isolada
+        shell: pwsh
+        run: |
+          $parametros = @(
+            "--noconfirm", "--clean", "--windowed", "--onedir",
+            "--name", "FiscalPro_Auditoria_PR37",
+            "--icon", "assets/fiscalpro.ico",
+            "--paths", ".",
+            "--add-data", "assets;assets",
+            "--add-data", "templates;templates",
+            "--add-data", "dados/bases_oficiais;dados/bases_oficiais",
+            "--collect-all", "reportlab",
+            "--collect-all", "cryptography",
+            "--hidden-import", "cryptography.hazmat.bindings._rust",
+            "--hidden-import", "googleapiclient.discovery",
+            "--hidden-import", "googleapiclient.errors",
+            "--hidden-import", "google.auth.transport.requests",
+            "--hidden-import", "google.oauth2.credentials",
+            "--hidden-import", "google_auth_oauthlib.flow",
+            "main.py"
+          )
+          python -m PyInstaller @parametros
+          if ($LASTEXITCODE -ne 0) { throw "Empacotamento falhou" }
+          if (-not (Test-Path "dist/FiscalPro_Auditoria_PR37/FiscalPro_Auditoria_PR37.exe")) {
+            throw "Executavel de teste nao encontrado"
+          }
+      - name: Preparar ZIP de homologacao
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "teste_auditoria_pr37" | Out-Null
+          Copy-Item "dist/FiscalPro_Auditoria_PR37" "teste_auditoria_pr37/FiscalPro_Auditoria_PR37" -Recurse
+          Copy-Item "TESTAR_AUDITORIA_PR37.bat" "teste_auditoria_pr37/"
+          @'
+          FISCALPRO - AUDITORIA PR37 - TESTE SEM INSTALAR
+          1. Feche o FiscalPro oficial.
+          2. Extraia TODO o ZIP para uma pasta separada.
+          3. Execute TESTAR_AUDITORIA_PR37.bat, nunca o EXE diretamente.
+          4. O BAT copia os dados para %LOCALAPPDATA%\FiscalPro_TESTE_AUDITORIA_PR37.
+          5. Use apenas SPED Inteligente / Auditoria e copias de SPED/XML.
+          6. Revise CEST, MVA, ST condicional e os itens 11/2026.
+          7. Nao aprove/salve regras reais, nao transmita arquivos.
+          8. Feche a versao portatil para voltar a versao oficial.
+          9. Se nao houver banco em %LOCALAPPDATA%\FiscalPro\fiscalpro.db, o BAT interrompe.
+          IMPORTANTE: este pacote e para teste e nao substitui a instalacao oficial.
+          '@ | Set-Content "teste_auditoria_pr37/LEIA_ME_TESTE.txt" -Encoding UTF8
+          Compress-Archive -Path "teste_auditoria_pr37/*" -DestinationPath "FiscalPro_Auditoria_PR37_Teste_Portatil.zip" -Force
+      - name: Publicar pacote
+        uses: actions/upload-artifact@v4
+        with:
+          name: FiscalPro_Auditoria_PR37_Teste_Portatil
+          path: FiscalPro_Auditoria_PR37_Teste_Portatil.zip
+          retention-days: 7
+          if-no-files-found: error
