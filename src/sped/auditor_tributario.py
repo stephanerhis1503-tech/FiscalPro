@@ -156,6 +156,9 @@ class DocumentoXMLNFe:
     destinatario_contribuinte: Optional[bool] = None
     valor_nota: float = 0.0
     modelo: str = "55"
+    data_emissao: str = ""
+    tipo_operacao: str = ""
+    protocolo_status: str = ""
 
     def localizar_item(self, numero_item: str, codigo: str) -> Optional[ItemXMLNFe]:
         """Correlacao conservadora; evita fallback incorreto quando nItem diverge."""
@@ -422,6 +425,9 @@ class ImportadorXMLNFe:
             destinatario_contribuinte=contribuinte_dest,
             valor_nota=_numero(_valor_descendente(_filho(inf_nfe, "total"), "vNF")),
             modelo=modelo,
+            data_emissao=_valor_filho(ide, "dhEmi")[:10] or _valor_filho(ide, "dEmi")[:10],
+            tipo_operacao=_valor_filho(ide, "tpNF"),
+            protocolo_status=_valor_descendente(_filho(raiz, "protNFe"), "cStat"),
         )
 
         for det in list(inf_nfe):
