@@ -463,6 +463,7 @@ class AuditoriaCadastrosSaidasService:
                 status = (
                     "ERRO ESTRUTURAL" if any(a.nivel == "ERRO" for a in encontrados)
                     else "REVISAR" if encontrados
+                    else "SEM REGRA - NAO HOMOLOGADO" if not regra_id
                     else "SEM ALERTA NAS REGRAS VERIFICADAS"
                 )
                 resultado.linhas.append(
