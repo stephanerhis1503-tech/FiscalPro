@@ -488,6 +488,20 @@ class ICMSSTMGService:
         }
 
     @classmethod
+    def _descricao_valvula_pneu_sem_camara(cls, descricao: str) -> bool:
+        """Identifica apenas valvula de enchimento de pneu sem camara.
+
+        A palavra VALVULA sozinha nunca exclui o segmento de construcoes.
+        A descricao deve comprovar a funcao de roda/pneu sem camara.
+        """
+        texto = re.sub(r"[^A-Z0-9]+", " ", cls._normalizar_texto(descricao)).strip()
+        return bool(
+            re.search(r"\bVALVULA\b", texto)
+            and re.search(r"\b(?:PNEU|PNEUMATICO|RODA)\b", texto)
+            and re.search(r"\bSEM\s+CAMARA\b", texto)
+        )
+
+    @classmethod
     def _classificar_adesivo_391990(cls, descricao: str) -> str:
         """Classifica a aderência do NCM 3919.90 ao CEST 01.090.00.
 
@@ -923,6 +937,52 @@ class ICMSSTMGService:
                 return cls._resultado_391990_decorativo(codigo, origem, destino, descricao)
             if classificacao_391990 == "PENDENTE":
                 return cls._resultado_391990_pendente(codigo, origem, destino, descricao)
+
+        # PR38 — NCM 8481.80.99 com descricao de valvula de pneu sem
+        # camara nao corresponde a valvulas para canalizacoes, caldeiras e
+        # reservatorios do segmento 10/CEST 10.079.00. A coincidencia de
+        # NCM 8481 e o substantivo VALVULA nao comprovam esse segmento.
+        # O CEST 01.999.00 citado pelo fornecedor permanece em revisao:
+        # art. 72 do Anexo VII preve regime especial e a responsabilidade ST
+        # deve ser aferida no contexto, sem calcular MVA automaticamente.
+        if codigo == "84818099" and cls._descricao_valvula_pneu_sem_camara(descricao):
+            sugerir_residual = finalidade_automotiva == FINALIDADE_AUTO_CONFIRMADA
+            return ResultadoICMSSTMG(
+                ncm=codigo,
+                status="CONDICIONAL — VALVULA DE PNEU FORA DO CEST 10.079.00",
+                encontrado=False,
+                confirmado=False,
+                exige_revisao=True,
+                cest="",
+                mva_original=None,
+                aplicacao_operacao="REVISAR CEST RESIDUAL E RESPONSABILIDADE NA ENTRADA",
+                fundamento="RICMS/MG/2023 — Anexo VII, Parte 2, segmentos 1 e 10; Parte 1, art. 72",
+                artigo_item="CEST 10.079.00 (segmento 10) nao confirmado; item 999.0 de autopecas em revisao",
+                fonte_codigo="SEF_MG_ST_AUTOPECAS",
+                fonte_url=URL_RICMS_MG_AUTOPECAS,
+                aplicabilidade_segmento="VALVULA_PNEU_FORA_1007900_RESIDUAL_PENDENTE",
+                observacao=(
+                    "A descricao identifica valvula de enchimento de pneu sem camara, "
+                    "e nao valvula de canalizacao/caldeira/reservatorio do CEST 10.079.00. "
+                    "Nao usar MVA de 40% do segmento 10. "
+                    "O CEST residual 01.999.00 informado no XML depende de "
+                    "verificacao de enquadramento e de responsabilidade por ST, "
+                    "incluindo eventual regime especial do art. 72. "
+                    "Nao aplicar MVA 71,78% nem refazer retencao automaticamente; "
+                    "conciliar XML, operacao e regime especial do destinatario."
+                ),
+                candidatos=0,
+                uf_origem=origem,
+                uf_destino=destino,
+                potencial=sugerir_residual,
+                decisao_st="CONDICIONAL",
+                finalidade_automotiva=finalidade_automotiva,
+                cest_sugerido=CEST_RESIDUAL_AUTOPECAS if sugerir_residual else "",
+                mva_sugerida=None,
+                base_st_completa=base_st_completa,
+                base_st_atualizada_em=str(cobertura_st.get("sincronizado_em") or cobertura_st.get("atualizado_em") or ""),
+                base_st_referencia=str(cobertura_st.get("referencia") or ""),
+            ).para_dict()
 
         # 17.8.87 — a NCM 6506.10.00 foi desdobrada a partir de 01/02/2026.
         # Quando o produto 6506.10.90 está confirmado como capacete de motocicleta,
