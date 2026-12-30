@@ -667,10 +667,34 @@ class ConsultaOficialService:
                 "fonte_url": str(nacional.get("fonte_url") or ""),
             }
 
-        # 17.8.75 — quando o enquadramento depende de EX TIPI, a ficha deve
-        # mostrar a condição em vez de PIS/COFINS simplesmente "não informado".
+        # O Ex TIPI só deve aparecer como hipótese quando está realmente
+        # pendente. Se o produto foi identificado FORA do Ex, ou se o Ex
+        # cadastrado conflita com a aplicação, não sugerir CST 04/0%.
         enquadramento_mono = str(monofasico.get("enquadramento") or "").upper()
-        if "EX TIPI" in enquadramento_mono and not bool(monofasico.get("confirmado")):
+        status_mono = str(monofasico.get("status") or "").upper()
+        ex_conflitante = (
+            "INCOMPATIBILIDADE EX TIPI" in status_mono
+            or "EX TIPI CONFLITANTE" in enquadramento_mono
+        )
+        if ex_conflitante:
+            return {
+                "origem": "EX TIPI — DADOS CONFLITANTES",
+                "sugerido": False,
+                "confirmado": False,
+                "condicional_ex_tipi": False,
+                "cst_pis": "",
+                "aliquota_pis": None,
+                "cst_cofins": "",
+                "aliquota_cofins": None,
+                "status": str(monofasico.get("status") or "REVISAR INCOMPATIBILIDADE EX TIPI"),
+                "observacao": str(monofasico.get("observacao") or "Revise o EX TIPI e a aplicacao da mercadoria."),
+                "fonte_url": str(monofasico.get("fonte_url") or nacional.get("fonte_url") or ""),
+            }
+        if (
+            "EX TIPI" in enquadramento_mono
+            and not bool(monofasico.get("confirmado"))
+            and not bool(monofasico.get("exclusao_confirmada"))
+        ):
             descricao_legal = str(monofasico.get("descricao_legal") or "")
             ex_validos = re.findall(r"EX\s*(\d{1,2})", descricao_legal.upper())
             ex_validos = [str(int(x)).zfill(2) for x in ex_validos if x.isdigit()]
