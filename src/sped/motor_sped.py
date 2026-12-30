@@ -356,6 +356,23 @@ class MotorSPED:
             self.propostas_ficha_assistida, destino
         )
 
+    def auditar_cadastros_saidas(self, contexto: dict | None = None):
+        """Somente XML de SAIDA da propria empresa; cadastro 0200 e regras RO."""
+        if self.resultado is None:
+            raise RuntimeError("Abra o SPED Fiscal antes da auditoria de saidas.")
+        if self.resultado.estatisticas.tipo_sped != "EFD ICMS/IPI (Fiscal)":
+            raise RuntimeError("Esta auditoria exige SPED Fiscal ICMS/IPI.")
+        from src.services.auditoria_cadastros_saidas_service import AuditoriaCadastrosSaidasService
+        contexto = contexto or {}
+        return AuditoriaCadastrosSaidasService.auditar(
+            self.resultado.linhas,
+            self.importacao_xml_nfe,
+            cnpj=self.resultado.estatisticas.cnpj,
+            empresa=str(contexto.get("empresa") or self.resultado.estatisticas.empresa),
+            regime=str(contexto.get("regime") or ""),
+            competencia=str(self.resultado.estatisticas.periodo or ""),
+        )
+
     def auditar_tributacao(
         self,
         contexto: dict | None = None,
