@@ -11,6 +11,7 @@ on:
       - tests/test_st_mg_valvula_pneu_sem_camara_pr38.py
       - src/ui/janela_ficha_tributaria.py
       - src/services/piscofins_monofasico_service.py
+      - tests/test_piscofins_84818099_valvula_pneu_pr38.py
       - tests/test_piscofins_85365090_ex01_motocicleta_pr37.py
       - tests/test_ficha_consulta_ncm_descricao_pr36.py
       - tests/test_st_mg_interruptores_comerciais_pr35.py
@@ -40,7 +41,7 @@ jobs:
         run: |
           python -m compileall -q src/services/icms_mg_lote_integracao_service.py src/services/icms_st_mg_service.py src/ui/janela_ficha_tributaria.py src/services/piscofins_monofasico_service.py
           if ($LASTEXITCODE -ne 0) { throw "Falha de sintaxe" }
-          python -m pytest -q tests/test_st_mg_valvula_pneu_sem_camara_pr38.py tests/test_piscofins_85365090_ex01_motocicleta_pr37.py tests/test_ficha_consulta_ncm_descricao_pr36.py tests/test_st_mg_interruptores_comerciais_pr35.py tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py tests/test_st_descricao_mva_preservacao.py tests/test_referencias_auditoria_sped.py
+          python -m pytest -q tests/test_st_mg_valvula_pneu_sem_camara_pr38.py tests/test_piscofins_84818099_valvula_pneu_pr38.py tests/test_piscofins_85365090_ex01_motocicleta_pr37.py tests/test_ficha_consulta_ncm_descricao_pr36.py tests/test_st_mg_interruptores_comerciais_pr35.py tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py tests/test_st_descricao_mva_preservacao.py tests/test_referencias_auditoria_sped.py
           if ($LASTEXITCODE -ne 0) { throw "Testes falharam" }
       - name: Empacotar versao portatil isolada
         shell: pwsh
