@@ -1,0 +1,41 @@
+name: FiscalPro PR39 - Cadastros e Saidas - Testes
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/auditoria-cadastros-saidas-lote-pr39-20261230
+    paths:
+      - src/services/auditoria_cadastros_saidas_service.py
+      - src/sped/auditor_tributario.py
+      - src/sped/motor_sped.py
+      - src/ui/janela_sped_inteligente.py
+      - tests/test_auditoria_cadastros_saidas_pr39.py
+      - .github/workflows/auditoria-cadastros-saidas-pr39.yml
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Instalar dependencias
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements.txt pytest openpyxl
+      - name: Sintaxe
+        shell: pwsh
+        run: |
+          python -m compileall -q src/services/auditoria_cadastros_saidas_service.py src/sped/auditor_tributario.py src/sped/motor_sped.py src/ui/janela_sped_inteligente.py
+          if ($LASTEXITCODE -ne 0) { throw "Erro de sintaxe" }
+      - name: Testes da auditoria de vendas e regressoes
+        shell: pwsh
+        run: |
+          python -m pytest -q tests/test_auditoria_cadastros_saidas_pr39.py tests/test_st_mg_valvula_pneu_sem_camara_pr38.py tests/test_piscofins_84818099_valvula_pneu_pr38.py tests/test_piscofins_85365090_ex01_motocicleta_pr37.py tests/test_ficha_consulta_ncm_descricao_pr36.py tests/test_st_mg_interruptores_comerciais_pr35.py tests/test_st_descricao_mva_preservacao.py tests/test_referencias_auditoria_sped.py tests/test_auditoria_st_condicional_sem_promocao_18_3_9.py
+          if ($LASTEXITCODE -ne 0) { throw "Falha em teste de auditoria" }
