@@ -38,6 +38,8 @@ def _mes(valor: str) -> str:
     texto = str(valor or "").strip()
     if len(texto) >= 7 and texto[4] == "-":
         return texto[:7]
+    if len(texto) == 7 and texto[2] == "/" and texto[3:7].isdigit():
+        return texto[3:7] + "-" + texto[:2]
     if len(texto) >= 10 and texto[2] == "/" and texto[5] == "/":
         return texto[6:10] + "-" + texto[3:5]
     return ""
