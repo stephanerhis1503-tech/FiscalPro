@@ -192,6 +192,16 @@ class PISCOFINSMonofasicoService:
         return bool(padrao_modelo.search(descricao_normalizada))
 
     @classmethod
+    def _descricao_valvula_pneu_sem_camara(cls, descricao: str) -> bool:
+        """Reconhece valvula de enchimento de pneu sem camara, nao conjunto EX TIPI."""
+        texto = re.sub(r"[^A-Z0-9]+", " ", cls._normalizar_texto(descricao)).strip()
+        return bool(
+            re.search(r"\bVALVULA\b", texto)
+            and re.search(r"\b(?:PNEU|PNEUMATICO|RODA)\b", texto)
+            and re.search(r"\bSEM\s+CAMARA\b", texto)
+        )
+
+    @classmethod
     def _localizar_enquadramento(cls, ncm: str, ex_tipi: str = "") -> Dict[str, Any]:
         ex = cls._normalizar_ex(ex_tipi)
 
@@ -335,6 +345,53 @@ class PISCOFINSMonofasicoService:
                 observacao="A Lei nº 10.485/2002 não se aplica a produtos usados.",
                 exige_revisao=True,
                 codigo_legal=enquadramento["codigo_legal"],
+            ).para_dict()
+
+        # PR38 — a Lei 10.485/2002 inclui 8481.80.99 somente nos Ex
+        # TIPI 01 e 02. O Ex 01 refere-se ao conjunto pneumatico para
+        # sistema hidraulico de colheitadeiras; o Ex 02 a conjunto de
+        # tuchos e valvulas de motor diesel >=125HP de onibus/caminhoes.
+        # Valvula de enchimento de pneu sem camara nao e um desses conjuntos.
+        if codigo == "84818099" and cls._descricao_valvula_pneu_sem_camara(descricao):
+            ex_cadastrado = cls._normalizar_ex(ex_tipi)
+            if ex_cadastrado in {"01", "02"}:
+                return ResultadoPISCOFINSMonofasico(
+                    ncm=codigo,
+                    status="REVISAR INCOMPATIBILIDADE EX TIPI",
+                    confirmado=False,
+                    enquadramento="ANEXO I — EX TIPI CONFLITANTE",
+                    descricao_legal=enquadramento["descricao"],
+                    fundamento=fundamento,
+                    artigo="Anexo I — NCM 8481.80.99 Ex 01 e 02",
+                    observacao=(
+                        "A descricao identifica valvula de pneu sem camara, "
+                        "incompativel com os conjuntos industriais dos Ex 01/02 "
+                        "do NCM 8481.80.99. Revise o EX cadastrado e o produto. "
+                        "Nao aplicar CST 04 nem aliquota zero."
+                    ),
+                    exige_revisao=True,
+                    codigo_legal=enquadramento["codigo_legal"],
+                ).para_dict()
+            return ResultadoPISCOFINSMonofasico(
+                ncm=codigo,
+                status="NÃO ENQUADRADO",
+                confirmado=False,
+                enquadramento="ANEXO I — FORA DOS EX TIPI 01 E 02",
+                descricao_legal=enquadramento["descricao"],
+                fundamento=fundamento,
+                artigo="Anexo I — NCM 8481.80.99 Ex 01 e 02",
+                observacao=(
+                    "A descricao identifica valvula de enchimento de pneu "
+                    "sem camara, diferente de conjunto de valvulas de colheitadeiras "
+                    "(Ex 01) ou conjunto de tuchos e valvulas de motor diesel "
+                    "para onibus/caminhoes (Ex 02). Fora desses Ex do regime "
+                    "monofasico da Lei 10.485/2002. Conferir regra normal de "
+                    "PIS/Cofins para a operacao, sem presumir credito ou CST."
+                ),
+                exige_revisao=False,
+                codigo_legal=enquadramento["codigo_legal"],
+                exclusao_confirmada=True,
+                destinacao_identificada="VALVULA DE PNEU SEM CAMARA",
             ).para_dict()
 
         # 18.3.9 / PR37 — o Anexo I da Lei 10.485/2002 alcança
